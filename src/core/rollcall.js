@@ -17,15 +17,23 @@
 //    (only the DIFFERENCE ends_at - server_time is used: the site's clock may be off ours).
 //  * One roll call at a time: a second press while one runs (or its start is on the way) does nothing.
 //  * At most 200 comments a batch (a flood keeps the newest), each cut to 500. A link code never goes to the check-in.
+//  * Only what the contract takes is sent: a TikTok user id of 1-32 digits (anything else: the comment is not sent at
+//    all), the handle lower-case without its @ and only when it is a real TikTok @id (else the row goes without it).
 //  * 429: wait (retry_after_ms) and send the same comments later; nothing on stream. Offline / 5xx: one plain line on
 //    the board ("not answering"), the comments are kept, the line goes when the site answers. The end gets ONE retry.
-//  * Refused (401 / 403 / 404 / 503): one plain line, no more calls; the board still runs its 90 s and ends cleanly.
-//  * Not live on TikTok: no call of any kind. A press then still shows the board, with a line saying why.
+//    A 400 on a check-in: the batch goes ONCE more, then it is dropped and logged (with the field the site named).
+//  * Zero + 2 s (END_LAG_MS): check-in CLOSES (nothing more is kept), ONE last batch goes, then the end. From zero
+//    until the end is in, the board hears from LIVE Link every 5 s (a bare update), so it waits for the site's end.
+//  * Refused (401 / 403 / 404 / 503): one plain line for ~6 s, no more calls, then the board is told it is over (an
+//    error whose endsAt is now: the board ends there). The same when not live on TikTok (no call of any kind).
 //  * Link codes: once a minute per viewer and code, 30 a minute in all (the site's own limit); a refusal shows nothing.
 //  * comment() never throws (it runs inside the TikTok feed's listener). Names and comments are never logged or kept.
 const DURATION_MS = 90000;
 const TICK_MS = 2000;
-const END_LAG_MS = 2000;            // TikTok's chat runs a little late: comments made right at zero still count (the site takes them up to 5 s after)
+const END_LAG_MS = 2000;            // TikTok's chat runs a little late: comments made right at zero still count; then check-in closes
+const SITE_GRACE_MS = 5000;         // the site takes check-ins up to 5 s after its zero (never worth waiting past that for a last batch)
+const REFUSED_MS = 6000;            // a refusal's plain line is on stream this long, then the board ends (never 90 s of a host-facing line)
+const ALIVE_MS = 5000;              // from zero until the end is in: a word to the board this often (a bare update)
 const MAX_BATCH = 200;
 const MAX_TEXT = 500;
 const MAX_PRESENT = 300;            // what the VTuber keeps (js/mask-wire.js cleanRollcall)
@@ -33,6 +41,8 @@ const LINK_PER_MIN = 30;
 const LINK_REPEAT_MS = 60000;
 const BACKOFF_MS = [1000, 30000];   // a 429's wait, kept in these bounds
 const CODE_RE = /(?:^|[^A-Za-z0-9-])(RV-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6})(?![A-Za-z0-9])/i;
+const UID_RE = /^[0-9]{1,32}$/;            // the contract's tiktok_user_id (the site refuses a whole call for one other)
+const HANDLE_RE = /^[a-z0-9._]{1,24}$/;    // the contract's tiktok_handle, as the site keeps it (lower-case, no @)
 
 const LINES = {
   notLive: 'Go LIVE on TikTok first: roll call reads your LIVE chat.',
@@ -58,6 +68,12 @@ function matchLinkCode(text) {
 }
 
 const clip = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+/** a TikTok user id as the contract takes it (digits only), else '' */
+const uidOf = (v) => { const s = typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? String(v) : ''; return UID_RE.test(s) ? s : ''; };
+/** a TikTok @id as the site keeps it (lower-case, the @ off), else '' (a display name, too long, other characters) */
+const handleOf = (v) => { const s = typeof v === 'string' ? v.trim().replace(/^@/, '').toLowerCase() : ''; return HANDLE_RE.test(s) ? s : ''; };
+/** a check-in row the contract takes (a row is checked again before it goes a second time) */
+const rowOk = (m) => !!m && UID_RE.test(m.tiktok_user_id) && typeof m.text === 'string' && m.text.length <= MAX_TEXT && (m.tiktok_handle === undefined || HANDLE_RE.test(m.tiktok_handle));
 const msOf = (v) => (typeof v === 'number' ? v : typeof v === 'string' ? Date.parse(v) : NaN);
 /** a refusal in plain words: 401 is always "Reconnect", the rest by the site's code */
 function lineFor(http, body) {
@@ -89,17 +105,28 @@ function createRollCall(opts = {}) {
       return r && typeof r === 'object' ? { http: Number(r.http) || 0, body: r.body && typeof r.body === 'object' ? r.body : {} } : { http: 0, body: {} };
     } catch { return { http: 0, body: {} }; }
   }
-  function say(r, status) { if (r.shown !== status) { r.shown = status; out('rollcall', { phase: 'error', status }); } }
+  /** a plain line on the board (an error that is NOT the end: its endsAt is still ahead). Not in the last second or
+   *  after zero: the board is counting then, and a line there would read as the end */
+  function say(r, status) {
+    if (r.shown === status || now() > r.endsAt - 1000) return false;
+    r.shown = status; out('rollcall', { phase: 'error', status, endsAt: r.endsAt });
+    return true;
+  }
+  /** it is over without the site's end: the board is told so (endsAt = now) and ends there */
+  function over(r, status) { out('rollcall', { phase: 'error', status, endsAt: now() }); finish(r); }
   function refuse(r, http, body, fn) {
     r.dead = lineFor(http, body);
     log('warn', `Roll call: ${fn} refused (${http}${body && body.error ? ' ' + String(body.error).slice(0, 40) : ''})`);
-    say(r, r.dead);
+    const shown = say(r, r.dead);
+    if (!r.ending) { drop(r.zeroT); r.zeroT = later(() => atZero(r), shown ? REFUSED_MS : 0); }   // the line ~6 s, then over
   }
   function finish(r) {
     if (run !== r) return;
-    drop(r.tickT); drop(r.zeroT); drop(r.endT);
+    drop(r.tickT); drop(r.zeroT); drop(r.endT); drop(r.aliveT);
     run = null;
   }
+  /** from zero until the end is in: "still here" to the board every 5 s (a bare update changes nothing on it) */
+  function alive(r) { drop(r.aliveT); r.aliveT = later(() => { if (run === r && !stopped) { out('rollcall', { phase: 'update' }); alive(r); } }, ALIVE_MS); }
   function setEnds(r, endsAt) {
     r.endsAt = endsAt;
     drop(r.zeroT); r.zeroT = later(() => atZero(r), Math.max(0, endsAt - now()));
@@ -155,11 +182,19 @@ function createRollCall(opts = {}) {
     } else if (passing(res.http, b) || (res.http >= 200 && res.http < 300)) {
       keep(); say(r, LINES.notAnswering);
     } else if (res.http === 410) {
-      // the site closed it (its clock ran out first): LIVE Link ends it now (the end is the same either way)
+      // the site closed it (its clock ran out first): check-in closes, LIVE Link ends it now (the end is the same either way)
       if (typeof b.present_count === 'number') r.count = b.present_count;
-      r.ending = true;
+      r.closed = true; r.ending = true; r.buf = [];
+      alive(r);
     } else if (res.http === 400) {
-      log('warn', 'Roll call: a batch of comments was refused (400)');   // one bad batch never ends the roll call
+      // the site would not take the batch: the rows the contract takes go ONCE more; a second refusal drops them (logged,
+      // with the field the site named; never a name or a comment). One bad batch never ends the roll call.
+      const field = b.details && typeof b.details === 'object' && typeof b.details.field === 'string' ? b.details.field.replace(/[^\w.]/g, '').slice(0, 40) : '';
+      const again = batch.filter((m) => !r.retried.has(m) && rowOk(m));
+      for (const m of again) r.retried.add(m);
+      if (again.length) r.buf = again.concat(r.buf).slice(-MAX_BATCH);
+      const lost = batch.length - again.length;
+      log('warn', `Roll call: ReactivVibe refused ${batch.length} check-ins (400${field ? ' ' + field : ', no field named'}): ${[again.length ? again.length + ' go once more' : '', lost ? lost + ' dropped' : ''].filter(Boolean).join(', ')}`);
     } else refuse(r, res.http, b, 'checkin');
     drive(r);
   }
@@ -167,17 +202,22 @@ function createRollCall(opts = {}) {
   // ---------------------------------------------------------------- zero, and the end
   function atZero(r) {
     if (run !== r || stopped) return;
-    if (r.dead) { out('rollcall', { phase: 'error', status: r.dead }); finish(r); return; }   // the board finishes on this
-    if (!r.id) { out('rollcall', { phase: 'error', status: LINES.noStart }); finish(r); return; }
+    if (r.dead) { over(r, r.dead); return; }            // the board finishes on this
+    if (!r.id) { over(r, LINES.noStart); return; }
     if (r.ending) return;                                // the site closed it early (a 410): its end is already on the way
-    r.endT = later(() => { if (run === r && !stopped) { r.ending = true; drive(r); } }, END_LAG_MS);
+    alive(r);
+    r.endT = later(() => { if (run === r && !stopped) { r.closed = true; r.ending = true; drive(r); } }, END_LAG_MS);
   }
-  /** while ending: the comments still waiting go in, then the end (never two calls at once) */
+  /** once check-in has closed: ONE last batch (what came in up to the close), then the end (never two calls at once) */
   function drive(r) {
     if (run !== r || stopped || !r.ending || r.busy || r.endCalled) return;
-    if (r.dead) { out('rollcall', { phase: 'error', status: r.dead }); finish(r); return; }
-    if (r.buf.length && now() < r.backoffUntil + 1) { r.endT = later(() => drive(r), Math.max(0, r.backoffUntil - now()) + 1); return; }
-    if (r.buf.length) { checkin(r); return; }
+    if (r.dead) { over(r, r.dead); return; }
+    if (r.buf.length && !r.lastSent) {
+      const wait = r.backoffUntil - now();
+      if (wait <= 0) { r.lastSent = true; checkin(r); return; }
+      if (now() + wait < r.endsAt + SITE_GRACE_MS) { drop(r.endT); r.endT = later(() => drive(r), wait + 1); return; }   // a 429's wait, inside the site's 5 s
+    }
+    r.buf = [];                                          // (a last batch the site would no longer take goes no further)
     endCall(r);
   }
   async function endCall(r) {
@@ -199,21 +239,19 @@ function createRollCall(opts = {}) {
     } else {
       const status = passing(res.http, b) || res.http === 429 || (res.http >= 200 && res.http < 300) ? LINES.endFailed : lineFor(res.http, b);
       log('warn', `Roll call: the end was not taken (${res.http})`);
-      out('rollcall', { phase: 'error', status });
-      finish(r);
+      over(r, status);
     }
   }
 
   // ---------------------------------------------------------------- linking: a code in chat, at any time during a LIVE
   function linkCode(code, uid, handle) {
-    if (!uid || !handle) return;
-    const t = now(), key = handle.toLowerCase() + ' ' + code;
+    const t = now(), key = uid + ' ' + code;
     for (const [k, at] of links.seen) if (t - at >= LINK_REPEAT_MS) links.seen.delete(k);
     while (links.times.length && t - links.times[0] >= 60000) links.times.shift();
     if (links.seen.has(key) || links.times.length >= LINK_PER_MIN) return;
     links.seen.set(key, t); links.times.push(t);
-    call('live-link-viewer-link', { code, tiktok_user_id: uid, tiktok_handle: handle }).then((res) => {
-      if (stopped || !res || res.http < 200 || res.http >= 300 || !res.body || res.body.linked !== true) return;
+    call('live-link-viewer-link', handle ? { code, tiktok_user_id: uid, tiktok_handle: handle } : { code, tiktok_user_id: uid }).then((res) => {
+      if (stopped || !handle || !res || res.http < 200 || res.http >= 300 || !res.body || res.body.linked !== true) return;   // (no @id: nothing to show)
       out('linked', { name: handle, text: clip(res.body.username, 40) });
     }).catch(() => {});
   }
@@ -223,11 +261,12 @@ function createRollCall(opts = {}) {
     start() {
       if (stopped || run) return false;
       const t = now();
-      const r = run = { id: null, startAt: t, endsAt: t + DURATION_MS, buf: [], busy: false, dead: '', shown: '', backoffUntil: 0, ending: false, endCalled: false, endTries: 0, count: 0, tickT: null, zeroT: null, endT: null };
+      const r = run = { id: null, startAt: t, endsAt: t + DURATION_MS, buf: [], busy: false, dead: '', shown: '', backoffUntil: 0, closed: false, ending: false, lastSent: false, endCalled: false, endTries: 0, count: 0, retried: new WeakSet(), tickT: null, zeroT: null, endT: null, aliveT: null };
       setEnds(r, r.endsAt);
       if (!live()) {
         r.dead = LINES.notLive; r.shown = r.dead;
         out('rollcall', { phase: 'start', endsAt: r.endsAt, present: [], count: 0, status: r.dead });
+        drop(r.zeroT); r.zeroT = later(() => atZero(r), REFUSED_MS);   // the line ~6 s, then over
         return true;
       }
       out('rollcall', { phase: 'start', endsAt: r.endsAt, present: [], count: 0, status: '' });
@@ -241,12 +280,14 @@ function createRollCall(opts = {}) {
         if (stopped || !c || typeof c !== 'object' || typeof c.text !== 'string' || !live()) return;
         const text = c.text.trim();
         if (!text) return;
-        const handle = clip(c.handle, 40), uid = c.userId == null ? '' : clip(String(c.userId), 64);
+        const uid = uidOf(c.userId);
+        if (!uid) return;                                // not a TikTok user id: the site would refuse the whole call
+        const handle = handleOf(c.handle);
         const code = matchLinkCode(text);
         if (code) { linkCode(code, uid, handle); return; }
         const r = run;
-        if (!r || r.dead || r.endCalled || !handle || !uid || now() > r.endsAt + 5000) return;
-        r.buf.push({ tiktok_user_id: uid, tiktok_handle: handle, text: text.slice(0, MAX_TEXT) });
+        if (!r || r.dead || r.closed || r.endCalled || now() >= r.endsAt + END_LAG_MS) return;   // check-in has closed
+        r.buf.push(handle ? { tiktok_user_id: uid, tiktok_handle: handle, text: text.slice(0, MAX_TEXT) } : { tiktok_user_id: uid, text: text.slice(0, MAX_TEXT) });
         if (r.buf.length > MAX_BATCH) r.buf.splice(0, r.buf.length - MAX_BATCH);
       } catch { /* the TikTok feed goes on */ }
     },
@@ -256,4 +297,4 @@ function createRollCall(opts = {}) {
   };
 }
 
-module.exports = { matchLinkCode, createRollCall, DURATION_MS, TICK_MS, END_LAG_MS, MAX_BATCH, MAX_TEXT, LINES };
+module.exports = { matchLinkCode, createRollCall, DURATION_MS, TICK_MS, END_LAG_MS, REFUSED_MS, ALIVE_MS, MAX_BATCH, MAX_TEXT, LINES };

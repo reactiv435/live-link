@@ -4,7 +4,7 @@
 // Everything here is a fake: the site (`api`), the clock and the timers. No request ever leaves this computer.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { matchLinkCode, createRollCall, DURATION_MS, TICK_MS, MAX_BATCH } = require('../src/core/rollcall');
+const { matchLinkCode, createRollCall, DURATION_MS, TICK_MS, END_LAG_MS, REFUSED_MS, ALIVE_MS, MAX_BATCH } = require('../src/core/rollcall');
 
 // ---------------------------------------------------------------- the fakes
 /** a clock with timers that only run when the test moves time on */
@@ -44,12 +44,14 @@ function site(handlers = {}) {
 const OK_START = (c) => () => ({ http: 200, body: { rollcall_id: 'rc-1', ends_at: new Date(c.t + DURATION_MS).toISOString(), server_time: new Date(c.t).toISOString() } });
 
 function setup({ handlers, live = true } = {}) {
-  const c = clock(), sent = [];
+  const c = clock(), sent = [], sentAt = [], logs = [];
   const s = site(handlers ? handlers(c) : { 'live-link-rollcall-start': OK_START(c) });
   const state = { live };
-  const rc = createRollCall({ api: s.api, send: (kind, fields) => { sent.push({ kind, ...fields }); return true; }, live: () => state.live, now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout });
-  return { c, s, sent, rc, state, phases: () => sent.filter((m) => m.kind === 'rollcall').map((m) => m.phase) };
+  const rc = createRollCall({ api: s.api, send: (kind, fields) => { sent.push({ kind, ...fields }); sentAt.push(c.t); return true; }, live: () => state.live, now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout, log: (level, line) => logs.push([level, line]) });
+  return { c, s, sent, sentAt, rc, state, logs, phases: () => sent.filter((m) => m.kind === 'rollcall').map((m) => m.phase) };
 }
+/** a site that takes `ms` to answer (on the fake clock), every call written down with the time it was asked */
+const slow = (c, ms, fn) => (b, s) => new Promise((res) => { c.setTimeout(() => res(fn(b, s)), ms); });
 const say = (rc, handle, text, userId = '7' + handle.length + '0001') => rc.comment({ handle, userId, text });
 
 // ---------------------------------------------------------------- the link code
@@ -257,19 +259,119 @@ test('410 rollcall_closed on a check-in: the site closed it, LIVE Link ends it (
   assert.equal(c.timers.length, 0, 'no timer left behind');
 });
 
+test('a busy chat (5 a second) and a slow site (300 ms): at zero + 2 s check-in closes, ONE last batch, then the end at once (fix round 1, C-1)', async () => {
+  const asked = [];
+  const { c, sent, rc } = setup({ handlers: (c) => {
+    const slowly = (fn, ms, answer) => (b) => { asked.push([fn, c.t, JSON.parse(JSON.stringify(b))]); return new Promise((res) => { c.setTimeout(() => res(answer(b)), ms); }); };
+    return {
+      'live-link-rollcall-start': slowly('start', 400, OK_START(c)),
+      'live-link-rollcall-checkin': slowly('checkin', 300, () => ({ http: 200, body: { present: [{ username: 'A', tiktok_handle: 'a', checked_in_at: '' }], present_count: 1 } })),
+      'live-link-rollcall-end': slowly('end', 300, () => ({ http: 200, body: { present_count: 1, moved: 1 } })),
+    };
+  } });
+  const t0 = c.t, said = new Map();
+  rc.start();
+  for (let i = 0; c.t - t0 < DURATION_MS + 20000; i++) { const text = 'hi ' + i; said.set(text, c.t); say(rc, 'v' + (i % 50), text); await c.tick(200); }
+  const endsAt = t0 + 400 + DURATION_MS;                   // the site's zero on our clock (its start took 400 ms)
+  const close = endsAt + END_LAG_MS;
+  const ends = asked.filter(([fn]) => fn === 'end');
+  assert.equal(ends.length, 1, 'the end, once');
+  assert.ok(ends[0][1] <= close + 1000, 'the end is asked within a second of the close: zero + ' + (ends[0][1] - endsAt) + ' ms');
+  assert.equal(asked.filter(([fn, t]) => fn === 'checkin' && t >= close).length, 1, 'ONE last batch after the close');
+  for (const [fn, , b] of asked) if (fn === 'checkin') for (const m of b.comments) assert.ok(said.get(m.text) < close, 'nothing said after the close is sent: ' + m.text);
+  assert.equal(asked[asked.length - 1][0], 'end', 'nothing is asked after the end');
+  assert.deepEqual(sent.filter((m) => m.phase === 'end').map((m) => [m.count, m.moved]), [[1, 1]]);
+  assert.equal(rc.status().running, false);
+});
+
+test('a 5xx on the end and a busy chat: the retry 2 s later is taken; nothing more is checked in meanwhile (fix round 1, C-1)', async () => {
+  let n = 0;
+  const asked = [];
+  const { c, sent, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': (b) => { asked.push(['checkin', c.t]); return { http: 200, body: { present: [], present_count: 0 } }; },
+    'live-link-rollcall-end': () => { asked.push(['end', c.t]); return ++n === 1 ? { http: 502, body: {} } : { http: 200, body: { present_count: 5, moved: 2 } }; },
+  }) });
+  const t0 = c.t;
+  rc.start(); await c.tick(0);
+  for (let i = 0; c.t - t0 < DURATION_MS + 15000; i++) { say(rc, 'v' + (i % 9), 'hi ' + i); await c.tick(200); }
+  const ends = asked.filter(([fn]) => fn === 'end');
+  assert.equal(ends.length, 2);
+  assert.ok(ends[1][1] - ends[0][1] <= TICK_MS + 1, 'the retry');
+  assert.equal(asked.filter(([fn, t]) => fn === 'checkin' && t > ends[0][1]).length, 0, 'no check-in once the end was asked');
+  assert.deepEqual(sent.filter((m) => m.phase === 'end').map((m) => [m.count, m.moved]), [[5, 2]]);
+});
+
+test('from zero until the end is in (a 429 on the end that waits 25 s), the board hears from LIVE Link every 5 s: a bare update (fix round 1, C-1)', async () => {
+  let n = 0;
+  const { c, s, sent, sentAt, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': OK_START(c), 'live-link-rollcall-end': () => (++n === 1 ? { http: 429, body: { error: 'rate_limited', retry_after_ms: 25000 } } : { http: 200, body: { present_count: 2, moved: 1 } }) }) });
+  const t0 = c.t;
+  rc.start(); await c.tick(0);
+  await c.tick(DURATION_MS + END_LAG_MS + 40000);
+  assert.equal(s.named('live-link-rollcall-end').length, 2);
+  const endAt = sentAt[sent.findIndex((m) => m.phase === 'end')];
+  assert.ok(endAt >= t0 + DURATION_MS + END_LAG_MS + 25000, 'the end waited for the site');
+  let last = t0 + DURATION_MS;
+  for (let i = 0; i < sent.length; i++) if (sentAt[i] > t0 + DURATION_MS && sentAt[i] <= endAt) { assert.ok(sentAt[i] - last <= ALIVE_MS, 'a gap of ' + (sentAt[i] - last) + ' ms'); last = sentAt[i]; }
+  assert.ok(endAt - last <= ALIVE_MS);
+  const alive = sent.filter((m) => m.phase === 'update' && Object.keys(m).join() === 'kind,phase');
+  assert.ok(alive.length >= 5, 'bare updates ("still here", nothing else): ' + alive.length);
+  assert.equal(c.timers.length, 0, 'none once it ended');
+});
+
+test('410 from the site: check-in closes at once (nothing more is buffered or sent), then the end', async () => {
+  const asked = [];
+  const { c, sent, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': (b) => { asked.push(['checkin', b.comments.map((m) => m.text)]); return { http: 410, body: { error: 'rollcall_closed', present: [], present_count: 3 } }; },
+    'live-link-rollcall-end': () => { asked.push(['end']); return { http: 200, body: { present_count: 3, moved: 1 } }; },
+  }) });
+  rc.start(); await c.tick(0);
+  say(rc, 'a', 'one');
+  await c.tick(TICK_MS);
+  say(rc, 'b', 'two');
+  await c.tick(TICK_MS * 3);
+  assert.deepEqual(asked, [['checkin', ['one']], ['end']]);
+  assert.deepEqual(sent.filter((m) => m.phase === 'end').map((m) => [m.count, m.moved]), [[3, 1]]);
+});
+
 // ---------------------------------------------------------------- the site saying no
-test('device revoked (401): phase error "Reconnect LIVE Link"; the board still runs its 90 s and ends cleanly; no more calls', async () => {
+test('device revoked (401): phase error "Reconnect LIVE Link" for ~6 s, then the board is told it is over (endsAt = now); no more calls (fix round 1, I-3)', async () => {
   const { c, s, sent, rc } = setup({ handlers: () => ({ 'live-link-rollcall-start': () => ({ http: 401, body: { error: 'device_revoked' } }) }) });
+  const t0 = c.t;
   rc.start(); await c.tick(0);
   const err = sent.find((m) => m.phase === 'error');
   assert.equal(err.status, 'Reconnect LIVE Link');
+  assert.ok(err.endsAt > c.t, 'the line itself is not the end (its endsAt is still ahead)');
   say(rc, 'a', 'here');
-  await c.tick(DURATION_MS + 1000);
-  assert.equal(s.calls.length, 1, 'only the one start');
+  await c.tick(REFUSED_MS - 100);
+  assert.equal(rc.status().running, true, 'the plain line is up for its ~6 s');
+  await c.tick(200);
   const last = sent[sent.length - 1];
-  assert.equal(last.phase, 'error', 'at zero the board is told again: it finishes there');
+  assert.equal(last.phase, 'error', 'then the board is told again: it finishes there');
   assert.equal(last.status, 'Reconnect LIVE Link');
+  assert.ok(last.endsAt >= t0 + REFUSED_MS && last.endsAt <= c.t, 'endsAt = the moment it is over (never 90 s of a host-facing line on stream)');
   assert.equal(rc.status().running, false);
+  await c.tick(DURATION_MS);
+  assert.equal(s.calls.length, 1, 'only the one start');
+  assert.equal(c.timers.length, 0, 'no timer left behind');
+  assert.equal(rc.start(), true, 'and he may press again');
+});
+
+test('a refusal mid roll call (403 on a check-in): the line ~6 s, then over; nothing more is asked (fix round 1, I-3)', async () => {
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': OK_START(c), 'live-link-rollcall-checkin': () => ({ http: 403, body: { error: 'host_suspended' } }) }) });
+  rc.start(); await c.tick(0);
+  await c.tick(30000);
+  say(rc, 'a', 'here');
+  await c.tick(TICK_MS);
+  const at = c.t;
+  assert.ok(sent.some((m) => m.phase === 'error' && /paused/.test(m.status)));
+  await c.tick(REFUSED_MS + 100);
+  const last = sent[sent.length - 1];
+  assert.equal(last.phase, 'error'); assert.ok(last.endsAt <= c.t && last.endsAt >= at, 'over ~6 s after the refusal, long before zero');
+  assert.equal(rc.status().running, false);
+  assert.equal(s.named('live-link-rollcall-end').length, 0);
+  assert.equal(s.named('live-link-rollcall-checkin').length, 1);
 });
 
 test('403 reasons and the other refusals read as plain words (<= 120), never codes', async () => {
@@ -284,6 +386,8 @@ test('403 reasons and the other refusals read as plain words (<= 120), never cod
     assert.ok(err, error);
     assert.ok(err.status.length > 8 && err.status.length <= 120, error);
     assert.ok(!err.status.includes('_'), 'no code on stream: ' + err.status);
+    await c.tick(REFUSED_MS + 10);
+    assert.equal(rc.status().running, false, error + ': over after ~6 s');
   }
 });
 
@@ -310,17 +414,69 @@ test('nothing is thrown out of comment(), even when the site throws or rejects',
   await c.tick(TICK_MS);
 });
 
+test('only a TikTok user id of 1-32 digits is ever sent (check-in or link); a handle the site would refuse is left out, the comment still counts (fix round 1, I-2)', async () => {
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': OK_START(c), 'live-link-rollcall-checkin': () => ({ http: 200, body: { present: [], present_count: 0 } }), 'live-link-viewer-link': () => ({ http: 200, body: { linked: true, username: 'N' } }) }) });
+  rc.start(); await c.tick(0);
+  for (const userId of ['neonraven', '12ab', '', '  ', '1'.repeat(33), '-5', '1.5', '1e21', null, undefined, {}, [7], true, NaN, '\uff16\uff19']) rc.comment({ handle: 'neonraven', userId, text: 'here' });
+  for (const userId of ['neonraven', '1'.repeat(33), '']) rc.comment({ handle: 'neonraven', userId, text: 'RV-7K2Q9M' });
+  rc.comment({ handle: 'Neon Raven!', userId: '6900000000000000001', text: 'here' });        // a display name, not an @id
+  rc.comment({ handle: 'kai', userId: 690000000000002, text: 'here' });                       // a number is taken as its digits
+  rc.comment({ handle: '@Kai_Moreno', userId: ' ' + '1'.repeat(32) + ' ', text: 'here' });   // the @ off, lower-case (the site's own form)
+  rc.comment({ handle: 'x'.repeat(25), userId: '42', text: 'here' });                         // too long for TikTok
+  await c.tick(TICK_MS);
+  assert.deepEqual(s.named('live-link-rollcall-checkin')[0].body.comments, [
+    { tiktok_user_id: '6900000000000000001', text: 'here' },
+    { tiktok_user_id: '690000000000002', tiktok_handle: 'kai', text: 'here' },
+    { tiktok_user_id: '1'.repeat(32), tiktok_handle: 'kai_moreno', text: 'here' },
+    { tiktok_user_id: '42', text: 'here' },
+  ]);
+  assert.equal(s.named('live-link-viewer-link').length, 0, 'a link code with no real user id is not sent');
+  // a link code with a real id but a handle the site would refuse: linked without the handle, and no toast (no @id to show)
+  rc.comment({ handle: 'Neon Raven!', userId: '6900000000000000009', text: 'RV-ABCDEF' });
+  await c.tick(0);
+  assert.deepEqual(s.named('live-link-viewer-link')[0].body, { code: 'RV-ABCDEF', tiktok_user_id: '6900000000000000009' });
+  assert.ok(!sent.some((m) => m.kind === 'linked'));
+});
+
+test('a 400 on a check-in: the batch goes ONCE more, then it is dropped and logged with the site\'s field; the roll call goes on (fix round 1, I-2)', async () => {
+  let n = 0;
+  const { c, s, sent, logs, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': () => (++n <= 2 ? { http: 400, body: { error: 'validation', message: 'Each comment needs a numeric tiktok_user_id and text up to 500 characters', details: { field: 'comments' } } } : { http: 200, body: { present: [{ username: 'B', tiktok_handle: 'b', checked_in_at: '' }], present_count: 1 } }),
+  }) });
+  rc.start(); await c.tick(0);
+  say(rc, 'a', 'here'); say(rc, 'aa', 'here too');
+  await c.tick(TICK_MS);                                     // 400
+  await c.tick(TICK_MS);                                     // the same rows once more: 400 again, dropped
+  const ci = s.named('live-link-rollcall-checkin');
+  assert.equal(ci.length, 2);
+  assert.deepEqual(ci[1].body.comments, ci[0].body.comments, 'the same rows, once more');
+  const warn = logs.filter(([lvl]) => lvl === 'warn').map(([, l]) => l);
+  assert.equal(warn.length, 2, JSON.stringify(warn));
+  assert.ok(/400/.test(warn[0]) && /comments/.test(warn[0]) && /once more/.test(warn[0]), warn[0]);
+  assert.ok(/dropped/.test(warn[1]) && /2/.test(warn[1]), warn[1]);
+  assert.ok(warn.every((l) => !/here|@a\b/.test(l)), 'no name or comment in the log');
+  say(rc, 'b', 'here');
+  await c.tick(TICK_MS);
+  assert.deepEqual(s.named('live-link-rollcall-checkin')[2].body.comments.map((m) => m.text), ['here'], 'the dropped rows do not come back');
+  assert.equal(sent.filter((m) => m.phase === 'update').pop().count, 1);
+  assert.ok(!sent.some((m) => m.phase === 'error'), 'nothing on stream');
+  assert.equal(rc.status().running, true);
+});
+
 // ---------------------------------------------------------------- not live
-test('no network call when not live: the board runs its 90 s with a plain line and ends cleanly', async () => {
+test('no network call when not live: the board shows its plain line ~6 s, then it is over (fix round 1, I-3)', async () => {
   const { c, s, sent, rc } = setup({ live: false });
   assert.equal(rc.start(), true);
   assert.equal(sent[0].phase, 'start');
   assert.ok(/LIVE/.test(sent[0].status), sent[0].status);
   say(rc, 'a', 'here'); say(rc, 'b', 'RV-7K2Q9M');
-  await c.tick(DURATION_MS + 1000);
+  await c.tick(REFUSED_MS + 100);
   assert.equal(s.calls.length, 0);
-  assert.equal(sent[sent.length - 1].phase, 'error');
+  const last = sent[sent.length - 1];
+  assert.equal(last.phase, 'error'); assert.ok(last.endsAt <= c.t, 'endsAt = now: over');
   assert.equal(rc.status().running, false);
+  assert.equal(c.timers.length, 0);
 });
 
 test('not live: a link code is not sent either', async () => {
