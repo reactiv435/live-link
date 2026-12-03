@@ -627,15 +627,26 @@ class Recorder extends EventEmitter {
 
   // Stops cleanly ('q' lets ffmpeg close the last piece properly; the screen recorder closes its file). Resolves the
   // session folder.
-  async stop() {
-    if (!this.active) return this.dir;
+  // ONE stop at a time: while ffmpeg closes its last piece the recording still counts as running, and the show asks again
+  // on every state change of those moments (the LIVE ended). A second run of the steps below wrote 'q' to an ffmpeg whose
+  // input the first had just closed ("uncaught: write after end" in the log each time a LIVE ended) and took over the
+  // first one's wait, which then never came back. Every ask now gets the answer of the one stop that runs.
+  get isStopping() { return !!this._stopRun; }
+  stop() {
+    if (!this.active) return Promise.resolve(this.dir);
+    if (!this._stopRun) this._stopRun = this._stop().finally(() => { this._stopRun = null; });
+    return this._stopRun;
+  }
+  async _stop() {
     this.clearTimeout(this.restartTimer); this.restartTimer = null;
     this.clearTimeout(this.probeTimer); this.probeTimer = null;
     const child = this.child;
     if (child) {
       let resolve; const done = new Promise((r) => { resolve = r; });
       this.stopping = { resolve };
-      try { child.stdin.write('q'); child.stdin.end(); } catch {}
+      // (an ffmpeg that is already gone answers the 'q' with an error on its input, later and outside this try: it is
+      // taken here, or it would be an uncaught error of the whole app. Its 'close' ends the wait either way.)
+      try { if (child.stdin && typeof child.stdin.on === 'function') child.stdin.on('error', () => {}); child.stdin.write('q'); child.stdin.end(); } catch {}
       const kill = this.setTimeout(() => { try { child.kill(); } catch {} }, STOP_GRACE_MS);
       await done;
       this.clearTimeout(kill);
