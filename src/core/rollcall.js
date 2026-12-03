@@ -169,6 +169,7 @@ function createRollCall(opts = {}) {
     if (run !== r || stopped) return;
     if (r.dead) { out('rollcall', { phase: 'error', status: r.dead }); finish(r); return; }   // the board finishes on this
     if (!r.id) { out('rollcall', { phase: 'error', status: LINES.noStart }); finish(r); return; }
+    if (r.ending) return;                                // the site closed it early (a 410): its end is already on the way
     r.endT = later(() => { if (run === r && !stopped) { r.ending = true; drive(r); } }, END_LAG_MS);
   }
   /** while ending: the comments still waiting go in, then the end (never two calls at once) */

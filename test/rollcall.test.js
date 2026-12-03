@@ -251,6 +251,10 @@ test('410 rollcall_closed on a check-in: the site closed it, LIVE Link ends it (
   await c.tick(TICK_MS);
   assert.equal(s.named('live-link-rollcall-end').length, 1);
   assert.deepEqual(sent.filter((m) => m.phase === 'end').map((m) => [m.count, m.moved]), [[4, 2]]);
+  await c.tick(DURATION_MS);
+  assert.equal(s.named('live-link-rollcall-end').length, 1, 'zero comes later: nothing more is asked');
+  assert.equal(sent.filter((m) => m.kind === 'rollcall').pop().phase, 'end');
+  assert.equal(c.timers.length, 0, 'no timer left behind');
 });
 
 // ---------------------------------------------------------------- the site saying no
