@@ -1,0 +1,486 @@
+'use strict';
+// V9 ROLL CALL, LIVE Link's side (src/core/rollcall.js): the host presses "Roll call" in the VTuber window, LIVE Link
+// runs it with the site (Lovable repo docs/ROLL_CALL_V1_CONTRACT.md) and tells the VTuber what to draw.
+// Everything here is a fake: the site (`api`), the clock and the timers. No request ever leaves this computer.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { matchLinkCode, createRollCall, DURATION_MS, TICK_MS, MAX_BATCH } = require('../src/core/rollcall');
+
+// ---------------------------------------------------------------- the fakes
+/** a clock with timers that only run when the test moves time on */
+function clock(start = 1765000000000) {
+  const c = { t: start, timers: [], id: 0 };
+  c.now = () => c.t;
+  c.setTimeout = (fn, ms) => { const h = { id: ++c.id, at: c.t + Math.max(0, ms | 0), fn }; c.timers.push(h); return h; };
+  c.clearTimeout = (h) => { c.timers = c.timers.filter((x) => x !== h); };
+  /** moves time on by ms, running every timer that falls due (in order), and lets the promises they start settle */
+  c.tick = async (ms) => {
+    const end = c.t + ms;
+    for (;;) {
+      await flush();
+      c.timers.sort((a, b) => a.at - b.at || a.id - b.id);
+      const h = c.timers[0];
+      if (!h || h.at > end) break;
+      c.timers.shift(); c.t = h.at; h.fn();
+    }
+    c.t = end; await flush();
+  };
+  return c;
+}
+const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+
+/** the site: answers by function name; every call is written down. A handler returns { http, body } (or a promise of it). */
+function site(handlers = {}) {
+  const s = { calls: [], h: handlers };
+  s.api = async (fn, body) => {
+    s.calls.push({ fn, body: JSON.parse(JSON.stringify(body)) });
+    const h = s.h[fn];
+    if (!h) return { http: 500, body: { error: 'server_error' } };
+    return h(body, s);
+  };
+  s.named = (fn) => s.calls.filter((c) => c.fn === fn);
+  return s;
+}
+const OK_START = (c) => () => ({ http: 200, body: { rollcall_id: 'rc-1', ends_at: new Date(c.t + DURATION_MS).toISOString(), server_time: new Date(c.t).toISOString() } });
+
+function setup({ handlers, live = true } = {}) {
+  const c = clock(), sent = [];
+  const s = site(handlers ? handlers(c) : { 'live-link-rollcall-start': OK_START(c) });
+  const state = { live };
+  const rc = createRollCall({ api: s.api, send: (kind, fields) => { sent.push({ kind, ...fields }); return true; }, live: () => state.live, now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout });
+  return { c, s, sent, rc, state, phases: () => sent.filter((m) => m.kind === 'rollcall').map((m) => m.phase) };
+}
+const say = (rc, handle, text, userId = '7' + handle.length + '0001') => rc.comment({ handle, userId, text });
+
+// ---------------------------------------------------------------- the link code
+test('matchLinkCode: RV- and six of the code alphabet, anywhere in the comment, given back upper-case', () => {
+  const table = [
+    ['RV-7K2Q9M', 'RV-7K2Q9M'],
+    ['rv-7k2q9m', 'RV-7K2Q9M'],
+    ['my code is RV-ABCDEF thanks', 'RV-ABCDEF'],
+    ['RV-23456Z!', 'RV-23456Z'],
+    ['(RV-HJKMNP)', 'RV-HJKMNP'],
+    ['RV-7K2Q9', null],                 // five
+    ['RV-7K2Q9MX', null],               // seven: not a whole code
+    ['RV-7K2Q9O', null],                // O is not in the alphabet
+    ['RV-7K2Q91', null],                // 1 is not in the alphabet
+    ['RV-ILOU01', null],
+    ['XRV-7K2Q9M', null],               // glued to a word
+    ['RV7K2Q9M', null],
+    ['hello', null], ['', null], [null, null], [undefined, null], [42, null],
+  ];
+  for (const [text, want] of table) assert.equal(matchLinkCode(text), want, JSON.stringify(text));
+});
+
+// ---------------------------------------------------------------- the start
+test('start: the board goes up at once (90 s), ONE server roll call, its clock taken in this PC\'s time', async () => {
+  const { c, s, sent, rc } = setup();
+  const t0 = c.t;
+  assert.equal(rc.start(), true);
+  assert.deepEqual(sent[0], { kind: 'rollcall', phase: 'start', endsAt: t0 + DURATION_MS, present: [], count: 0, status: '' });
+  await c.tick(0);
+  assert.equal(s.named('live-link-rollcall-start').length, 1);
+  assert.deepEqual(s.named('live-link-rollcall-start')[0].body, {});
+  // the site's own end, in this PC's time (its clock may be off ours: only the difference is used)
+  const upd = sent.find((m) => m.phase === 'update');
+  assert.ok(upd, 'an update carries the site\'s end');
+  assert.equal(upd.endsAt, t0 + DURATION_MS);
+  assert.equal(rc.status().running, true);
+});
+
+test('start twice, or while one runs: the running one goes on (no second board, no second server roll call)', async () => {
+  const { c, s, sent, rc } = setup();
+  assert.equal(rc.start(), true);
+  assert.equal(rc.start(), false);
+  await c.tick(10000);
+  assert.equal(rc.start(), false);
+  assert.equal(s.named('live-link-rollcall-start').length, 1);
+  assert.equal(sent.filter((m) => m.phase === 'start').length, 1);
+});
+
+test('a site clock that is off ours: the end is the site\'s DIFFERENCE, put on our clock', async () => {
+  const { c, sent, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': () => ({ http: 200, body: { rollcall_id: 'rc-9', ends_at: new Date(c.t + 3600000 + 88000).toISOString(), server_time: new Date(c.t + 3600000).toISOString() } }) }) });
+  rc.start(); await c.tick(0);
+  assert.equal(sent.find((m) => m.phase === 'update').endsAt, c.t + 88000);
+});
+
+// ---------------------------------------------------------------- the check-ins
+test('comments are sent in one batch per 2 s tick (rollcall_id, handle, user id, text) and the board gets the whole list', async () => {
+  const present = [];
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': (b) => {
+      for (const m of b.comments) if (/^here$/i.test(m.text.trim()) || /^neon/i.test(m.text)) present.push({ username: m.text.trim().toLowerCase() === 'here' ? 'Kai' : 'NeonRaven', tiktok_handle: m.tiktok_handle, checked_in_at: new Date(c.t).toISOString() });
+      return { http: 200, body: { present: present.slice(), present_count: present.length } };
+    },
+  }) });
+  rc.start(); await c.tick(0);
+  say(rc, 'neonraven.fm', 'NeonRaven');
+  say(rc, 'kaimoreno', 'here');
+  say(rc, 'lurker', 'hi chat');
+  assert.equal(s.named('live-link-rollcall-checkin').length, 0, 'nothing is sent before the tick');
+  await c.tick(TICK_MS);
+  const ci = s.named('live-link-rollcall-checkin');
+  assert.equal(ci.length, 1);
+  assert.equal(ci[0].body.rollcall_id, 'rc-1');
+  assert.deepEqual(ci[0].body.comments.map((m) => [m.tiktok_handle, m.text]), [['neonraven.fm', 'NeonRaven'], ['kaimoreno', 'here'], ['lurker', 'hi chat']]);
+  assert.ok(ci[0].body.comments.every((m) => typeof m.tiktok_user_id === 'string' && m.tiktok_user_id));
+  const upd = sent.filter((m) => m.phase === 'update').pop();
+  assert.deepEqual(upd.present, [{ username: 'NeonRaven', handle: 'neonraven.fm' }, { username: 'Kai', handle: 'kaimoreno' }]);
+  assert.equal(upd.count, 2);
+  assert.equal(upd.status, '');
+  // a quiet tick: nothing to send, nothing asked
+  await c.tick(TICK_MS);
+  assert.equal(s.named('live-link-rollcall-checkin').length, 1);
+});
+
+test('a batch holds at most 200 comments: a flood keeps the NEWEST; each text is cut to 500', async () => {
+  const { c, s, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': OK_START(c), 'live-link-rollcall-checkin': () => ({ http: 200, body: { present: [], present_count: 0 } }) }) });
+  rc.start(); await c.tick(0);
+  for (let i = 0; i < 260; i++) say(rc, 'v' + i, 'msg ' + i);
+  say(rc, 'long', 'x'.repeat(900));
+  await c.tick(TICK_MS);
+  const b = s.named('live-link-rollcall-checkin')[0].body.comments;
+  assert.equal(b.length, MAX_BATCH);
+  assert.equal(b[0].text, 'msg 61');
+  assert.equal(b[b.length - 1].text.length, 500);
+});
+
+test('comments that came while the site was starting the roll call are not lost', async () => {
+  let open;
+  const { c, s, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': () => new Promise((r) => { open = () => r(OK_START(c)()); }),
+    'live-link-rollcall-checkin': () => ({ http: 200, body: { present: [], present_count: 0 } }),
+  }) });
+  rc.start(); await c.tick(0);
+  say(rc, 'early', 'here');
+  await c.tick(1000); open(); await c.tick(TICK_MS);
+  assert.deepEqual(s.named('live-link-rollcall-checkin')[0].body.comments.map((m) => m.text), ['here']);
+});
+
+test('429: backs off (retry_after_ms), the batch is kept and goes out on a later tick', async () => {
+  let n = 0;
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': (b) => (++n === 1 ? { http: 429, body: { error: 'rate_limited', retry_after_ms: 3000 } } : { http: 200, body: { present: [{ username: 'A', tiktok_handle: 'a1', checked_in_at: '' }], present_count: 1 } }),
+  }) });
+  rc.start(); await c.tick(0);
+  say(rc, 'a1', 'A');
+  await c.tick(TICK_MS);                                     // 429
+  await c.tick(TICK_MS);                                     // still backing off (3 s): no call
+  assert.equal(s.named('live-link-rollcall-checkin').length, 1);
+  await c.tick(TICK_MS);                                     // past the back-off: the same comment again
+  const ci = s.named('live-link-rollcall-checkin');
+  assert.equal(ci.length, 2);
+  assert.deepEqual(ci[1].body.comments.map((m) => m.text), ['A']);
+  assert.equal(sent.filter((m) => m.phase === 'update').pop().count, 1);
+  assert.ok(!sent.some((m) => m.phase === 'error'), 'a 429 is not worth a line on stream');
+});
+
+test('the site not answering mid roll call: a plain line on the board, the comments kept, the line cleared when it answers', async () => {
+  let n = 0;
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': () => (++n === 1 ? { http: 0, body: { error: 'network' } } : { http: 200, body: { present: [], present_count: 0 } }),
+  }) });
+  rc.start(); await c.tick(0);
+  say(rc, 'x', 'here');
+  await c.tick(TICK_MS);
+  const err = sent.filter((m) => m.phase === 'error').pop();
+  assert.ok(err && /not answering/i.test(err.status), JSON.stringify(err));
+  await c.tick(TICK_MS);
+  assert.deepEqual(s.named('live-link-rollcall-checkin')[1].body.comments.map((m) => m.text), ['here']);
+  assert.equal(sent[sent.length - 1].phase, 'update');
+  assert.equal(sent[sent.length - 1].status, '');
+});
+
+// ---------------------------------------------------------------- the end
+test('at 90 s: the last comments go in, then the end; the board gets count and moved', async () => {
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': () => ({ http: 200, body: { present: [{ username: 'A', tiktok_handle: 'a', checked_in_at: '' }], present_count: 1 } }),
+    'live-link-rollcall-end': () => ({ http: 200, body: { present_count: 12, moved: 7 } }),
+  }) });
+  rc.start(); await c.tick(0);
+  await c.tick(DURATION_MS - 500);
+  say(rc, 'last', 'here');                                  // half a second before zero
+  await c.tick(4000);
+  const order = s.calls.map((x) => x.fn);
+  assert.equal(order[order.length - 1], 'live-link-rollcall-end');
+  assert.deepEqual(s.named('live-link-rollcall-end')[0].body, { rollcall_id: 'rc-1' });
+  assert.ok(order.lastIndexOf('live-link-rollcall-checkin') < order.lastIndexOf('live-link-rollcall-end'), 'the last check-ins before the end');
+  const end = sent.filter((m) => m.phase === 'end');
+  assert.equal(end.length, 1);
+  assert.equal(end[0].count, 12); assert.equal(end[0].moved, 7);
+  assert.equal(rc.status().running, false);
+  // and a new roll call may start now
+  assert.equal(rc.start(), true);
+});
+
+test('5xx on the end: ONE retry, then phase error and stop', async () => {
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': OK_START(c), 'live-link-rollcall-end': () => ({ http: 503, body: { error: 'server_error' } }) }) });
+  rc.start(); await c.tick(0);
+  await c.tick(DURATION_MS + 15000);
+  assert.equal(s.named('live-link-rollcall-end').length, 2);
+  const tail = sent.filter((m) => m.kind === 'rollcall').pop();
+  assert.equal(tail.phase, 'error');
+  assert.ok(tail.status && tail.status.length <= 120);
+  assert.ok(!sent.some((m) => m.phase === 'end'));
+  assert.equal(rc.status().running, false);
+  await c.tick(60000);
+  assert.equal(s.named('live-link-rollcall-end').length, 2, 'stopped: no more calls');
+});
+
+test('5xx on the end, then the retry works: the end arrives once', async () => {
+  let n = 0;
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': OK_START(c), 'live-link-rollcall-end': () => (++n === 1 ? { http: 500, body: {} } : { http: 200, body: { present_count: 3, moved: 3 } }) }) });
+  rc.start(); await c.tick(0);
+  await c.tick(DURATION_MS + 15000);
+  assert.equal(s.named('live-link-rollcall-end').length, 2);
+  assert.deepEqual(sent.filter((m) => m.phase === 'end').map((m) => [m.count, m.moved]), [[3, 3]]);
+});
+
+test('410 rollcall_closed on a check-in: the site closed it, LIVE Link ends it (its numbers)', async () => {
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': () => ({ http: 410, body: { error: 'rollcall_closed', present: [], present_count: 4 } }),
+    'live-link-rollcall-end': () => ({ http: 200, body: { present_count: 4, moved: 2 } }),
+  }) });
+  rc.start(); await c.tick(0);
+  say(rc, 'a', 'here');
+  await c.tick(TICK_MS);
+  assert.equal(s.named('live-link-rollcall-end').length, 1);
+  assert.deepEqual(sent.filter((m) => m.phase === 'end').map((m) => [m.count, m.moved]), [[4, 2]]);
+});
+
+// ---------------------------------------------------------------- the site saying no
+test('device revoked (401): phase error "Reconnect LIVE Link"; the board still runs its 90 s and ends cleanly; no more calls', async () => {
+  const { c, s, sent, rc } = setup({ handlers: () => ({ 'live-link-rollcall-start': () => ({ http: 401, body: { error: 'device_revoked' } }) }) });
+  rc.start(); await c.tick(0);
+  const err = sent.find((m) => m.phase === 'error');
+  assert.equal(err.status, 'Reconnect LIVE Link');
+  say(rc, 'a', 'here');
+  await c.tick(DURATION_MS + 1000);
+  assert.equal(s.calls.length, 1, 'only the one start');
+  const last = sent[sent.length - 1];
+  assert.equal(last.phase, 'error', 'at zero the board is told again: it finishes there');
+  assert.equal(last.status, 'Reconnect LIVE Link');
+  assert.equal(rc.status().running, false);
+});
+
+test('403 reasons and the other refusals read as plain words (<= 120), never codes', async () => {
+  const cases = [
+    [403, 'pending_approval'], [403, 'host_suspended'], [403, 'live_link_disabled'], [403, 'tiktok_unverified'],
+    [400, 'validation'], [503, 'not_configured'], [404, 'rollcall_not_found'],
+  ];
+  for (const [http, error] of cases) {
+    const { c, sent, rc } = setup({ handlers: () => ({ 'live-link-rollcall-start': () => ({ http, body: { error } }) }) });
+    rc.start(); await c.tick(0);
+    const err = sent.find((m) => m.phase === 'error');
+    assert.ok(err, error);
+    assert.ok(err.status.length > 8 && err.status.length <= 120, error);
+    assert.ok(!err.status.includes('_'), 'no code on stream: ' + err.status);
+  }
+});
+
+test('the start not answering (5xx / offline): tried again on the next ticks, the board says so meanwhile', async () => {
+  let n = 0;
+  const { c, s, sent, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': () => (++n < 3 ? { http: 502, body: {} } : OK_START(c)()), 'live-link-rollcall-checkin': () => ({ http: 200, body: { present: [], present_count: 0 } }) }) });
+  rc.start(); await c.tick(0);
+  assert.ok(sent.some((m) => m.phase === 'error' && /not answering/i.test(m.status)));
+  await c.tick(TICK_MS * 3);
+  assert.equal(s.named('live-link-rollcall-start').length, 3);
+  assert.equal(rc.status().id, 'rc-1');
+});
+
+test('nothing is thrown out of comment(), even when the site throws or rejects', async () => {
+  const { c, rc } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': () => { throw new Error('boom'); },
+    'live-link-viewer-link': () => Promise.reject(new Error('down')),
+  }) });
+  rc.start(); await c.tick(0);
+  assert.doesNotThrow(() => { say(rc, 'a', 'here'); say(rc, 'b', 'RV-7K2Q9M'); rc.comment(null); rc.comment({}); rc.comment({ handle: 5, text: {} }); });
+  await c.tick(TICK_MS * 2);
+  assert.doesNotThrow(() => say(rc, 'a', 'here'));
+  await c.tick(TICK_MS);
+});
+
+// ---------------------------------------------------------------- not live
+test('no network call when not live: the board runs its 90 s with a plain line and ends cleanly', async () => {
+  const { c, s, sent, rc } = setup({ live: false });
+  assert.equal(rc.start(), true);
+  assert.equal(sent[0].phase, 'start');
+  assert.ok(/LIVE/.test(sent[0].status), sent[0].status);
+  say(rc, 'a', 'here'); say(rc, 'b', 'RV-7K2Q9M');
+  await c.tick(DURATION_MS + 1000);
+  assert.equal(s.calls.length, 0);
+  assert.equal(sent[sent.length - 1].phase, 'error');
+  assert.equal(rc.status().running, false);
+});
+
+test('not live: a link code is not sent either', async () => {
+  const { c, s, rc } = setup({ live: false, handlers: () => ({ 'live-link-viewer-link': () => ({ http: 200, body: { linked: true, username: 'X' } }) }) });
+  say(rc, 'neon', 'RV-7K2Q9M');
+  await c.tick(1000);
+  assert.equal(s.calls.length, 0);
+});
+
+// ---------------------------------------------------------------- linking (any time during a LIVE)
+test('a link code in chat: viewer-link with the code, the user id and the handle; the stream shows "Linked"', async () => {
+  const { c, s, sent, rc } = setup({ handlers: () => ({ 'live-link-viewer-link': () => ({ http: 200, body: { linked: true, username: 'NeonRaven' } }) }) });
+  rc.comment({ handle: 'neonraven.fm', userId: '6900000000000000001', text: 'linking: rv-7k2q9m' });
+  await c.tick(0);
+  assert.deepEqual(s.calls, [{ fn: 'live-link-viewer-link', body: { code: 'RV-7K2Q9M', tiktok_user_id: '6900000000000000001', tiktok_handle: 'neonraven.fm' } }]);
+  assert.deepEqual(sent, [{ kind: 'linked', name: 'neonraven.fm', text: 'NeonRaven' }]);
+});
+
+test('a link code during a roll call: linked, and the code itself never goes to the check-in', async () => {
+  const { c, s, rc } = setup({ handlers: (c) => ({ 'live-link-rollcall-start': OK_START(c), 'live-link-rollcall-checkin': () => ({ http: 200, body: { present: [], present_count: 0 } }), 'live-link-viewer-link': () => ({ http: 200, body: { linked: true, username: 'N' } }) }) });
+  rc.start(); await c.tick(0);
+  say(rc, 'n', 'RV-ABCDEF'); say(rc, 'm', 'here');
+  await c.tick(TICK_MS);
+  assert.deepEqual(s.named('live-link-rollcall-checkin')[0].body.comments.map((m) => m.text), ['here']);
+  assert.equal(s.named('live-link-viewer-link').length, 1);
+});
+
+test('link refusals (bad code, expired, too many tries) show nothing on stream', async () => {
+  for (const [http, error] of [[400, 'invalid_code'], [410, 'code_expired'], [429, 'too_many_attempts'], [500, 'server_error'], [0, 'network']]) {
+    const { c, sent, rc } = setup({ handlers: () => ({ 'live-link-viewer-link': () => ({ http, body: { error, retry_after_ms: 60000 } }) }) });
+    say(rc, 'n', 'RV-ABCDEF');
+    await c.tick(0);
+    assert.deepEqual(sent, [], error);
+  }
+});
+
+test('the same code from the same viewer, pasted again and again: asked once a minute at most', async () => {
+  const { c, s, rc } = setup({ handlers: () => ({ 'live-link-viewer-link': () => ({ http: 400, body: { error: 'invalid_code' } }) }) });
+  for (let i = 0; i < 6; i++) say(rc, 'spam', 'RV-ABCDEF');
+  await c.tick(0);
+  assert.equal(s.named('live-link-viewer-link').length, 1);
+  await c.tick(61000);
+  say(rc, 'spam', 'RV-ABCDEF');
+  await c.tick(0);
+  assert.equal(s.named('live-link-viewer-link').length, 2);
+});
+
+test('link codes are capped at 30 a minute (the site\'s own limit), the rest are dropped', async () => {
+  const { c, s, rc } = setup({ handlers: () => ({ 'live-link-viewer-link': () => ({ http: 400, body: { error: 'invalid_code' } }) }) });
+  const alpha = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  for (let i = 0; i < 40; i++) say(rc, 'v' + i, 'RV-' + alpha[i % 31] + 'BCDEF' );
+  await c.tick(0);
+  assert.equal(s.named('live-link-viewer-link').length, 30);
+});
+
+test('stop(): timers gone, nothing more is sent or asked', async () => {
+  const { c, s, sent, rc } = setup();
+  rc.start(); await c.tick(0);
+  const n = sent.length, calls = s.calls.length;
+  rc.stop();
+  say(rc, 'a', 'here');
+  await c.tick(DURATION_MS * 2);
+  assert.equal(sent.length, n);
+  assert.equal(s.calls.length, calls);
+  assert.equal(c.timers.length, 0);
+});
+
+// ---------------------------------------------------------------- the roads: the VTuber's request in, the board's events out
+const path = require('path');
+const fs = require('fs');
+const { EventEmitter } = require('events');
+const { VtuberHost } = require('../src/core/vtuber-host');
+const { VtuberLink, buildRoll } = require('../src/core/vtuber-link');
+const { LiveLinkApi } = require('../src/core/api');
+const ROOT = path.join(__dirname, '..');
+
+/** the VTuber's process, stood in for in memory (nothing is started) */
+function fakeProcess() {
+  const p = { posted: [], fn: null, exitFn: null };
+  p.spawn = () => ({ post: (m) => p.posted.push(m), onMessage: (fn) => { p.fn = fn; }, onExit: (fn) => { p.exitFn = fn; }, kill: () => {} });
+  p.say = (m) => p.fn(m);
+  return p;
+}
+
+test('vtuber-host: the VTuber\'s { t: request, req: rollcall-start } is passed on as a "request" event; nothing else is', async () => {
+  const p = fakeProcess(), got = [], logs = [];
+  const host = new VtuberHost({ dir: path.join(ROOT, 'vendor', 'vtuber'), dataDir: path.join(ROOT, 'test', 'fixtures'), spawn: p.spawn, log: (l, t) => logs.push(t) });
+  host.on('request', (req) => got.push(req));
+  const started = host.start();
+  p.say({ t: 'ready', port: 40001, wire: 2 });
+  assert.equal((await started).ok, true);
+  p.say({ t: 'request', req: 'rollcall-start' });
+  p.say({ t: 'request', req: 'format-disk' });
+  p.say({ t: 'request', req: { x: 1 } });
+  p.say({ t: 'request' });
+  assert.deepEqual(got, ['rollcall-start']);
+  assert.ok(!logs.some((l) => /format-disk/.test(l)), 'a name not on the list is not even logged');
+});
+
+test('vtuber-link sendRoll: { v: 2, type: rollcall | linked } to a v2 VTuber in the app, every field checked and clipped', () => {
+  const got = [];
+  const fn = (ev) => { got.push(ev); return true; }; fn.v = 2;
+  const v = new VtuberLink({ http: false, direct: () => fn });
+  assert.equal(v.sendRoll('rollcall', { phase: 'start', endsAt: 1765000090000, present: [], count: 0, status: '' }), true);
+  assert.deepEqual(got[0], { v: 2, type: 'rollcall', phase: 'start', endsAt: 1765000090000, present: [], count: 0, moved: null, status: '' });
+  v.sendRoll('rollcall', { phase: 'update', present: Array.from({ length: 320 }, (_, i) => ({ username: 'U' + i + 'x'.repeat(60), handle: 'h' + i, extra: 'no' })), count: 320 });
+  assert.equal(got[1].present.length, 300);
+  assert.deepEqual(got[1].present[0], { username: ('U20' + 'x'.repeat(60)).slice(0, 40), handle: 'h20' });
+  assert.equal(got[1].status, null, 'no status sent = null (the board keeps its line)');
+  v.sendRoll('rollcall', { phase: 'error', status: 's'.repeat(300) });
+  assert.equal(got[2].status.length, 120);
+  v.sendRoll('linked', { name: 'neonraven.fm', text: 'NeonRaven' });
+  assert.deepEqual(got[3], { v: 2, type: 'linked', name: 'neonraven.fm', text: 'NeonRaven' });
+  assert.equal(v.sendRoll('rollcall', { phase: 'explode' }), false);
+  assert.equal(v.sendRoll('linked', { name: '', text: 'x' }), false);
+  assert.equal(v.sendRoll('gift', { name: 'x' }), false, 'only the two roll call kinds take this road');
+  assert.equal(buildRoll('rollcall', { phase: 'end', count: 12, moved: 7 }).moved, 7);
+});
+
+test('vtuber-link sendRoll: a v1 VTuber gets none; no TikTok LIVE is needed; its own cap (8 a second), apart from show / control', () => {
+  const got = [];
+  const old = (ev) => { got.push(ev); return true; }; old.v = 1;
+  assert.equal(new VtuberLink({ http: false, direct: () => old }).sendRoll('rollcall', { phase: 'start' }), false);
+  const fn = (ev) => { got.push(ev); return true; }; fn.v = 2;
+  const v = new VtuberLink({ http: false, direct: () => fn, mono: () => 5000 });
+  for (let i = 0; i < 6; i++) v.sendShow({ v: 2, type: 'show', onAir: false });
+  assert.equal(v.sendShow({ v: 2, type: 'show', onAir: false }), false, 'the side cap is used up');
+  let n = 0;
+  for (let i = 0; i < 12; i++) if (v.sendRoll('rollcall', { phase: 'update', count: i })) n++;
+  assert.equal(n, 8);
+});
+
+test('api device(): never throws; { http, body } with the WHOLE body of a refusal (410 carries present / moved)', async () => {
+  const answers = {
+    'live-link-rollcall-start': [200, { rollcall_id: 'r', ends_at: 'x', server_time: 'y' }],
+    'live-link-rollcall-checkin': [410, { error: 'rollcall_closed', present: [{ username: 'A' }], present_count: 1, moved: 1 }],
+    'live-link-rollcall-end': [429, { error: 'rate_limited', retry_after_ms: 1500 }],
+  };
+  const seen = [];
+  const fetch = async (url, init) => {
+    seen.push({ url, init });
+    const fn = url.split('/').pop();
+    if (fn === 'live-link-viewer-link') throw new Error('offline');
+    const [status, body] = answers[fn];
+    return { ok: status < 300, status, text: async () => JSON.stringify(body), headers: { get: () => null } };
+  };
+  const api = new LiveLinkApi({ baseUrl: 'http://127.0.0.1:9/functions/v1', fetch, getToken: () => 'TOKEN' });
+  assert.deepEqual(await api.device('live-link-rollcall-start', {}), { http: 200, body: answers['live-link-rollcall-start'][1] });
+  assert.deepEqual(await api.device('live-link-rollcall-checkin', { rollcall_id: 'r', comments: [] }), { http: 410, body: answers['live-link-rollcall-checkin'][1] });
+  const r429 = await api.device('live-link-rollcall-end', { rollcall_id: 'r' });
+  assert.equal(r429.http, 429); assert.equal(r429.body.retry_after_ms, 1500);
+  assert.equal((await api.device('live-link-viewer-link', { code: 'RV-ABCDEF' })).http, 0);
+  assert.equal(seen[0].init.method, 'POST');
+  assert.equal(seen[0].init.headers.authorization, 'Bearer TOKEN');
+  const none = new LiveLinkApi({ baseUrl: 'http://127.0.0.1:9/', fetch, getToken: () => null });
+  assert.deepEqual(await none.device('live-link-rollcall-start', {}), { http: 401, body: { error: 'device_revoked' } });
+});
+
+test('main.js wiring: the request starts a roll call, the TikTok comments reach it, LIVE Link closing stops it', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  assert.match(src, /require\('\.\/core\/rollcall'\)/);
+  assert.match(src, /vtHost\.on\('request',[^\n]*rollcall-start[^\n]*rollcall\.start\(\)/);
+  assert.match(src, /link\.on\('comment',[^\n]*rollcall\.comment\(/);
+  assert.match(src, /api\.device\(/);
+  assert.match(src, /vtuber\.sendRoll\(/);
+  assert.match(src, /will-quit[^\n]*rollcall\.stop\(\)/);
+});

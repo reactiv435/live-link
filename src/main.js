@@ -19,6 +19,7 @@ const { vtuberWindowSize, fitVtuberWindow } = require('./core/vtuber-window');
 const { ShowFeed } = require('./core/show-feed');
 const { PuppetKeys, puppetWanted, eatWanted, setKey: setPuppetKey, DEFAULT_KEYS: PUPPET_DEFAULT_KEYS, STREAM_DECK_KEYS } = require('./core/puppet-keys');
 const { coverHosts } = require('./core/pictures');
+const { createRollCall } = require('./core/rollcall');
 const { EventEmitter } = require('events');
 const SITE = require('./site-config.json');
 
@@ -77,6 +78,7 @@ process.on('unhandledRejection', (e) => log('error', `unhandled: ${e && e.stack 
 let win = null, tray = null, ctl = null, store = null, show = null, vtuber = null;
 let vtHost = null, vtWin = null, vtSession = null, vtOpening = null;
 let showFeed = null, puppetKeys = null;   // V8: the show state for the Mask, and the keys for its puppet moves
+let rollcall = null;                      // V9: the roll call the host starts from the VTuber window (core/rollcall.js)
 let trayKind = '';
 
 // Pop-ups: connected to the LIVE, lost it for more than 20 s, and the end-of-LIVE summary.
@@ -569,6 +571,15 @@ app.whenReady().then(async () => {
     // a test run never asks the real VTuber's place (8791) on this computer: HTTP only to a place the test names
     ...(TEST_RUN ? (testHttpPort && testHttpPort !== 8791 ? { port: testHttpPort } : { http: false }) : {}),
   });
+  // V9 ROLL CALL: "Roll call" in the VTuber window -> its process asks ({ t: 'request', req: 'rollcall-start' }) ->
+  // core/rollcall.js runs it with the site (device token) and the board's events go back to the VTuber (sendRoll). The
+  // TikTok chat feeds it (check-ins, and link codes at any time during a LIVE). A test run's site is its local stand-in.
+  rollcall = createRollCall({
+    api: (fn, body) => api.device(fn, body), send: (kind, fields) => vtuber.sendRoll(kind, fields),
+    live: () => !TEST_RUN && !!(link.state && link.state.status === 'live'), log,
+  });
+  vtHost.on('request', (req) => { if (req === 'rollcall-start') rollcall.start(); });
+  link.on('comment', (c) => { try { rollcall.comment({ handle: c && c.handle, userId: c && c.userId, text: c && c.text }); } catch {} });   // after the site's and the recorder's listeners
   // V8: the show state for the Mask (the song on air, its cover, the hype rank, the host's grade). It reads the site's
   // public tables with the publishable key, and only while a VTuber that wants it is listening.
   // 2.3.1: the song on air is read from the site's own table for the host this computer is paired to (host_id in the
@@ -894,7 +905,7 @@ app.on('window-all-closed', (e) => { /* stay in the tray */ });
 // Before quitting: up to 3 s for queued gifts (quitting right after a gift must not lose it), then up to 1.5 s to
 // tell the site this computer stopped watching (the dashboard shows it at once), then quit.
 let quitFlushed = false;
-app.on('will-quit', () => { try { if (puppetKeys) puppetKeys.release(); } catch {} try { if (showFeed) showFeed.stop(); } catch {} try { globalShortcut.unregisterAll(); } catch {} try { if (vtuber) vtuber.stop(); } catch {} try { if (vtHost) vtHost.kill(); } catch {} });
+app.on('will-quit', () => { try { if (puppetKeys) puppetKeys.release(); } catch {} try { if (showFeed) showFeed.stop(); } catch {} try { globalShortcut.unregisterAll(); } catch {} try { if (vtuber) vtuber.stop(); } catch {} try { if (rollcall) rollcall.stop(); } catch {} try { if (vtHost) vtHost.kill(); } catch {} });
 // Quitting while clips are still being made: ask first (they'd finish next time, but the host should know).
 let quitAsking = false;
 app.on('before-quit', (e) => {
