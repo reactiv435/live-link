@@ -12,6 +12,7 @@ class ApiError extends Error {
     this.retryAfterMs = extra.retryAfterMs || null;
     this.details = extra.details || null;
     this.tokenUsed = extra.tokenUsed || null;     // which device token this request carried
+    this.body = extra.body || null;               // V9 roll call: the whole answer of a refusal (a 410 carries present / moved)
   }
   get isNetwork() { return this.status === 0 || this.status >= 500; }
 }
@@ -56,7 +57,7 @@ class LiveLinkApi {
     }
     const retryHeader = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
     const retryAfterMs = (data && Number(data.retry_after_ms)) || (retryHeader > 0 ? retryHeader * 1000 : null);
-    throw new ApiError(res.status, data && data.error, data && data.message, { retryAfterMs, details: data && data.details, tokenUsed: token });
+    throw new ApiError(res.status, data && data.error, data && data.message, { retryAfterMs, details: data && data.details, tokenUsed: token, body: data && typeof data === 'object' ? data : null });
   }
 
   pair(code, deviceName, appVersion) {
@@ -77,6 +78,15 @@ class LiveLinkApi {
   reviews(since, until) { return this._call('GET', `live-link-reviews?since=${encodeURIComponent(since)}&until=${encodeURIComponent(until)}`); }
   clipUpload(body) { return this._call('POST', 'live-link-clip-upload', body); }
   clipComplete(body) { return this._call('POST', 'live-link-clip-complete', body); }
+  // V9 ROLL CALL (the site's docs/ROLL_CALL_V1_CONTRACT.md; core/rollcall.js): one device endpoint, POST. Never throws:
+  // { http, body } with the whole answer, a refusal's too (http 0 = no usable answer; 401 = not connected / revoked).
+  async device(fn, body) {
+    try { return { http: 200, body: await this._call('POST', fn, body) }; }
+    catch (e) {
+      const http = e && Number.isFinite(e.status) ? e.status : 0;
+      return { http, body: (e && e.body) || { error: (e && e.code) || 'network', ...(e && e.retryAfterMs ? { retry_after_ms: e.retryAfterMs } : null) } };
+    }
+  }
 }
 
 module.exports = { LiveLinkApi, ApiError };

@@ -8,8 +8,10 @@
 // the clips. A crash only means: the avatar page in OBS hides itself within 2 s and the card offers "Open VTuber" again.
 //
 // Messages (the VTuber repo's livelink-host.js documents them): we send { t: 'event', ev } and { t: 'stop' }; it sends
-// ready / state / camera-window / front / log / failed / stopped. Viewer names and comment text pass through `event`
-// only: they are never logged and never kept here.
+// ready / state / camera-window / front / request / log / failed / stopped. Viewer names and comment text pass through
+// `event` only: they are never logged and never kept here.
+// V9 ROLL CALL: `request` = the host pressed a button in the VTuber window that LIVE Link answers (REQUESTS below;
+// 'rollcall-start': core/rollcall.js). It is emitted as 'request' with the name; any other name is dropped unread.
 // V8: `event` also carries the show state and a pressed key (contract v2: { type: 'show' } / { type: 'control' }, see
 // vtuber-link.js). `wire` says which contract the VTuber in this install speaks: 2 when its files know the v2 messages
 // (js/mask-wire.js has cleanShow) or its "ready" says so ({ wire: 2 }); 1 otherwise (it then gets the 2.2.0 events only).
@@ -23,6 +25,9 @@ const STOP_WAIT_MS = 9000;       // the VTuber switches the avatar off in OBS (u
 // room for a weak or virus-scanned PC. A slow OBS, or a slow window list, can no longer run into this wait.
 const START_WAIT_MS = 90000;
 const NAMES = { ryo: 'Ryo', melanie: 'Melanie', mask: 'the Mask' };
+// V9 ROLL CALL: what the VTuber window may ask of LIVE Link ({ t: 'request', req }), by name; anything else is dropped
+// unread (the VTuber repo's one-click.js HOST_REQUESTS is the same list). main.js answers 'rollcall-start' (core/rollcall.js).
+const REQUESTS = ['rollcall-start'];
 
 /**
  * The card on the main screen, in plain words: { show, tone: 'off' | 'wait' | 'ok' | 'on' | 'fix', title, text, button }.
@@ -206,6 +211,7 @@ class VtuberHost extends EventEmitter {
       this.cameraWindow = m.none || !m.hwnd ? null : { hwnd: Number(m.hwnd), title: String(m.title || '') };
       this.emit('camera-window', this.cameraWindow);
     } else if (m.t === 'front') this.emit('front');
+    else if (m.t === 'request') { if (typeof m.req === 'string' && REQUESTS.includes(m.req)) this.emit('request', m.req); }   // V9 roll call
     else if (m.t === 'log') this.log('info', `VTuber: ${String(m.line || '').slice(0, 400)}`);
     else if (m.t === 'failed') {
       this.problem = m.code === 'STANDALONE' || m.code === 'NO_PORT' ? m.code : 'ERROR';
@@ -240,4 +246,4 @@ class VtuberHost extends EventEmitter {
   kill() { const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
 }
 
-module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES };
+module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS };
