@@ -644,3 +644,40 @@ test('main.js wiring: the request starts a roll call, the TikTok comments reach 
   assert.match(src, /vtuber\.sendRoll\(/);
   assert.match(src, /will-quit[^\n]*rollcall\.stop\(\)/);
 });
+
+test('main.js: the VTuber\'s request handler never throws (freeze class): a failing start is logged and dropped; the link goes on', () => {
+  // main.js needs Electron, so the handler's own source is taken out of it and run here with stand-ins
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  const m = src.match(/vtHost\.on\('request', (\(req\) => \{[^\n]*\})\);/);
+  assert.ok(m, 'the handler is one line in main.js');
+  const make = (start) => {
+    const logs = [], calls = [];
+    const rollcall = { start: (...a) => { calls.push(a); return start(); } };
+    const log = (level, msg) => logs.push([level, String(msg)]);
+    const fn = new Function('rollcall', 'log', '"use strict"; return (' + m[1] + ');')(rollcall, log);
+    return { fn, logs, calls };
+  };
+  // the normal press: one start, nothing logged
+  const ok = make(() => true);
+  ok.fn('rollcall-start');
+  assert.equal(ok.calls.length, 1); assert.equal(ok.logs.length, 0);
+  ok.fn('something-else');
+  assert.equal(ok.calls.length, 1, 'other names start nothing');
+  // a start that throws (a bad send, a bug): swallowed and logged, never up into the VTuber host's message handler
+  const bad = make(() => { throw new Error('sendRoll exploded'); });
+  assert.doesNotThrow(() => bad.fn('rollcall-start'));
+  assert.equal(bad.logs.length, 1);
+  assert.equal(bad.logs[0][0], 'warn');
+  assert.match(bad.logs[0][1], /Roll call[^\n]*sendRoll exploded/);
+  // a throw that is not an Error (null, a string): still no throw, still a line
+  for (const v of [null, undefined, 'plain', 42]) {
+    const odd = make(() => { throw v; });
+    assert.doesNotThrow(() => odd.fn('rollcall-start'));
+    assert.equal(odd.logs.length, 1);
+  }
+  // and the handler keeps working after a throw (the next press is heard)
+  let n = 0;
+  const flaky = make(() => { n++; if (n === 1) throw new Error('once'); return true; });
+  flaky.fn('rollcall-start'); flaky.fn('rollcall-start');
+  assert.equal(flaky.calls.length, 2); assert.equal(flaky.logs.length, 1);
+});

@@ -578,7 +578,8 @@ app.whenReady().then(async () => {
     api: (fn, body) => api.device(fn, body), send: (kind, fields) => vtuber.sendRoll(kind, fields),
     live: () => !TEST_RUN && !!(link.state && link.state.status === 'live'), log,
   });
-  vtHost.on('request', (req) => { if (req === 'rollcall-start') rollcall.start(); });
+  // (freeze class: a throw here is logged and dropped; it never reaches the VTuber host's message handler or the app)
+  vtHost.on('request', (req) => { try { if (req === 'rollcall-start') rollcall.start(); } catch (e) { log('warn', `Roll call: the VTuber's request failed (${e && e.message || e})`); } });
   link.on('comment', (c) => { try { rollcall.comment({ handle: c && c.handle, userId: c && c.userId, text: c && c.text }); } catch {} });   // after the site's and the recorder's listeners
   // V8: the show state for the Mask (the song on air, its cover, the hype rank, the host's grade). It reads the site's
   // public tables with the publishable key, and only while a VTuber that wants it is listening.
