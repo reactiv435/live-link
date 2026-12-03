@@ -104,3 +104,38 @@ test('the LIVE ends and the app tells its state several times: the show stops th
   ff.children[0].exit(0); await flush(12);
   assert.equal(show.recorder.active, false);
 });
+
+// ---------------------------------------------------------------- fix round 1 (the review's L1 and L2)
+test('an ffmpeg whose input closed early: the log says so, once ("recording: ffmpeg input closed early: EPIPE")', async () => {
+  const ff = fakeFfmpeg(), logs = [];
+  const rec = new Recorder({ ffmpegPath: process.execPath, spawn: ff.spawn, log: (l, m) => logs.push(`${l} ${m}`) });
+  await rec.start({ root: tmp(), handle: 'x', roomId: '1', getStream: async () => STREAM, app: 'test' });
+  await flush();
+  const child = ff.children[0]; child.broken = true;
+  const p = rec.stop(); await flush(); child.stdin.emit('error', Object.assign(new Error('again'), { code: 'EPIPE' })); child.exit(1); await p;
+  const said = logs.filter((l) => /recording: ffmpeg input closed early: EPIPE/.test(l));
+  assert.equal(said.length, 1, logs.join(' | '));
+});
+
+test('an ffmpeg that never closes, not even after it was ended by force: the recorder is marked stopped (and says so), so the next LIVE records', async () => {
+  const ff = fakeFfmpeg(), logs = [], timers = [];
+  const st = (fn, ms) => { const t = { fn, ms, off: false }; timers.push(t); return t; }, ct = (t) => { if (t) t.off = true; };
+  /** time passes: every timer of at most `ms` that is still set runs (as the clock would) */
+  const pass = async (ms) => { for (const t of timers.splice(0)) { if (!t.off && t.ms <= ms) { t.off = true; t.fn(); } else if (!t.off) timers.push(t); } await flush(); };
+  const rec = new Recorder({ ffmpegPath: process.execPath, spawn: ff.spawn, log: (l, m) => logs.push(`${l} ${m}`), setTimeout: st, clearTimeout: ct });
+  const dir = await rec.start({ root: tmp(), handle: 'x', roomId: '1', getStream: async () => STREAM, app: 'test' });
+  await flush();
+  const child = ff.children[0]; let kills = 0; child.kill = () => { kills++; };          // hung: 'q' is ignored and the kill does not end it
+  let done = false; const p = rec.stop().then((d) => { done = true; return d; });
+  await flush(); assert.equal(done, false);
+  await pass(8000); assert.equal(kills, 1, 'ended by force after the 8 s'); assert.equal(done, false, 'a moment is still given for its close');
+  await pass(8000);
+  assert.equal(done, true, 'then it is given up on'); assert.equal(await p, dir); assert.equal(rec.active, false, 'the recorder is free again'); assert.equal(rec.isStopping, false);
+  assert.equal(logs.filter((l) => /recording: ffmpeg did not close after it was ended; marked as stopped/.test(l)).length, 1, logs.join(' | '));
+  // the next LIVE records, and the old ffmpeg closing late disturbs nothing
+  const dir2 = await rec.start({ root: tmp(), handle: 'x', roomId: '2', getStream: async () => STREAM, app: 'test' });
+  await flush(); assert.equal(ff.children.length, 2, 'a new ffmpeg runs'); assert.equal(rec.active, true);
+  child.emit('close', 1); await flush();
+  assert.equal(rec.child, ff.children[1], 'the late close of the old one does not take the new one away'); assert.equal(rec.active, true);
+  const q = rec.stop(); await flush(); ff.children[1].exit(0); assert.equal(await q, dir2);
+});

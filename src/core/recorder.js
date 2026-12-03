@@ -285,6 +285,7 @@ class Recorder extends EventEmitter {
     child.on('error', (e) => this.log('error', `recording: ffmpeg failed to start (${e.message})`));
     child.on('close', (code) => {
       run.endedAt = this.clock();
+      if (child.abandoned) return;      // (given up on by stop(): its late close belongs to no recording any more)
       this.child = null;
       run.bytes = this._mediaBytes(index);
       if (!run.bytes) {
@@ -646,10 +647,22 @@ class Recorder extends EventEmitter {
       this.stopping = { resolve };
       // (an ffmpeg that is already gone answers the 'q' with an error on its input, later and outside this try: it is
       // taken here, or it would be an uncaught error of the whole app. Its 'close' ends the wait either way.)
-      try { if (child.stdin && typeof child.stdin.on === 'function') child.stdin.on('error', () => {}); child.stdin.write('q'); child.stdin.end(); } catch {}
-      const kill = this.setTimeout(() => { try { child.kill(); } catch {} }, STOP_GRACE_MS);
+      let said = false;
+      const early = (e) => { if (said) return; said = true; this.log('info', `recording: ffmpeg input closed early: ${cleanErr((e && (e.code || e.message)) || 'unknown')}`); };
+      try { if (child.stdin && typeof child.stdin.on === 'function') child.stdin.on('error', early); child.stdin.write('q'); child.stdin.end(); } catch {}
+      // (an ffmpeg that ignores the 'q' is ended by force; one that does not close even then is given up on after the
+      // same wait again, or the recorder would count as recording for good and no later LIVE would be recorded)
+      let gaveUp = null;
+      const kill = this.setTimeout(() => {
+        try { child.kill(); } catch {}
+        gaveUp = this.setTimeout(() => {
+          this.log('warn', 'recording: ffmpeg did not close after it was ended; marked as stopped (the next LIVE records as usual)');
+          child.abandoned = true; if (this.child === child) this.child = null;
+          resolve();
+        }, STOP_GRACE_MS);
+      }, STOP_GRACE_MS);
       await done;
-      this.clearTimeout(kill);
+      this.clearTimeout(kill); this.clearTimeout(gaveUp);
     }
     const cap = this.capturing;
     if (cap) {
