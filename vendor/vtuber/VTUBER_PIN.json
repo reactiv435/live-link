@@ -1,8 +1,8 @@
 {
  "about": "Written by scripts/sync-vtuber.js. Never edit vendor/vtuber or test/vtuber-dev by hand: change the VTuber repo, commit, sync again.",
- "commit": "6e469fd0d775c3e12876259e5c510f8e0fa854eb",
- "date": "2026-12-04T04:31:26-05:00",
- "bytes": 85312907,
+ "commit": "92fed3e07686bb0e770b380c6d9589ed4a939d85",
+ "date": "2026-12-04T06:04:29-05:00",
+ "bytes": 85313189,
  "files": {
   "assets/NOTICE.txt": "05dae6c72d19faeb24f70c90b00151238fb81d8a3f4453b1ed0dc2328539f051",
   "assets/bg/courtyard.webp": "184ffc06294751fc0144ff248e51d9e59555358341422c368ad9f081abaa25cf",
@@ -93,7 +93,7 @@
   "js/v9-show-engine.js": "b7802c2961978ae63f3824667521bafbac66ad37726ef9d7d23a4392579160cb",
   "js/v9-show-gl.js": "fb4e8fb5231eded7e89192b5242361fcacb57920a92b1e9247d94e6f94a0a3f6",
   "js/v9-show-page.js": "728fd5ce796afe2c2e46cb542b383010094a50119be8fedb6b1433a6f4c4682d",
-  "js/v9-sign-card.js": "907c4bafb36d4fae76297023a8a9b2e3394be45e9c081c7590d8f818662e8518",
+  "js/v9-sign-card.js": "e5939805c27faaa589a088573755f52e3fb2e9656ee6753933ee9d6971459aa7",
   "js/v9-sign-layer.js": "84e5879a6b9e7d89321f8e1182310e8e6e703d15ac34009ee5eb4b9444d277ac",
   "js/v9-sign.js": "b3b1f72c939100ef3b461b0807d1b5024dba7818bddf264b269fd5debe218bb1",
   "js/v9-theme-page.js": "5a5e3149a29d4409fbc9f6c1a778fb3d9960ce7ec22935a6cae2bcbde8ef4242",

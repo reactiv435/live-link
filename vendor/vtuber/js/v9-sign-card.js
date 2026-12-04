@@ -22,7 +22,7 @@
     url: 'Paste the address of your live overlay page. It must start with https://', urlBad: 'That address cannot be used. It must start with https:// and be a page on the internet (not this PC).',
     overlayNote: 'The page is laid out for a wide screen: "Page size" draws it smaller so it fits. The picture here shows where it sits; the page itself shows in OBS.',
   };
-  const C = { ctx: null, list: [], can: true, note: '', noteAt: -1e9, busy: false, arm: '', armAt: 0, pv: null, activeAt: -1e9, raf: 0, find: 0, findTimer: 0, drag: null, overlayNote: '', localError: '' };
+  const C = { ctx: null, list: [], can: true, note: '', noteAt: -1e9, busy: false, arm: '', armAt: 0, pv: null, activeAt: -1e9, raf: 0, find: 0, findTimer: 0, drag: null, overlayNote: '', localError: '', urlShown: null };
   const fresh = () => root.performance.now();
   const S = () => C.ctx.settings, live = () => C.ctx.live;
   const say = (t) => { C.note = t; C.noteAt = fresh(); render(); };
@@ -270,7 +270,9 @@
     $('signTrimHint').textContent = !s.trim ? 'Off: the whole file is shown, empty green and all (taken out by the key).' : s.crop ? 'On: only the part of the file that holds your sign is shown, so it can be big.' : 'On: your sign fills the file already, nothing to trim.';
     // ---- the live overlay
     $('overlayOn').classList.toggle('sel', h.on);
-    if (doc.activeElement !== $('overlayUrl')) $('overlayUrl').value = h.url;
+    // V9 OVERLAY FIX: the box is given the saved address only when that address changes, never at every drawing (a click
+    // anywhere draws the window again: it wiped what he had pasted before Use could read it)
+    if (h.url !== C.urlShown) { C.urlShown = h.url; if (doc.activeElement !== $('overlayUrl')) $('overlayUrl').value = h.url; }
     const hShown = lv.overlayShow !== false;
     $('overlayShow').disabled = !(h.on && h.url);
     $('overlayShowText').textContent = hShown ? 'HIDE LIVE OVERLAY' : 'SHOW LIVE OVERLAY';

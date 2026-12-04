@@ -35,3 +35,15 @@ without written permission from ReactivVibeAI.
 Because these files are not source code, they are left out of the source zip (`.gitattributes`, `export-ignore`); the
 MediaPipe model and WebAssembly files, which are unchanged third-party binaries with public sources (listed in
 `VENDOR.md`), are left out of it too. Everything else is in the zip.
+
+## Show sounds added in 2.5.0 (the Saturday Show Pack)
+
+Eight audio files ship inside the VTuber from 2.5.0. They are the only .mp3 files besides the countdown song that LIVE
+Link's VTuber sync lets through (`scripts/sync-vtuber.js`, `test/v9-sync-music.test.js`).
+
+| File | What it is | Source |
+|---|---|---|
+| `vendor/vtuber/assets/v9/boss/mortis-rex.mp3` | "Mortis Rex", the boss fight's music (2:09). Plays under a boss fight when no song is on air; the "Boss music" switch is **ON by default for every host** (the owner's decision, Dec 3 2026) and a host can turn it off. | The owner's own song, made with Suno (the file's ID3 tag: Suno, artist "kirbydiver"). Added to the VTuber by the owner ("his track"). Used here with the owner's permission. |
+| `vendor/vtuber/assets/v9/missiles/sfx/spinup.mp3`, `launch.mp3`, `boom-1.mp3` to `boom-5.mp3` (7 files) | The gift missiles' sound effects: turret spin-up, missile launch, five explosions. | Generated for ReactivVibeAI's show with FOLI (a sound-effect generator; 7 credits; the louder `boom-1` was gained +14 dB). No separate third-party licence text was recorded with these files. |
+
+Like the countdown song, `mortis-rex.mp3` is the owner's work and is not licensed for reuse outside LIVE Link.
