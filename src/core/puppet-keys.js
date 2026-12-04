@@ -12,7 +12,7 @@
 //  * V9: "Galaxy" (Ctrl+Alt+9) = the Mask calls the galaxy up; the next press sends it away (control action 'tap',
 //    name 'galaxy'; the VTuber keeps count). It follows EAT IT's rule exactly (`always`): the Mask chosen and a show
 //    plausible, whatever the Puppet show switch says. (Not Ctrl+Alt+G: Google's Gemini app holds that key in every
-//    window on Windows, and Figma uses it.) V9 release: DORMANT, see GALAXY_KEY_ON below.
+//    window on Windows, and Figma uses it.) 2.5.0: ON (2.4.0 shipped it dormant), see GALAXY_KEY_ON below.
 //  * V9: "Show sign: show / hide" (Ctrl+Alt+0) and "Live overlay: show / hide" (no keyboard key until he gives it one)
 //    = the VTuber window's show sign and live overlay step aside / come back (control actions 'sign' and 'overlay'; the
 //    VTuber repo's review/V9-SIGN-NOTES.md "What LIVE Link must change"). Both follow EAT IT's rule (`always`). Their
@@ -25,13 +25,14 @@
 //    another program already holds is reported per key ("taken"), never silently dropped.
 // Electron-free: main.js passes `register(accelerator, fn) -> bool` and `unregister(accelerator)` (globalShortcut).
 
-// V9 RELEASE SWITCH: the galaxy key. OFF in this release: its VTuber part is not finished, and the VTuber LIVE Link
-// ships with accepts the sign and overlay keys but not 'tap'. Off, the galaxy keeps its row in ALL_ACTIONS and its
-// place in the order, so no other key moves (the sign stays Ctrl+Alt+0 / F22, the overlay F23), but it is not a key
-// this build offers: never registered, no usual key, no Stream Deck key, no card line, not in the keys list, and a
-// saved key for it loads cleanly and is ignored. Turn it on only together with a vendored VTuber that accepts
-// { action: 'tap', name: 'galaxy' }: the release gate (test/v8-vendor.test.js) then checks the galaxy too.
-const GALAXY_KEY_ON = false;
+// V9 RELEASE SWITCH: the galaxy key. ON from 2.5.0: the VTuber LIVE Link ships with (the Saturday Show Pack, 6e469fd)
+// accepts { action: 'tap', name: 'galaxy' }, and the release gate (test/v8-vendor.test.js) checks it, so the card's
+// "press Ctrl+Alt+9" is never a key that does nothing. 2.4.0 shipped it OFF (its VTuber part was not finished). Off,
+// the galaxy keeps its row in ALL_ACTIONS and its place in the order, so no other key moves (the sign stays
+// Ctrl+Alt+0 / F22, the overlay F23), but it is not a key that build offers: never registered, no usual key, no Stream
+// Deck key, no card line, not in the keys list, and a saved key for it loads cleanly and is ignored. Keep it on only
+// together with a vendored VTuber that accepts 'tap' (the release gate fails otherwise).
+const GALAXY_KEY_ON = true;
 
 // every key LIVE Link knows, in their fixed order (a key's place gives its usual key and its Stream Deck key)
 const ALL_ACTIONS = Object.freeze([

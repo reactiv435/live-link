@@ -3,8 +3,9 @@
 // name: 'galaxy' }: the Mask calls the galaxy up; the next press sends it away (the VTuber keeps count, not LIVE Link).
 // It follows EAT IT's rule: held only while a v2 VTuber is listening with the Mask chosen AND a show is plausible
 // (2.3.1 L-6). No real key is ever registered here: `register` / `unregister` are functions inside the test.
-// V9 release: the galaxy key is DORMANT (puppet-keys.js GALAXY_KEY_ON = false). These tests load puppet-keys.js with
-// the switch ON, so the galaxy is ready when it flips; the dormant galaxy is tested in test/v9-galaxy-switch.test.js.
+// 2.5.0: the galaxy key is ON (puppet-keys.js GALAXY_KEY_ON = true; 2.4.0 shipped it dormant). These tests load
+// puppet-keys.js with the switch ON explicitly, so they test the galaxy whatever the release switch says; the switch
+// itself (on as shipped, and its off side) is tested in test/v9-galaxy-switch.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const EventEmitter = require('events');

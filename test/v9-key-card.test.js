@@ -10,11 +10,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-// V9 release: the galaxy key is DORMANT (puppet-keys.js GALAXY_KEY_ON = false). The galaxy-line tests use puppet-keys.js
-// with the switch ON (test/puppet-keys-build.js), ready for the day it flips; the card as it ships (no galaxy line, no
-// galaxy row, the summaries) uses the real file, REL.
+// 2.5.0: the galaxy key is ON (puppet-keys.js GALAXY_KEY_ON = true; 2.4.0 shipped it dormant). The galaxy-line tests use
+// puppet-keys.js with the switch ON (test/puppet-keys-build.js), the same keys as the real file now; the card as it
+// ships (the galaxy's line and row, the summaries) uses the real file, REL; a dormant galaxy (the switch kept for a
+// later release) uses the file with the switch OFF.
 const REL = require('../src/core/puppet-keys');
 const ON = require('./puppet-keys-build').puppetKeysWith({ galaxy: true });
+const OFF = require('./puppet-keys-build').puppetKeysWith({ galaxy: false });
 const { DEFAULT_KEYS, keyLine, galaxyLine } = ON;
 
 const UI = path.join(__dirname, '..', 'src', 'ui');
@@ -180,13 +182,18 @@ test('fix round 1: the keys part\'s summary names the keys he set in plain words
   const p = page();
   const sum = (keys, build = REL) => { p.render(keysIn({ keys, on: false, build })); return p.$('vtkeys-sum').textContent; };
   const all = (k) => Object.fromEntries(Object.keys(ON.DEFAULT_KEYS).map((id) => [id, k]));
-  // as it ships (the galaxy dormant: Ctrl+Alt+9 and F21 are nobody's)
-  assert.equal(sum(REL.DEFAULT_KEYS), 'Ctrl+Alt+1 to 8 and 0', 'the usual keys');
-  assert.equal(sum(REL.STREAM_DECK_KEYS), 'F13 to F20, F22 and F23', 'the Stream Deck keys');
-  // a 2.3.1 Stream Deck file: its eight F keys, then the sign's usual key (a galaxy key in the file is ignored)
-  assert.equal(sum({ ...REL.STREAM_DECK_KEYS, galaxy: 'Ctrl+Alt+9', sign: 'Ctrl+Alt+0', overlay: 'off' }), 'Ctrl+Alt+0, F13 to F20');
-  assert.equal(sum({ ...REL.DEFAULT_KEYS, melt: 'off' }), 'Ctrl+Alt+1, 2, 4 to 8 and 0', 'a gap');
-  // the galaxy switched on: its keys are his again
+  // as 2.5.0 ships (the galaxy on: Ctrl+Alt+9 / F21 are its keys)
+  assert.equal(sum(REL.DEFAULT_KEYS), 'Ctrl+Alt+1 to 9 and 0', 'the usual keys (as the preset button says)');
+  assert.equal(sum(REL.STREAM_DECK_KEYS), 'F13 to F23', 'the Stream Deck keys');
+  // a 2.3.1 Stream Deck file: its eight F keys, then the galaxy's and the sign's usual keys
+  assert.equal(sum({ ...REL.STREAM_DECK_KEYS, galaxy: 'Ctrl+Alt+9', sign: 'Ctrl+Alt+0', overlay: 'off' }), 'Ctrl+Alt+9 and 0, F13 to F20');
+  assert.equal(sum({ ...REL.DEFAULT_KEYS, melt: 'off' }), 'Ctrl+Alt+1, 2, 4 to 9 and 0', 'a gap');
+  // a dormant galaxy (the switch off): Ctrl+Alt+9 and F21 are nobody's, a galaxy key in the file is ignored
+  assert.equal(sum(OFF.DEFAULT_KEYS, OFF), 'Ctrl+Alt+1 to 8 and 0', 'the usual keys, the galaxy dormant');
+  assert.equal(sum(OFF.STREAM_DECK_KEYS, OFF), 'F13 to F20, F22 and F23', 'the Stream Deck keys, the galaxy dormant');
+  assert.equal(sum({ ...OFF.STREAM_DECK_KEYS, galaxy: 'Ctrl+Alt+9', sign: 'Ctrl+Alt+0', overlay: 'off' }, OFF), 'Ctrl+Alt+0, F13 to F20');
+  assert.equal(sum({ ...OFF.DEFAULT_KEYS, melt: 'off' }, OFF), 'Ctrl+Alt+1, 2, 4 to 8 and 0', 'a gap, the galaxy dormant');
+  // the helper's "on" build is the same card
   assert.equal(sum(ON.DEFAULT_KEYS, ON), 'Ctrl+Alt+1 to 9 and 0', 'the usual keys (as the preset button says)');
   assert.equal(sum(ON.STREAM_DECK_KEYS, ON), 'F13 to F23', 'the Stream Deck keys');
   assert.equal(sum({ ...ON.STREAM_DECK_KEYS, galaxy: 'Ctrl+Alt+9', sign: 'Ctrl+Alt+0', overlay: 'off' }, ON), 'Ctrl+Alt+9 and 0, F13 to F20');
@@ -200,11 +207,11 @@ test('fix round 1: the keys part\'s summary names the keys he set in plain words
   assert.equal(p.$('vtkeys-sum').textContent, 'Off');
 });
 
-test('V9 release (the galaxy dormant): no galaxy line and no galaxy row on the card in any state, even with a galaxy key in his file; the sign line as before', () => {
+test('a dormant galaxy (the switch off, as 2.4.0 shipped): no galaxy line and no galaxy row on the card in any state, even with a galaxy key in his file; the sign line as before', () => {
   const p = page();
   const labels = () => p.$('vtkeys-rows').children.filter((c) => c.className === 'k-label').map((c) => c.textContent);
-  for (const st of [{}, { on: false }, { taken: ['Control+Alt+9'] }, { keys: { ...REL.DEFAULT_KEYS, galaxy: 'F21' } }, { keys: { ...REL.DEFAULT_KEYS, galaxy: 'Ctrl+Alt+9' } }]) {
-    const k = keysIn({ ...st, build: REL });
+  for (const st of [{}, { on: false }, { taken: ['Control+Alt+9'] }, { keys: { ...OFF.DEFAULT_KEYS, galaxy: 'F21' } }, { keys: { ...OFF.DEFAULT_KEYS, galaxy: 'Ctrl+Alt+9' } }]) {
+    const k = keysIn({ ...st, build: OFF });
     p.render(k);
     assert.equal(k.galaxy, '', JSON.stringify(st));
     assert.equal(seen(p, 'vtkeys-galaxy'), '', JSON.stringify(st));
@@ -212,12 +219,32 @@ test('V9 release (the galaxy dormant): no galaxy line and no galaxy row on the c
     assert.equal(labels().length, 10);
     assert.ok(!labels().includes('Galaxy'), JSON.stringify(st));
   }
-  p.render(keysIn({ build: REL }));
+  p.render(keysIn({ build: OFF }));
   assert.match(seen(p, 'vtkeys-sign'), /^Show sign: press Ctrl\+Alt\+0 /);
-  assert.equal(REL.keyLine('galaxy', 'Ctrl+Alt+9', 'held'), '', 'a dormant key has no line');
-  assert.equal(REL.galaxyLine('Ctrl+Alt+9', 'held'), '');
+  assert.equal(OFF.keyLine('galaxy', 'Ctrl+Alt+9', 'held'), '', 'a dormant key has no line');
+  assert.equal(OFF.galaxyLine('Ctrl+Alt+9', 'held'), '');
   // the switch on: the same card has the galaxy's row and line
   p.render(keysIn());
   assert.ok(labels().includes('Galaxy'));
   assert.match(seen(p, 'vtkeys-galaxy'), /^Galaxy: press Ctrl\+Alt\+9 /);
+});
+
+test('2.5.0 as it ships (the galaxy on): the galaxy\'s row and line are on the card; "press" only while LIVE Link holds the key', () => {
+  const p = page();
+  const labels = () => p.$('vtkeys-rows').children.filter((c) => c.className === 'k-label').map((c) => c.textContent);
+  p.render(keysIn({ build: REL }));
+  assert.equal(labels().length, 11);
+  assert.ok(labels().includes('Galaxy'));
+  assert.equal(seen(p, 'vtkeys-galaxy'), 'Galaxy: press Ctrl+Alt+9 to call the galaxy up. Press it again to send it away.');
+  assert.match(seen(p, 'vtkeys-sign'), /^Show sign: press Ctrl\+Alt\+0 /);
+  // not during a show, or the key taken by another program: no "press", the plain reason instead
+  p.render(keysIn({ build: REL, on: false }));
+  assert.ok(!/press/i.test(seen(p, 'vtkeys-galaxy')));
+  assert.match(seen(p, 'vtkeys-galaxy'), /Right now it does nothing\.$/);
+  p.render(keysIn({ build: REL, taken: ['Control+Alt+9'] }));
+  assert.match(seen(p, 'vtkeys-galaxy'), /another program already uses Ctrl\+Alt\+9/);
+  // "No key" for the galaxy: no line at all
+  p.render(keysIn({ build: REL, keys: { ...REL.DEFAULT_KEYS, galaxy: 'off' } }));
+  assert.equal(seen(p, 'vtkeys-galaxy'), '');
+  assert.equal(REL.keyLine('galaxy', 'Ctrl+Alt+9', 'held'), 'Galaxy: press Ctrl+Alt+9 to call the galaxy up. Press it again to send it away.');
 });
