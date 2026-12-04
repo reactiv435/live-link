@@ -293,7 +293,7 @@
   function styleSnapStep() {
     const m = theMask(); if (!m) return;
     if (S.snapM === m) { S.sinceSnap++; return; }
-    const want = S.newKey.slice(5); let ss = null;
+    const want = S.newKey.slice(5).split('+')[0]; let ss = null;      // (V9 JOURNEY: 'mask:core+wormhole' = the style core)
     try { ss = m.styleStats ? m.styleStats() : null; } catch (e) { ss = null; }
     if (!ss || want === 'classic') return;
     if (typeof ss.ready !== 'boolean') { if (!(ss.shown >= 0.97)) snapStyle(); return; }      // (a Mask without the signal: as before)
@@ -306,7 +306,7 @@
       const P = maskPage(), m = theMask(); let st = null, ss = null;
       try { st = P ? P.status() : null; ss = m && m.styleStats ? m.styleStats() : null; } catch (e) { st = null; ss = null; }
       if (!st || !st.drawn) return false;
-      const want = key.slice(5);
+      const want = key.slice(5).split('+')[0];      // (V9 JOURNEY)
       if (!ss) return want === 'classic';
       if (want === 'classic') return !(ss.shown > 0.002);
       if (ss.failed) return true;                         // the style cannot be made: the Mask shows without it, nothing to wait for

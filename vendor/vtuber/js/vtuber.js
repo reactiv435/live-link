@@ -111,6 +111,8 @@
     restCalmest: ' The Mask took the calmest moment of it for now.',
   };
   // V9 ETHEREAL BIND (a cable look, js/v9/mask-ethereal.js): its name on the button and its swatch
+  // V9 SPECTRAL SCARECROW (js/v9/mask-scarecrow.js): its name on the button and its swatch (smoke grey, straw gold, ember)
+  MASK.cableStyle.scarecrow = 'Spectral Scarecrow'; MASK.cableSwatch.scarecrow = 'radial-gradient(circle at 50% 40%, #f4efe6 0%, #a9a39a 20%, #4a443d 46%, #c98a2a 70%, #2a1608 86%, #060403 100%)';
   MASK.cableStyle.ethereal = 'Ethereal Bind'; MASK.cableSwatch.ethereal = 'radial-gradient(circle at 50% 42%, #ffffff 0%, #b9c4ff 16%, #4a3cff 40%, #1b1450 66%, #05040c 100%)';
   // V7: move and size, the Mask's colour, shuffle to the beat (every sentence a first-time host reads)
   const PLACE = {
@@ -264,6 +266,7 @@
       if (L.v9Shows('galaxy')) m.galaxy = { ...settings.galaxy };      // V9 GALAXY: the Galaxy card (nothing of it is drawn until his key calls it up)
       if (settings.handFx) m.handFx = true;              // V9 HANDS IN THE SHOW: Particle Play between his hands (no field = off, as before)
       if (EXT) EXT.fields(m, settings, live);             // V9: the show sign and the live overlay (no field = neither is on)
+      if (window.VTJourneyCard) window.VTJourneyCard.fields(m);      // >>> V9 JOURNEY (js/v9-journey-deck.js): what he pressed on the Journey pads (never pressed = no field) <<<
     }
     return m;
   };

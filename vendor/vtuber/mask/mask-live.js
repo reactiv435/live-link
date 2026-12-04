@@ -73,6 +73,11 @@
     // V9 BACKGROUNDS (mask/v9/worlds.js): the newer backgrounds. Nothing of it is made until one of them is asked for.
     const Worlds = root.VTMaskWorlds || null; let wld = null;
     const wldOn = () => { if (!wld && Worlds) wld = Worlds.create(G); return wld; };
+    // >>> V9 JOURNEY (mask/v9/journey.js): the visual systems the face transforms into. Nothing of it is made until one is asked for.
+    const Journey = root.VTMaskJourney || null; let jrn = null;
+    const jrnOn = () => { if (!jrn && Journey) jrn = Journey.create(G); return jrn; };
+    function visual(n) { if (!n) { if (S.visual) { S.visual = null; if (jrn) jrn.leave(); } return true; } if (!Journey || !Journey.has(n)) return false; jrnOn().prep(n); S.visual = n; return true; }
+    // <<< V9 JOURNEY
     let fx = Fx.create(giftMap ? { map: giftMap } : {});
     const mood = Mood.create();
     // V8 (mask-v8.js): puppet moves, hype layers, the song, the boss fight's look, hand puppets. `v8: false` at create = none of it.
@@ -362,6 +367,9 @@
       let hf = null;
       if (hfx) { try { hf = hfx.pre(t, dt, { audio: au, kicks: scene.kicks, hits: scene.hits }); if (hf) { scene.hfx = hf; scene.faceK = hf.faceK; scene.place = hfx.place(scene.place); } } catch (e) { hf = null; scene.hfx = undefined; scene.faceK = undefined; hfxFail(e); } }      // (V9 GALAXY: faceK = the face button, undefined = the Mask as it is)
       if (scam) { try { scam.frame(t, dt, scene, stage, v9); } catch (e) { scene.cam = null; if (!scam.err) { scam.err = String(e); console.warn('V9 SMART CAMERA:', e); } } }      // V9 SMART CAMERA: off = it touches nothing; an error in it = said once, the Mask draws on
+      // >>> V9 JOURNEY: a visual that is on and can draw IS the picture (the face is not drawn; the stage rests); it cannot draw or it throws = the face, said once
+      if (S.visual) { try { const hsJ = headState(null), cwJ = canvas.clientWidth || G.W, chJ = canvas.clientHeight || G.H, jd = jrnOn().hook(S.visual, t, dt, { audio: au, kicks: scene.kicks, hits: scene.hits, live, centre: hsJ.ok ? [hsJ.x / cwJ, 1 - hsJ.y / chJ] : null }); if (jd) { scene.bgx = jd; scene.faceK = 0; scene.v8 = null; } } catch (e) { if (!S.jrnWarned) { S.jrnWarned = true; console.warn('V9 JOURNEY: a visual threw (the face that frame; the Mask keeps drawing):', e && e.message ? e.message : e); } } }
+      // <<< V9 JOURNEY
       looks.draw(look, scene);
       if (melt) melt.restore();      // V9 MELT: the mesh is his again (if the drawing threw: put back at the start of the next picture)
       if (stage) stage.post();
@@ -420,6 +428,8 @@
       camera: () => camOn(),
       /** V9: the styles this build has (the first is the classic Mask) and what the style is doing right now */
       styles: () => (root.VTMaskV9 ? root.VTMaskV9.STYLES.slice() : ['classic']), styleStats: () => (v9 ? v9.stats() : { style: 'classic', shown: 0, ready: false, points: 0 }), setPlace, setColour, setTheme: (o) => { const c = o && o.light; S.crim = Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v)) ? [Math.min(1, Math.max(0, c[0])), Math.min(1, Math.max(0, c[1])), Math.min(1, Math.max(0, c[2]))] : null; return true; }, busy, setGiftSounds, setGiftMap, setNeutral, learnNeutral, draw, setEyeLock,
+      /** >>> V9 JOURNEY: a visual system in the face's place (a name of VTMaskJourney.list(), or null = the face) -> false = no such visual; visualState(name) = 'ready' | 'wait' | 'fail' (asking starts its making); visualStats() <<< */
+      visual, visualState: (n) => (Journey && Journey.has(n) ? jrnOn().state(n) : 'fail'), visualStats: () => ({ visual: S.visual || null, list: Journey ? Journey.list() : [], ...(jrn ? jrn.stats() : {}) }),
       styleSnap: () => { if (v9 && typeof v9.snap === 'function') v9.snap(); },      // V9 TRANSFORMS (js/v9/face-tf-page.js): the asked-for style whole at once, under its transform
       /** the short-lived names to show right now: [{ text, kind: 'follow' | 'share' | 'gift', age (s, of 2.5) }], at most two. The page draws them. */
       names: () => fx.sample(now()).names,

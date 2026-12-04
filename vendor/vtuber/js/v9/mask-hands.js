@@ -289,6 +289,17 @@
      *  compiles nothing and makes no buffer. Card off, or no host: nothing is made. -> true = done (or nothing to do) */
     function warm() {
       try {
+        // (V9 SPECTRAL SCARECROW, fix round 1) its hand effect is picked: the layer's own programs and buffers are made now, between
+        // frames, and used once unseen, so his first hand frame compiles nothing. Only on the Scarecrow path.
+        if (S.name === 'scarecrow-smoke' && !progs && !(gl.isContextLost && gl.isContextLost())) {
+          const g = gpu(), cm = gl.getParameter(gl.COLOR_WRITEMASK), dm = gl.getParameter(gl.DEPTH_WRITEMASK), bl = gl.isEnabled(gl.BLEND), bf = [gl.BLEND_SRC_RGB, gl.BLEND_DST_RGB, gl.BLEND_SRC_ALPHA, gl.BLEND_DST_ALPHA].map((q) => gl.getParameter(q));
+          gl.colorMask(false, false, false, false); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+          for (const [p, o, data, mode, n] of [[g.pPt, g.a, pt, gl.POINTS, 64], [g.pRb, g.b, rb, gl.TRIANGLES, 96], [g.pHd, { vao: g.qv }, null, gl.TRIANGLES, 6]]) {
+            p.use(); gl.bindVertexArray(o.vao); if (data) { gl.bindBuffer(gl.ARRAY_BUFFER, o.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); } gl.drawArrays(mode, 0, n);
+          }
+          gl.bindVertexArray(null); gl.colorMask(cm[0], cm[1], cm[2], cm[3]); gl.depthMask(dm); gl.blendFuncSeparate(bf[0], bf[1], bf[2], bf[3]); if (!bl) gl.disable(gl.BLEND);
+          return false;
+        }
         if (!hostWants()) return true;
         if (gl.isContextLost && gl.isContextLost()) return false;
         if (!progs) { gpu(); return false; }

@@ -19,17 +19,23 @@
 // that passes BEHIND the head, then dives onto a spot on his face (hit, 80%) or does not make it (20%): half of those he
 // EATS (the Mask's own eat move; it can only eat about once in 7.4 s, so an eat rolled while the mouth is busy becomes a
 // swat), the other half he SWATS off his face. While he is lost (tracking gone) every missile keeps circling: nothing
-// lands on a face that is not there. The turret: idle -> rising (0.8 s) -> locking (0.4 s, the laser finds his face) ->
-// spinning (0.6 s) -> firing -> hold (the queue is empty) -> 3 s after the last launch: retracting (0.6 s) -> idle.
+// lands on a face that is not there. The turret (T2, Dec 4: its ARRIVAL is a moment the room sees): idle -> rising
+// (0.85 s: a rift tears open where the chat is and it climbs out) -> scanning (0.35 s: the sensor head sweeps, the column
+// swivels) -> locking (0.5 s: the beam sweeps onto his face, the reticle closes) -> spinning (0.6 s) -> firing -> hold (the
+// queue is empty) -> 3 s after the last launch: retracting (0.6 s, back into the rift) -> idle. Gift to first launch:
+// TIMING.arrive = 2.3 s plus at most two steps (a timed state hands its overshoot to the next: the sum never drifts).
 (function (root, factory) {
   const api = factory(root);
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   root.VTMissiles = api;
 })(typeof globalThis !== 'undefined' ? globalThis : self, function (root) {
   'use strict';
-  const TIMING = Object.freeze({ rise: 800, lock: 400, spin: 600, retract: 600, idle: 3000, climb: 750, dive: 380, maxDt: 100, eatCool: 7400 });
+  const TIMING = Object.freeze({ rise: 850, scan: 350, lock: 500, spin: 600, arrive: 2300, retract: 600, idle: 3000, climb: 750, dive: 380, maxDt: 100, eatCool: 7400 });
   // ms between two launches, by tier: the small ones rattle out of the gatling, the big ones get room to be seen
   const CADENCE = [0, 140, 170, 260, 480, 700];
+  // where the barrel is until the scene says (page pixels of 1080 x 1920): bottom-left, where the chat is, inside the
+  // vertical safe zone (x 60-930, y 200-1436). SAFE is that zone as shares of the page (the scene lays the turret out in it)
+  const MUZZLE = Object.freeze({ x: 430, y: 1010, z: 0 }), SAFE = Object.freeze({ x0: 60 / 1080, x1: 930 / 1080, y0: 200 / 1920, y1: 1436 / 1920 });
   const I3 = Object.freeze([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -66,7 +72,7 @@
     const waiting = [], flying = [], pending = [];
     const head = { x: 540, y: 710, scale: 400, R: I3.slice(), ok: false };
     let seen = false, fw = 1080;
-    const muzzle = { x: 170, y: 1700, z: 0 }, aim = { x: 0.3, y: -0.954, z: 0 };
+    const muzzle = { x: MUZZLE.x, y: MUZZLE.y, z: MUZZLE.z }, aim = { x: 0.3, y: -0.954, z: 0 };
 
     // ---------------------------------------------------------------- the face, in page pixels
     function takeHead(h, env) {
@@ -250,12 +256,14 @@
     }
 
     // ---------------------------------------------------------------- the turret
-    function setTurret(s) { turret = s; turretAt = t; changed = true; }
+    /** at: when the state really began (a timed state ends ON its time, whatever the step: the next one starts there) */
+    function setTurret(s, at) { turret = s; turretAt = at === undefined ? t : at; changed = true; }
     function turretStep() {
       const age = t - turretAt;
       if (turret === 'idle') { if (waiting.length) setTurret('rising'); }
-      else if (turret === 'rising') { if (age >= TIMING.rise) setTurret('locking'); }
-      else if (turret === 'locking') { if (age >= TIMING.lock) setTurret('spinning'); }
+      else if (turret === 'rising') { if (age >= TIMING.rise) setTurret('scanning', turretAt + TIMING.rise); }
+      else if (turret === 'scanning') { if (age >= TIMING.scan) setTurret('locking', turretAt + TIMING.scan); }
+      else if (turret === 'locking') { if (age >= TIMING.lock) setTurret('spinning', turretAt + TIMING.lock); }
       else if (turret === 'spinning') { if (age >= TIMING.spin) { setTurret('firing'); nextLaunchAt = t; } }
       else if (turret === 'firing') { if (!waiting.length) setTurret('hold'); }
       else if (turret === 'hold') { if (waiting.length) setTurret('firing'); else if (t - lastLaunchAt >= TIMING.idle) setTurret('retracting'); }
@@ -332,5 +340,106 @@
     };
   }
 
-  return { tierOf, createMissiles, TIMING, CADENCE };
+  // ---------------------------------------------------------------- T2: THE FACE'S DAMAGE (one field, in face units, for every look)
+  // A missile that lands leaves a WOUND on his face: glowing cracks that run out from the spot and a chunk knocked out (a
+  // ragged hole). Bigger tiers = longer cracks, a bigger hole. Wounds add up, under a cap: never more than DAMAGE.cap of the
+  // face (holes + cracks), and no hole ever covers an eye or the mouth (a hole is pushed off them, a crack stops at them).
+  // It all heals over DAMAGE.heal ms after the LAST hit. Face units = the missiles' own (x right, y up, 1 = the eye distance
+  // the Mask scales by; the eyes at y 0, the mouth at y -0.95). Pure and deterministic (its own seeded numbers, the caller's
+  // clock): hit(o, tMs), sample(tMs) -> { on, heal, amount, wounds: [{ x, y, z, r, tier, seed, open, grow, glow, cracks:
+  // [{ pts: [x0, y0, x1, y1, ...], w }] }] }. ONE field for the page (root.VTFaceDamage.page()): the missile layer draws it over
+  // every Mask look, and a look that wants to draw it itself (the Scarecrow) reads the same field, at the field's own time:
+  // const F = VTFaceDamage.page(), d = F.sample(F.now()).
+  const DAMAGE = Object.freeze({
+    heal: 4000, hold: 700, cap: 0.35, max: 14,
+    face: Object.freeze({ x: 0, y: -0.3, rx: 1.0, ry: 1.38 }),                    // the face's oval (its area is what the cap is a share of)
+    keep: Object.freeze([Object.freeze({ x: -0.5, y: 0, r: 0.25 }), Object.freeze({ x: 0.5, y: 0, r: 0.25 }), Object.freeze({ x: 0, y: -0.95, r: 0.3 })]),
+    hole: Object.freeze([0, 0.11, 0.14, 0.19, 0.24, 0.3]),                         // the hole's radius by tier
+    cracks: Object.freeze([0, 4, 5, 6, 7, 8]), reach: Object.freeze([0, 0.42, 0.55, 0.75, 0.95, 1.2]),
+    crackW: 0.03, growMs: 220, openMs: 260,
+  });
+  function createDamage(o) {
+    o = o || {};
+    let sd = (Number(o.seed) >>> 0) || 0x9e3779b9;
+    const rnd = () => { sd = (sd + 0x6d2b79f5) >>> 0; let x = sd; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+    const F = DAMAGE.face, AREA = Math.PI * F.rx * F.ry, wounds = [];
+    let last = -1e12, hits = 0, clock = 0;
+    /** the field's own clock: the newest time anything gave it (hit / sample / on). now() hands it to a second reader */
+    const seen = (t) => { if (finite(t) && t > clock) clock = t; return t; };
+    const inFace = (x, y, k) => { const dx = (x - F.x) / (F.rx * k), dy = (y - F.y) / (F.ry * k); return dx * dx + dy * dy <= 1; };
+    const kept = (x, y, pad) => { for (const kz of DAMAGE.keep) if (Math.hypot(x - kz.x, y - kz.y) < kz.r + pad) return kz; return null; };
+    const areaOf = (w) => Math.PI * w.r * w.r + w.len * DAMAGE.crackW;
+    const used = () => wounds.reduce((a, w) => a + areaOf(w), 0);
+    /** the heal at time t: 0 = fresh, 1 = gone (it waits `hold`, then eases to 1 at `heal` after the last hit) */
+    const healAt = (t) => { const u = clamp((t - last - DAMAGE.hold) / (DAMAGE.heal - DAMAGE.hold), 0, 1); return u * u * (3 - 2 * u); };
+    function crack(x, y, ang, reach, w) {
+      const pts = [x, y], n = 6; let a = ang, px = x, py = y, len = 0;
+      for (let i = 0; i < n; i++) {
+        a += (rnd() - 0.5) * 0.9; const st = reach / n * (0.7 + 0.6 * rnd()), qx = px + Math.cos(a) * st, qy = py + Math.sin(a) * st;
+        if (!inFace(qx, qy, 1.04) || kept(qx, qy, 0.02)) break;
+        pts.push(qx, qy); len += st; px = qx; py = qy;
+      }
+      return { pts, w, len };
+    }
+    function hit(h, tMs) {
+      const t = Number(tMs); if (!finite(t)) return null;
+      seen(t);
+      const tier = Math.round(num(h && h.tier, 1, 1, 5)), f = h && Array.isArray(h.face) ? h.face : null;
+      if (healAt(t) >= 1) wounds.length = 0;                                   // (the old ones had healed)
+      last = t; hits++;
+      let x = num(f && f[0], 0, -2, 2), y = num(f && f[1], -0.45, -3, 2), r = DAMAGE.hole[tier]; const z = num(f && f[2], 0.55, -2, 2);
+      // onto the face's oval, and off the eyes and the mouth (the hole's edge stays clear of them)
+      for (let i = 0; i < 8 && !inFace(x, y, 0.92); i++) { x = F.x + (x - F.x) * 0.9; y = F.y + (y - F.y) * 0.9; }
+      for (let i = 0; i < 4; i++) { const kz = kept(x, y, r); if (!kz) break; let dx = x - kz.x, dy = y - kz.y; const l = Math.hypot(dx, dy); if (l < 1e-4) { dx = 0; dy = kz.y < -0.5 ? 1 : -1; } else { dx /= l; dy /= l; } x = kz.x + dx * (kz.r + r + 0.01); y = kz.y + dy * (kz.r + r + 0.01); }
+      if (kept(x, y, r)) r = Math.max(0, Math.min(r, ...DAMAGE.keep.map((kz) => Math.hypot(x - kz.x, y - kz.y) - kz.r - 0.005)));
+      // the room left under the cap: the wound is made smaller to fit, down to cracks alone, down to nothing new
+      if (wounds.length >= DAMAGE.max) return null;
+      const room = DAMAGE.cap * AREA - used(); if (room <= 0.004) return null;
+      const w = { x, y, z, r, tier, seed: rnd(), t0: t, cracks: [], len: 0 };
+      const n = DAMAGE.cracks[tier], a0 = rnd() * Math.PI * 2;
+      for (let i = 0; i < n; i++) {
+        const c = crack(x, y, a0 + (i + (rnd() - 0.5) * 0.7) / n * Math.PI * 2, DAMAGE.reach[tier] * (0.65 + 0.5 * rnd()), 1);
+        if (c.pts.length < 4) continue;
+        w.cracks.push(c);
+        if (tier >= 3 && c.pts.length >= 8 && rnd() < 0.7) { const j = 2 * (1 + Math.floor(rnd() * 2)), b = crack(c.pts[j], c.pts[j + 1], Math.atan2(c.pts[j + 1] - y, c.pts[j] - x) + (rnd() < 0.5 ? -0.9 : 0.9), DAMAGE.reach[tier] * 0.4, 0.6); if (b.pts.length >= 4) w.cracks.push(b); }
+      }
+      w.len = w.cracks.reduce((a, c) => a + c.len, 0);
+      if (areaOf(w) > room) {
+        const crackA = w.len * DAMAGE.crackW;
+        if (crackA >= room) { w.r = 0; while (w.cracks.length && w.len * DAMAGE.crackW > room) { w.len -= w.cracks.pop().len; } }
+        else w.r = Math.min(w.r, Math.sqrt(Math.max(0, room - crackA) / Math.PI));
+      }
+      if (!w.cracks.length && !(w.r > 0.01)) return null;
+      wounds.push(w);
+      return { x: w.x, y: w.y, r: w.r, tier, cracks: w.cracks.length };
+    }
+    function sample(tMs) {
+      const t = seen(Number(tMs)), h = healAt(t);
+      if (!wounds.length || h >= 1) { if (wounds.length && h >= 1) wounds.length = 0; return { on: false, heal: 1, amount: 0, wounds: [] }; }
+      const k = 1 - h, out = [];
+      for (const w of wounds) {
+        const age = t - w.t0; if (age < 0) continue;
+        const e = clamp(age / DAMAGE.openMs, 0, 1), open = (1 - Math.pow(1 - e, 3)) * k, grow = clamp(age / DAMAGE.growMs, 0, 1) * (0.25 + 0.75 * k);
+        out.push({ x: w.x, y: w.y, z: w.z, r: w.r * open, tier: w.tier, seed: w.seed, open, grow, glow: k * (0.55 + 0.45 * Math.exp(-age / 600)), cracks: w.cracks });
+      }
+      return { on: out.length > 0, heal: h, amount: used() / AREA * k, wounds: out };
+    }
+    return {
+      hit, sample,
+      /** the share of the face that is damaged at full (0 .. DAMAGE.cap), whatever the heal */
+      amount: () => used() / AREA,
+      on: (tMs) => wounds.length > 0 && healAt(seen(Number(tMs))) < 1,
+      /** THE FIELD'S OWN CLOCK, ms: the newest time its owner (the missile scene, every picture it draws) gave it. A second
+       *  reader (a look drawing the damage itself) samples with sample(now()), NEVER with performance.now(): the owner's
+       *  clock is its own and stops while nothing is going on, so any other clock would mis-time the healing. */
+      now: () => clock,
+      count: () => wounds.length, hits: () => hits,
+      clear() { wounds.length = 0; last = -1e12; },                            // (the clock keeps its time)
+    };
+  }
+  // the page's one damage field (made the first time anything asks for it); its clock is the caller's
+  let pageDamage = null;
+  root.VTFaceDamage = { DAMAGE, create: createDamage, page: () => (pageDamage || (pageDamage = createDamage())) };
+
+  return { tierOf, createMissiles, createDamage, DAMAGE, TIMING, CADENCE, MUZZLE, SAFE };
 });

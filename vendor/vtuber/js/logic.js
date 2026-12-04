@@ -53,6 +53,7 @@
   // SCENE BACKGROUNDS: then the seven scenes (natural colours, his picks only: never in the beat shuffle, ruling R30)
   // (V9 PACK, Dec 4, the owner's call: + Storm Throne, last: selectable, not the opener; the default and every saved one unchanged)
   const MASK_WORLDS = ['storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne'];
+  const MASK_VISUALS = ['wormhole', 'ember', 'chrome'];      // >>> V9 JOURNEY (mask/v9/journey*.js): the visual systems the Mask's face transforms into <<<
   const maskBgKnown = (n) => MASK_BACKGROUNDS.includes(n) || MASK_WORLDS.includes(n);
   // every name the Mask's Visualizer style may have (the same list as mask/mask-fx.js VISUALIZERS; a test keeps them
   // equal). A name that is not in it is never kept and never sent on, exactly as with the backgrounds.
@@ -63,6 +64,7 @@
   // V9 cables: the cable looks (js/v9/mask-cables.js adds them to the Mask's own list). The picker and the message take both lists.
   const MASK_CABLE_STYLES = ['quantum', 'matrix'];
   MASK_CABLE_STYLES.push('ethereal');      // V9 ETHEREAL BIND (js/v9/mask-ethereal.js)
+  MASK_CABLE_STYLES.push('scarecrow');     // V9 SPECTRAL SCARECROW (js/v9/mask-scarecrow.js; not a cable look, it rides the same picker list)
   const MASK_STYLES_ALL = MASK_STYLES.concat(MASK_CABLE_STYLES);
   // V9 INTEGRATION (review/V9-INT-NOTES.md): what of V9 THIS BUILD shows. The one place. The owner's call (Nov 26):
   // everything built goes live on Saturday, so every name is in the list. Taking a name out hides that piece: it is
@@ -356,6 +358,7 @@
         maskGifts: num(m.maskGifts, 0, 0, 1e15), maskRest: num(m.maskRest, 0, 0, 1e15),
         maskViz: MASK_VISUALIZERS.includes(m.maskViz) ? m.maskViz : '',   // the Visualizer's style ('' = the mask's own first one)
         ...(m.maskStyle !== 'classic' && maskStylesOffered().includes(m.maskStyle) ? { maskStyle: m.maskStyle } : null),   // V9: a style on top of the Mask (not there = classic)
+        ...(MASK_VISUALS.includes(m.maskVisual) && m.camMode !== true ? { maskVisual: m.maskVisual } : null),      // >>> V9 JOURNEY: a visual in the face's place; only the avatar page itself sets it (js/v9/journey-page.js); not there = his face <<<
         ...(m.maskCam === 'smart' && v9Shows('smartcam') ? { maskCam: 'smart' } : null),   // V9 SMART CAMERA: the virtual camera that cuts with the music (not there = the Mask's own camera)
         ...(m.hypeStyle !== 'nebula' && HYPE_STYLES.includes(m.hypeStyle) ? { hypeStyle: m.hypeStyle } : null),   // V9 HYPE: the ranks' look (not there = Aura to Nebula)
         // V9 CAMERA MODE: his real camera is the picture, the Mask draws only the effects (not there = the Mask as before);
@@ -511,7 +514,7 @@
   }
 
   return {
-    clamp, seededRandom, CHARACTERS, FACE_KEYS, BACKGROUNDS, MASK_BACKGROUNDS, MASK_WORLDS, maskBgKnown, MASK_VISUALIZERS, MASK_STYLES, MASK_CABLE_STYLES, MASK_STYLES_ALL, CAM_ALIGN_HOME, cleanCamAlign, camAlignSet, HYPE_STYLES, HYPE_ACK_LAG, hypeMismatch, V9_SHOW, v9Shows, maskStylesOffered, FACE_TF, faceTfOffered, PLACE, PLACE_HOME, placeUp, cleanPlace, cleanHex, MASK_SWATCHES, SHUFFLE_LEVELS, hsvToHex, hexToHsv, HANDS_HINT, handsRarelySeen, isCharacter, validFace, moodFace,
+    clamp, seededRandom, CHARACTERS, FACE_KEYS, BACKGROUNDS, MASK_BACKGROUNDS, MASK_WORLDS, MASK_VISUALS, maskBgKnown, MASK_VISUALIZERS, MASK_STYLES, MASK_CABLE_STYLES, MASK_STYLES_ALL, CAM_ALIGN_HOME, cleanCamAlign, camAlignSet, HYPE_STYLES, HYPE_ACK_LAG, hypeMismatch, V9_SHOW, v9Shows, maskStylesOffered, FACE_TF, faceTfOffered, PLACE, PLACE_HOME, placeUp, cleanPlace, cleanHex, MASK_SWATCHES, SHUFFLE_LEVELS, hsvToHex, hexToHsv, HANDS_HINT, handsRarelySeen, isCharacter, validFace, moodFace,
     MOUTH_DEFAULTS, MouthGate, BLINK, BlinkClock, TRACKED_BLINK, TrackedBlink, HEAD_LIMIT, headTarget, Damped, pickFace, readAvatarMessage,
     lumaOf, pictureLook, PictureWatch,
     V8_DEFAULTS, V8_BARS, cleanV8, eatLine, V8_ACTIONS, V8_KEYS, keyAllowed, keyLabel, cleanKeys, setKey, keyAction,

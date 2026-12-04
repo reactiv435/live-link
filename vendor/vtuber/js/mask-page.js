@@ -499,8 +499,10 @@
     const stl = a.maskStyle || 'classic';
     if ((ap.style || 'classic') !== stl && typeof m.setStyle === 'function') { ap.style = stl; try { m.setStyle(stl); } catch (e) { /* a style this mask does not have */ }
       // V9 cables: a cable look brings the stream between his hands (the hands layer's effect; it floats at the chest when no hand is up)
-      const cab = window.VTMaskCables && window.VTMaskCables.LOOKS[stl] ? window.VTMaskCables.LOOKS[stl] : null;
+      // (V9 SPECTRAL SCARECROW: its smoke between his hands is a hands-layer effect too, js/v9/fx-scarecrow.js)
+      const cab = window.VTMaskScarecrow && window.VTMaskScarecrow.LOOKS[stl] ? window.VTMaskScarecrow.LOOKS[stl] : window.VTMaskCables && window.VTMaskCables.LOOKS[stl] ? window.VTMaskCables.LOOKS[stl] : null;
       if (typeof m.handsFx === 'function' && (cab || S.cableLook)) { try { m.handsFx(!!cab, cab ? { effect: cab.effect } : undefined); } catch (e) { /* no hands layer on this page */ } }
+      if (cab && cab.effect === 'scarecrow-smoke' && typeof m.handsWarm === 'function') { try { m.handsWarm(); } catch (e) { /* its first hand frame makes them then */ } }      // (V9 SPECTRAL SCARECROW, fix round 1: the hands layer is made ready at the pick)
       S.cableLook = !!cab;
     }
     // V9 SMART CAMERA: the virtual camera that cuts with the music (no field = off = the Mask's own camera, untouched)

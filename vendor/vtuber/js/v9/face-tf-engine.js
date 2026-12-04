@@ -48,7 +48,7 @@
 
   function faceKey(a) {
     if (!a || !a.on) return 'off';
-    if (a.mask) return a.camMode ? 'cam' : 'mask:' + (a.maskStyle || 'classic');
+    if (a.mask) return a.camMode ? 'cam' : 'mask:' + (a.maskStyle || 'classic') + (a.maskVisual ? '+' + a.maskVisual : '');      // >>> V9 JOURNEY: a visual in the face's place is a face of its own ('mask:core+wormhole'), so going to it and back is a transform <<<
     return 'hero:' + (a.character || 'ryo');
   }
   const isFace = (k) => k !== 'off' && k !== 'cam';

@@ -36,7 +36,9 @@
 
   // ---------------------------------------------------------------- the effect quads (one mesh, one draw call)
   // kind (vK.x): 0 glow, 1 ring (par = width), 2 streak (bright at +x), 3 four-point sparkle, 4 fireball (par = seed + heat),
-  // 5 smoke (par = seed; drawn OVER, not added), 6 flat fill, 7 beam (par = sharpness across). Premultiplied output: alpha 0 = added light.
+  // 5 smoke (par = seed; drawn OVER, not added), 6 flat fill, 7 beam (par = sharpness across), 8 the lock-on reticle (par = its
+  // turn, rad: a cut ring, a dashed ring that turns the other way, ticks), 9 the rift (par = time, s: a torn hole, its dark
+  // drawn OVER, a burning rim and the glow far below added). Premultiplied output: alpha 0 = added light.
   const VS = 'precision highp float; attribute vec3 position; attribute vec2 uv; attribute vec2 uv2; attribute vec4 color; uniform mat4 viewProjection; varying vec2 vUv; varying vec2 vK; varying vec4 vC;' +
     'void main(){ vUv = uv; vK = uv2; vC = color; gl_Position = viewProjection * vec4(position, 1.0); }';
   const FS = 'precision highp float; varying vec2 vUv; varying vec2 vK; varying vec4 vC;' +
@@ -55,9 +57,28 @@
     '   col = c * vC.rgb; i = body * (0.3 + 0.9 * h); ad = smoothstep(0.08, 0.42, heat); }' +
     ' else if (k < 5.5) { float n = fb(p * 1.9 + vec2(par * 7.3, par * 3.1)); i = smoothstep(1.0, 0.15, r + (n - 0.5) * 0.85) * (0.5 + 0.5 * n); ad = 0.0; }' +
     ' else if (k < 6.5) i = 1.0;' +
-    ' else i = exp(-p.y * p.y * par) * smoothstep(1.0, 0.92, abs(p.x));' +
+    ' else if (k < 7.5) i = exp(-p.y * p.y * par) * smoothstep(1.0, 0.92, abs(p.x));' +
+    ' else if (k < 8.5) { float a = atan(p.y, p.x), m = min(abs(p.x), abs(p.y));' +
+    '   float ring = exp(-pow((r - 0.62) / 0.034, 2.0)) * smoothstep(0.1, 0.17, abs(fract((a + par) * 0.63662) - 0.5));' +
+    '   float dash = exp(-pow((r - 0.86) / 0.02, 2.0)) * step(0.5, fract((a - par * 1.7) * 3.8197));' +
+    '   float tick = exp(-pow(m / 0.02, 2.0)) * (smoothstep(0.68, 0.73, r) * smoothstep(0.99, 0.94, r) + 0.8 * smoothstep(0.1, 0.15, r) * smoothstep(0.36, 0.3, r));' +
+    '   i = ring + 0.75 * dash + tick; }' +
+    ' else if (k < 9.5) { float a = atan(p.y, p.x), n = fb(p * 2.1 + vec2(par * 0.55, -par * 0.8)), d = r - (0.66 + (n - 0.5) * 0.46 + 0.05 * sin(a * 7.0 + par * 2.3));' +
+    '   float hole = smoothstep(0.03, -0.05, d), rim = exp(-d * d * 240.0) + 0.5 * exp(-abs(d) * 7.5) * smoothstep(0.34, 0.0, d);' +
+    '   float sw = fb(vec2(cos(a + r * 3.2 - par * 1.1), sin(a + r * 3.2 - par * 1.1)) * (1.4 + r * 2.4) + vec2(par * 0.3, 0.0));' +
+    '   float deep = hole * (0.07 + 0.6 * sw * sw * smoothstep(0.8, 0.05, r) + 0.55 * exp(-r * r * 7.0));' +
+    '   col = (vec3(0.95, 0.05, 0.08) * deep + vec3(1.0, 0.14, 0.13) * rim + vec3(1.0, 0.72, 0.5) * rim * rim * rim * 0.75) * smoothstep(1.0, 0.86, r); i = 1.0; ad = 1.0 - hole * smoothstep(1.0, 0.9, r); }' +
+    // T2 damage: 10 = a chunk knocked out of his face (a ragged hole, dark behind, a molten edge; par = its seed + its heat),
+    // 11 = a crack (a dark split with a crimson glow and a gold core; par = how hot)
+    ' else if (k < 10.5) { float sd = floor(par), heat = fract(par), n = fb(p * 2.4 + vec2(sd * 1.31, sd * 0.77)), d = r - (0.6 + (n - 0.5) * 0.5);' +
+    '   float hole = smoothstep(0.035, -0.035, d), rim = exp(-d * d * 150.0), soft = exp(-abs(d) * 8.0) * smoothstep(0.3, 0.0, d);' +
+    '   float deep = hole * (0.02 + 0.2 * fb(p * 3.7 + vec2(sd, heat * 2.0)) * smoothstep(-0.05, -0.5, d));' +
+    '   col = (vec3(0.8, 0.05, 0.04) * deep + mix(vec3(1.0, 0.1, 0.07), vec3(1.0, 0.7, 0.28), rim * rim) * (rim + 0.45 * soft) * (0.35 + 1.3 * heat)) * smoothstep(1.0, 0.9, r);' +
+    '   i = 1.0; ad = 1.0 - max(hole, 0.5 * rim) * smoothstep(1.0, 0.9, r); }' +
+    ' else { float c = exp(-p.y * p.y * 38.0), h = exp(-p.y * p.y * 4.5), e = smoothstep(1.0, 0.8, abs(p.x));' +
+    '   col = mix(vec3(1.0, 0.09, 0.06), vec3(1.0, 0.74, 0.3), c) * (0.5 * h + 1.5 * c * par); i = e * max(h, c); ad = 0.4; }' +
     ' float v = clamp(i * vC.a, 0.0, 4.0); vec3 o = col * v;' +
-    ' if (k < 3.5 || k > 5.5) o = mix(o, vec3(min(v, 1.0)), clamp((v - 0.8) * 1.3, 0.0, 0.65));' +
+    ' if (k < 3.5 || (k > 5.5 && k < 8.5)) o = mix(o, vec3(min(v, 1.0)), clamp((v - 0.8) * 1.3, 0.0, 0.65));' +
     ' gl_FragColor = vec4(o, min(v, 1.0) * (1.0 - ad)); }';
 
   /** a name tag's disc, centre (cx, cy), radius r: the viewer's picture once it has LOADED (pic.state 'ok'); otherwise a
@@ -278,7 +299,13 @@
       rim.intensity = 3.2; rim.diffuse = new B.Color3(1.0, 0.1, 0.13); rim.specular = new B.Color3(1.0, 0.2, 0.18);
       const flash = new B.PointLight('msl-flash', new B.Vector3(0, 0, 0), scene);
       flash.intensity = 0; flash.diffuse = new B.Color3(1.0, 0.55, 0.2); flash.specular = new B.Color3(1.0, 0.7, 0.4); flash.range = 900;
-      LIGHTS = { amb, key, rim, flash, keyBase: key.intensity, flashK: 0, boomK: 0 };
+      // T2: the rift's own light, from under the turret (crimson up its flanks), and a chrome kicker from behind its left shoulder:
+      // with the outline (hull()) the turret reads on a dark world and on a bright one
+      const rift = new B.PointLight('msl-rift', new B.Vector3(0, 0, 0), scene);
+      rift.intensity = 0; rift.diffuse = new B.Color3(1.0, 0.12, 0.1); rift.specular = new B.Color3(1.0, 0.3, 0.24); rift.range = 1400;
+      const kick = new B.DirectionalLight('msl-kick', new B.Vector3(0.7, -0.5, 0.35), scene);
+      kick.intensity = 3.0; kick.diffuse = new B.Color3(1.0, 0.94, 0.88); kick.specular = new B.Color3(1.0, 0.96, 0.92);
+      LIGHTS = { amb, key, rim, flash, rift, kick, keyBase: key.intensity, flashK: 0, boomK: 0 };
     }
     /** a small studio rendered once into a cube: what the chrome and the steel reflect (warm softboxes, crimson strips, a dark floor) */
     async function studio() {
@@ -399,21 +426,61 @@
       const order = [rig, rootNode, ...rootNode.getDescendants(false)];
       for (const n of order) n.computeWorldMatrix(true);
       const bv = rootNode.getHierarchyBoundingVectors(true), lo = bv.min.y, hi = bv.max.y;
-      T = { rig, root: rootNode, N, rest, clips, barrels, order, height: Math.max(0.2, hi - lo), lo, spin: 0, spinV: 0, kick: 0, heat: 0, aimK: 0, yaw: 0, pitch: 0, state: 'idle', age: 0, shown: false,
-        muzzle: { x: 0, y: 0, z: 0 }, dir: { x: 0.3, y: -0.95, z: 0 }, laser: { x: 0, y: 0, z: 0 }, lockFrom: null, smokeT: 0 };
+      const meshes = res.meshes.filter((m) => m.geometry && m.material), mats = [...new Set(meshes.map((m) => m.material))];
+      T = { rig, root: rootNode, N, rest, clips, barrels, order, meshes, mats, height: Math.max(0.2, hi - lo), lo, spin: 0, spinV: 0, kick: 0, heat: 0, aimK: 0, yaw: 0, pitch: 0, state: 'idle', age: 0, shown: false,
+        muzzle: { x: 0, y: 0, z: 0 }, dir: { x: 0.3, y: -0.95, z: 0 }, laser: { x: 0, y: 0, z: 0 }, lockFrom: null, smokeT: 0, sweep: 0, sens: 0 };
+      hull(meshes);
+      for (const mt of mats) { if ('environmentIntensity' in mt) mt.environmentIntensity = 1.7; if ('emissiveIntensity' in mt) mt.emissiveIntensity = 2.2; }
       rig.setEnabled(false);
       layout();
     }
-    /** bottom-left, standing on the bottom edge, turned three-quarters toward the picture's right */
+    // ---------------------------------------------------------------- T2: the outline (an inverted hull: each mesh again, pushed
+    // out along its normals, front faces culled, one flat crimson). 4 px of light round the whole silhouette: the turret
+    // reads on Hell's dark foreground and on Heaven's bright one alike. Cut by the rift's plane like the turret itself.
+    const HVS = 'precision highp float; attribute vec3 position; attribute vec3 normal; uniform mat4 world; uniform mat4 viewProjection; uniform float w; uniform vec4 clip; varying float vD;' +
+      'void main(){ vec4 wp = world * vec4(position + normalize(normal) * w, 1.0); vD = dot(wp.xyz, clip.xyz) + clip.w; gl_Position = viewProjection * wp; }';
+    const HFS = 'precision highp float; uniform vec4 col; varying float vD; void main(){ if (vD > 0.0) discard; gl_FragColor = col; }';
+    function hull(meshes) {
+      const mat = new B.ShaderMaterial('msl-hull-mat', scene, { vertexSource: HVS, fragmentSource: HFS }, { attributes: ['position', 'normal'], uniforms: ['world', 'viewProjection', 'w', 'clip', 'col'] });
+      mat.backFaceCulling = true; mat.cullBackFaces = O.hullFlip ? false : true;      // (the glb's meshes are mirrored by its root: THIS is the side that leaves the hull's far faces)
+      mat.setFloat('w', 0.012); mat.setVector4('clip', new B.Vector4(0, 0, 0, -1)); mat.setColor4('col', new B.Color4(1, 0.1, 0.14, 1));
+      T.hull = { mat, list: [] };
+      for (const m of meshes) {
+        const h = new B.Mesh(m.name + '-hull', scene);
+        m.geometry.applyToMesh(h); h.parent = m; h.material = mat; h.isPickable = false; h.alwaysSelectAsActiveMesh = true; h.renderingGroupId = 1;
+        T.hull.list.push(h);
+      }
+    }
+    // ---------------------------------------------------------------- T2: where it stands. Bottom-left, where the chat is, INSIDE the
+    // vertical safe zone (x 60-930, y 200-1436 of 1080 x 1920: a phone's own buttons cover the band under it). It stands in
+    // a rift: a disc tilted toward the camera (RIFT.tilt), at depth RIFT.z (in front of his head's occluder, which reaches
+    // z = +0.4 of an eye distance), and everything of the turret under the disc's plane is cut away (a clip plane), so it
+    // climbs OUT of the hole. Page points at a depth are scaled about the picture's centre: at(sx, sy, z) = the page point
+    // that is seen at (sx, sy).
+    /** when the last big (tier 4 / 5) blast went off, scene seconds: the layer's own glows give way to it */
+    const BIG = { at: -9 };
+    const RIFT = { tilt: 0.5, z: 340, x: 0.228, y: 0.688, rx: 0.168, size: 0.172, sink: 0.52, open: 0, was: 0, t: 0, ember: 0, sealed: true, c: { x: 0, y: 0 }, r: 0 };
+    const persp = (z) => S.D / Math.max(1, S.D - z);
+    const at = (sx, sy, z) => { const k = persp(z); return { x: S.W / 2 + (sx - S.W / 2) / k, y: S.H / 2 + (sy - S.H / 2) / k }; };
+    const seen = (x, y, z) => { const k = persp(z); return { x: S.W / 2 + (x - S.W / 2) * k, y: S.H / 2 + (y - S.H / 2) * k }; };
     function layout() {
       if (!T) return;
-      const s = (0.22 * S.H) / T.height;
+      const k = persp(RIFT.z), s = (RIFT.size * S.H) / T.height / k, c = at(RIFT.x * S.W, RIFT.y * S.H, RIFT.z);
+      RIFT.c = c; RIFT.r = (RIFT.rx * S.W) / k;
       T.rig.scaling.set(s, s, s);
-      T.rig.position.set(0.2 * S.W, -S.H - T.lo * s - 0.015 * S.H, 60);      // (its lowest point just under the bottom edge: it stands on it)
+      T.rig.position.set(c.x, -c.y - (T.lo + RIFT.sink) * s, RIFT.z);      // (seated in the rift: its base a little under the plane)
       B.Quaternion.RotationYawPitchRollToRef(0.95, 0, 0, T.rig.rotationQuaternion);
       T.scale = s;
+      // the plane of the rift: through its centre, its normal up and toward the camera; what is under it is not drawn
+      const ct = Math.cos(RIFT.tilt), st = Math.sin(RIFT.tilt), d = ct * -c.y + st * RIFT.z;
+      T.plane = new B.Plane(0, -ct, -st, d);
+      for (const mt of T.mats) mt.clipPlane = T.plane;
+      T.hull.mat.setVector4('clip', new B.Vector4(0, -ct, -st, d));
+      T.hull.mat.setFloat('w', 3.6 / (s * k));              // (4 px on the picture, whatever its size)
     }
     const Y = new B.Vector3(0, 1, 0), X = new B.Vector3(1, 0, 0), Z = new B.Vector3(0, 0, 1);
+    // the logic's own times (js/v9/missiles.js TIMING, ms); LOCK_AT: the share of the lock by which the beam is ON his face (then the reticle snaps shut)
+    const TM = Object.assign({ rise: 850, scan: 350, lock: 500, spin: 600, retract: 600 }, (root.VTMissiles && root.VTMissiles.TIMING) || null), LOCK_AT = 0.7;
     const tmpQ = new B.Quaternion(), tmpV = new B.Vector3(), tmpM = new B.Matrix();
     function clipAt(name, sec) {
       const c = T.clips[name], f = c.from + clamp(sec, 0, c.len) * c.fps;
@@ -433,8 +500,10 @@
       if (firing) T.fireT = 0;
       T.fireT = (T.fireT === undefined ? 9 : T.fireT) + sec;
       let spinClip = false;
-      if (st === 'rising') clipAt('rise', age);
-      else if (st === 'retracting') clipAt('retract', age);
+      // T2: the rift tears open first (0.22 s), then it climbs out: the base up through the hole over the first half of what is
+      // left (the clip's own first 0.2 s, slowed to be seen), the column, the gun and the sensor head unfolding over the rest
+      if (st === 'rising') { const u = clamp((age - 0.22) / (TM.rise / 1000 - 0.22), 0, 1); clipAt('rise', u < 0.5 ? 0.2 * (1 - Math.pow(1 - u / 0.5, 2.2)) : 0.2 + 0.6 * ((u - 0.5) / 0.5)); }
+      else if (st === 'retracting') clipAt('retract', age * (T.clips.retract.len / (TM.retract / 1000)));
       else if (st === 'spinning') { clipAt('spinup', age); spinClip = true; T.spin = 0; T.spinV = 41.9; }
       if ((st === 'firing' || st === 'hold') && T.fireT < 0.25) clipAt('fire', T.fireT);
       // barrels: full speed while firing; they run down in the hold, then stop
@@ -445,8 +514,15 @@
         B.Quaternion.RotationAxisToRef(Z, T.spin, tmpQ); T.N.turret_barrels.rotationQuaternion.multiplyInPlace(tmpQ);
       }
       // the aim: the column turns, the gun lifts, the sensor head looks at his face (eased in after the rise, out for the retract)
-      const want = st === 'rising' ? ss(0.55, 1.0, age / 0.8) * 0.6 : st === 'retracting' ? 1 - ss(0, 0.45, age) : 1;
+      const want = st === 'rising' ? ss(0.7, 1.0, age / (TM.rise / 1000)) * 0.35 : st === 'retracting' ? 1 - ss(0, 0.45, age) : 1;
       T.aimK += (want - T.aimK) * (1 - Math.exp(-sec * 9));
+      // T2, the scan: before it settles on his face the column swivels away and back across him (sweep: 0 -> +1 -> -1, then
+      // home over the lock) and the sensor head sweeps faster on its own neck. The beam's far end rides the same sweep (laserDraw).
+      const sc = TM.scan / 1000, lk = TM.lock / 1000;
+      let sweep = 0, sens = 0;
+      if (st === 'scanning') { const u = clamp(age / sc, 0, 1); sweep = Math.sin(u * Math.PI * 1.5); sens = Math.sin(u * Math.PI * 3) * (1 - 0.3 * u); }
+      else if (st === 'locking') { const u = clamp(age / (lk * LOCK_AT), 0, 1), e = 1 - Math.pow(1 - u, 3); sweep = -(1 - e); sens = -(1 - e) * Math.cos(u * 9) * 0.6; }
+      T.sweep = sweep; T.sens = sens;
       const head = lg.head(), F = lg.face([0, -0.2, 0]);
       for (const n of T.order) n.computeWorldMatrix(true);
       const base = T.N.turret_base;
@@ -456,8 +532,9 @@
       const dx = tmpV.x - cp.x - gp.x, dy = tmpV.y - cp.y - gp.y, dz = tmpV.z - cp.z - gp.z;
       const yaw = Math.atan2(dx, dz), pitch = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.2, 1.25);
       T.yaw = yaw; T.pitch = pitch;
-      B.Quaternion.RotationAxisToRef(Y, yaw * T.aimK, tmpQ); T.N.turret_column.rotationQuaternion.multiplyInPlace(tmpQ);
-      B.Quaternion.RotationAxisToRef(X, -pitch * T.aimK, tmpQ); T.N.turret_gun.rotationQuaternion.multiplyInPlace(tmpQ);
+      B.Quaternion.RotationAxisToRef(Y, yaw * T.aimK + sweep * 0.52, tmpQ); T.N.turret_column.rotationQuaternion.multiplyInPlace(tmpQ);
+      B.Quaternion.RotationAxisToRef(X, -pitch * T.aimK * (1 - 0.22 * Math.abs(sweep)), tmpQ); T.N.turret_gun.rotationQuaternion.multiplyInPlace(tmpQ);
+      B.Quaternion.RotationAxisToRef(Y, sens * 0.7, tmpQ); T.N.turret_sensor.rotationQuaternion.multiplyInPlace(tmpQ);
       B.Quaternion.RotationAxisToRef(X, -pitch * 0.85 * T.aimK, tmpQ); T.N.turret_sensor.rotationQuaternion.multiplyInPlace(tmpQ);
       // the punch of each launch, on top of the clip's own small recoil: a hard kick back, the barrels heat up
       if (firing) { T.kick = Math.min(1.4, T.kick + 0.75); T.heat = Math.min(1, T.heat + 0.07); }
@@ -597,28 +674,172 @@
       MSL.extra.push({ kind: 'eat', id: rec.id, tier: rec.tier, n: rec.n, name: rec.name, viewer: rec.viewer, x: rec.x, y: rec.y, z: rec.z, from: { x: rec.x, y: rec.y, z: rec.z }, to, age: 0, life: 2.4, roll: 0, dir: { x: rec.vx, y: rec.vy, z: rec.vz }, chomp: false });
     }
 
-    // ---------------------------------------------------------------- the laser: a thin beam and a dot on his face
-    function laserDraw(lg, st, age, t) {
-      if (!(st === 'locking' || st === 'spinning' || st === 'firing' || st === 'hold')) return;
-      const head = lg.head(), dot = lg.face([0, 0.08, 0.62]);
-      let k = 1, x = dot.x, y = dot.y, z = dot.z;
-      if (st === 'locking') {
-        // it sweeps in from beside his head and closes on the spot between his eyes
-        const u = clamp(age / 0.4, 0, 1), e = 1 - Math.pow(1 - u, 3), a = 2.2 + 5 * u;
-        x = lerp(dot.x - head.scale * 1.6, dot.x, e) + Math.cos(a) * head.scale * 0.25 * (1 - e); y = lerp(dot.y - head.scale * 0.5, dot.y, e) + Math.sin(a) * head.scale * 0.25 * (1 - e);
-        k = ss(0, 0.15, u);
-        emit({ kind: 1, x: dot.x, y: dot.y, z: dot.z + 5, vx: 0, vy: 0, vz: 0, s0: head.scale * lerp(0.9, 0.22, e), s1: head.scale * lerp(0.9, 0.22, e), a: 0.9 * k, life: 0.02, age: 0, c: [1, 0.12, 0.14], par: 0.1 });
+    // ---------------------------------------------------------------- the laser: the beam, the dot on his face, the lock-on reticle
+    // T2: the room SEES it line up. Scanning: the beam is out already, its far end sweeping across him with the column, a
+    // loose reticle riding it (ACQUIRING). Locking: the far end swings in onto the spot between his eyes while the reticle
+    // closes round it; at LOCK_AT of the lock it snaps shut (a crimson pulse, never a frame-wide flash: TARGET LOCKED), and
+    // it stays on him, small, while the barrels spin and fire.
+    const LOCK = { a: 0, x: 0, y: 0, r: 0, text: '', on: false };
+
+    // ---------------------------------------------------------------- T2: the damage on his face (js/v9/missiles.js createDamage: one field, face units)
+    // Drawn HERE, on the missiles' own layer over the Mask, so it is the same on every look (Classic, Core, Matrix, Ethereal)
+    // with no line in a look's own file: each wound's cracks (a dark split, a crimson glow, a gold core) and its hole (a
+    // ragged chunk gone, dark behind, a molten edge), stuck to his face as it turns. A look that draws its own reads the same field.
+    const DMG = { f: root.VTFaceDamage && typeof root.VTFaceDamage.page === 'function' ? root.VTFaceDamage.page() : null, drawn: 0, quads: 0, ember: 0, at: -9 };
+    /** a bench's readout (off unless a tool turns it on): the damage's own draw and the engine's render, every picture, ms */
+    const PROF = { on: false, t: 0, dmg: [], render: [] };
+    const pm = (k) => { if (PROF.on) { const n = performance.now(); (PROF[k] || (PROF[k] = [])).push(n - PROF.t); PROF.t = n; } };
+    const PJ = { x: 0, y: 0, z: 0 }, LOD_AT = 8, DMG_LIGHT = 0.05;
+    const GOLD_HOT = [1.0, 0.72, 0.3], CRACK_RED = [1.0, 0.16, 0.1];
+    /** the face's own depth at (x, y), face units: just in front of the head the missiles hide behind */
+    const faceZ = (x, y) => -0.42 + Math.sqrt(Math.max(0.06, 1 - (x / 1.2) * (x / 1.2) - ((y + 0.3) / 1.75) * ((y + 0.3) / 1.75)));
+    function damageDraw(lg, sec) {
+      DMG.drawn = 0; DMG.quads = 0;
+      const F = DMG.f; if (!F) return;
+      const tms = S.t * 1000; if (!F.on(tms)) return;
+      const hd = lg.head(); if (!hd.ok) return;                                  // (no face on the page: nothing to stick it to; it goes on healing)
+      const D = F.sample(tms), sc = hd.scale, q0 = Q.used;
+      const pt = (x, y) => { const P = lg.face([x, y, faceZ(x, y)]), w = at(P.x, P.y, P.z); w.z = P.z; return w; };
+      // (fix round 1: a crack's points are put on the picture with no object made per point: the same sums as lg.face + at())
+      const R = hd.R, W2 = S.W / 2, H2 = S.H / 2, WH = S.W * S.H;
+      // THE WOUNDS' OWN LIGHT BUDGET (fix round 1): their glow is drawn down with the blasts' light (the governor's gain); it comes up
+      // only as a big blast's light dies (0.35 of it for the first 0.9 s after a tier 4 / 5 hit, all of it by 2 s: his Mask's own
+      // burst-and-reform owns that second); and all the cracks together never glow over more than DMG_LIGHT of the picture.
+      let lit = 0; for (const w of D.wounds) { const ww = 2 * sc * 0.046 * 0.72 * (0.6 + 0.4 * w.open + 0.15 * w.tier) * w.grow; for (const c of w.cracks) lit += c.len * sc * ww * c.w; }
+      const big = S.t - BIG.at, gk = (0.4 + 0.6 * S.gain) * (0.35 + 0.65 * ss(0.9, 2.0, big)) * Math.min(1, DMG_LIGHT * WH / Math.max(1, lit));
+      const pj = (x, y) => { const z = faceZ(x, y), fz = (R[6] * x + R[7] * y + R[8] * z) * sc, k = persp(fz); PJ.x = W2 + (hd.x + (R[0] * x + R[1] * y + R[2] * z) * sc - W2) / k; PJ.y = H2 + (hd.y - (R[3] * x + R[4] * y + R[5] * z) * sc - H2) / k; PJ.z = fz; };
+      const flick = 0.86 + 0.14 * Math.sin(S.t * 23), lod = D.wounds.length > LOD_AT, busyK = parts.length > 600 ? 0.35 : 1;      // (a storm: fewer embers off the wounds)
+      for (const w of D.wounds) {
+        const g = w.glow * flick * gk;
+        // the cracks, from the spot outward, as far as they have grown
+        for (const c of w.cracks) {
+          // (LOD: past LOD_AT wounds a crack is drawn through every second of its points: half the quads, the same reach)
+          const m = c.pts.length / 2 - 1, st = lod ? 2 : 1, n = Math.ceil(m / st), upto = w.grow * n; pj(c.pts[0], c.pts[1]); let ax = PJ.x, ay = PJ.y, az = PJ.z, j0 = 0;
+          for (let i = 0; i < n && i < upto; i++) {
+            const j1 = Math.min(m, j0 + st), f = Math.min(1, upto - i), x1 = c.pts[j0 * 2] + (c.pts[j1 * 2] - c.pts[j0 * 2]) * f, y1 = c.pts[j0 * 2 + 1] + (c.pts[j1 * 2 + 1] - c.pts[j0 * 2 + 1]) * f; pj(x1, y1);
+            const thin = 1 - 0.55 * (i + f) / n;
+            streak(ax, ay, az + 2, PJ.x, PJ.y, PJ.z + 2, sc * 0.046 * c.w * thin * (0.6 + 0.4 * w.open + 0.15 * w.tier), CRACK_RED, gk * (0.5 + 0.5 * g) * (0.45 + 0.55 * Math.min(1, w.grow * 1.6)), 11, 0.35 + 0.65 * g);
+            ax = PJ.x; ay = PJ.y; az = PJ.z; j0 = j1;
+          }
+        }
+        // the hole: a quad lying on his face (its two axes turn with his head)
+        if (w.r > 0.012) {
+          const c = pt(w.x, w.y), ex = pt(w.x + w.r * 1.62, w.y), ey = pt(w.x, w.y + w.r * 1.62);
+          quad(c.x, -c.y, c.z + 4, ex.x - c.x, -(ex.y - c.y), ey.x - c.x, -(ey.y - c.y), 1, 1, 1, Math.min(1, 0.25 + w.open * 1.5), 10, Math.floor(w.seed * 97) + Math.min(0.98, 0.12 + 0.86 * g), c.z + 4, c.z + 4);
+          // an ember or two off a fresh edge
+          DMG.ember += sec * 5 * g * w.tier * busyK;
+          while (DMG.ember >= 1 && parts.length < 900) { DMG.ember -= 1; const an = rnd() * Math.PI * 2, rr = w.r * sc * 0.9; emit({ kind: 3, x: c.x + Math.cos(an) * rr, y: c.y + Math.sin(an) * rr, z: c.z + 8, vx: rs(60), vy: 30 + rnd() * 110, vz: 0, s0: 4 + rnd() * 5, s1: 1.5, a: 1.2, life: 0.35 + rnd() * 0.45, age: 0, c: rnd() < 0.4 ? GOLD_HOT : CRACK_RED, c1: [0.9, 0.08, 0.06], grav: 260, drag: 1.1, optional: true }); }
+          if (DMG.ember > 1) DMG.ember = 1;                                       // (the pool was full: no burst when it frees up)
+        }
+        DMG.drawn++;
       }
-      if (st === 'hold') k = 0.55;
+      DMG.quads = Q.used - q0;
+    }
+    function laserDraw(lg, st, age, t) {
+      if (!(st === 'scanning' || st === 'locking' || st === 'spinning' || st === 'firing' || st === 'hold')) { LOCK.a = 0; LOCK.on = false; T.locked = false; return; }
+      const head = lg.head(), dot = lg.face([0, 0.08, 0.62]), hs = head.scale;
+      let k = 1, x = dot.x, y = dot.y, z = dot.z, rr = 0.42, ra = 0.5, locked = true, wide = 1;
+      if (st === 'scanning') {
+        const u = clamp(age / (TM.scan / 1000), 0, 1);
+        x = dot.x + T.sweep * hs * 1.15; y = dot.y + hs * (0.55 - 0.35 * u) + Math.cos(u * 7) * hs * 0.12;
+        k = ss(0, 0.25, u); rr = 0.62; ra = 0.75 * k; locked = false; wide = 1.5;
+      } else if (st === 'locking') {
+        const u = clamp(age / (TM.lock / 1000 * LOCK_AT), 0, 1), e = 1 - Math.pow(1 - u, 3), a = 2.2 + 5 * u;
+        x = dot.x + T.sweep * hs * 1.15 + Math.cos(a) * hs * 0.16 * (1 - e); y = dot.y + hs * 0.2 * (1 - e) + Math.sin(a) * hs * 0.16 * (1 - e);
+        rr = lerp(0.62, 0.42, e); ra = lerp(0.75, 1.0, e); locked = u >= 1; wide = lerp(1.5, 1.15, e);
+        if (locked) { const v = clamp((age - TM.lock / 1000 * LOCK_AT) / 0.12, 0, 1); rr = 0.42 * (1 - 0.16 * Math.sin(v * Math.PI)); ra = 1.25; }
+      } else if (st === 'spinning') ra = 0.8;
+      else if (st === 'firing') ra = 0.5;
+      if (st === 'hold') { k = 0.55; ra = 0.3; }
       const fl = 0.82 + 0.18 * Math.sin(t * 61) * Math.sin(t * 23), jx = st === 'firing' ? rs(3) : 0, jy = st === 'firing' ? rs(3) : 0;
       const L = T.laser;
-      streak(L.x, L.y, L.z, x + jx, y + jy, z, 9, [1, 0.08, 0.1], 0.55 * k * fl, 7, 3.0);
-      streak(L.x, L.y, L.z, x + jx, y + jy, z, 2.6, [1, 0.55, 0.5], 1.4 * k * fl, 7, 2.2);
-      sprite(L.x, L.y, L.z + 4, 26, [1, 0.12, 0.12], 1.2 * k, 0);
+      streak(L.x, L.y, L.z, x + jx, y + jy, z, 26 * wide, [1, 0.05, 0.08], 0.26 * k * fl, 7, 2.2);       // (its haze: the line reads at phone size)
+      streak(L.x, L.y, L.z, x + jx, y + jy, z, 9 * wide, [1, 0.08, 0.1], 0.6 * k * fl, 7, 3.0);
+      streak(L.x, L.y, L.z, x + jx, y + jy, z, 3.4 * wide, [1, 0.55, 0.5], 1.5 * k * fl, 7, 2.2);
+      sprite(L.x, L.y, L.z + 4, 30, [1, 0.12, 0.12], 1.3 * k, 0);
       sprite(x + jx, y + jy, z + 6, 40, [1, 0.1, 0.12], 1.5 * k * fl, 0);
       sprite(x + jx, y + jy, z + 7, 16, [1, 0.8, 0.75], 1.6 * k, 3);
-      if (st === 'locking' && age > 0.36 && !T.locked) { T.locked = true; emit({ kind: 1, x, y, z: z + 8, vx: 0, vy: 0, vz: 0, s0: 20, s1: head.scale * 0.5, ease: 3, a: 1.4, life: 0.3, age: 0, c: [1, 0.2, 0.18], par: 0.12 }); }
-      if (st !== 'locking') T.locked = false;
+      // the reticle (kind 8): it turns; loose while it searches, tight and steady once it has him
+      sprite(x, y, z + 8, hs * rr, [1, 0.1, 0.13], ra * (locked ? 1 : 0.85 + 0.15 * fl), 8, locked ? t * 0.6 : t * 3.2);
+      if (locked && !T.locked) {
+        T.locked = true;
+        emit({ kind: 1, x, y, z: z + 8, vx: 0, vy: 0, vz: 0, s0: hs * 0.95, s1: hs * 0.3, ease: 2.5, a: 1.3, life: 0.2, age: 0, c: [1, 0.16, 0.16], par: 0.07 });      // (it shuts)
+        emit({ kind: 1, x, y, z: z + 8, vx: 0, vy: 0, vz: 0, s0: hs * 0.3, s1: hs * 0.8, ease: 3, a: 1.1, life: 0.34, age: -0.1, c: [1, 0.24, 0.2], par: 0.1 });      // (and rings out)
+        emit({ kind: 3, x, y, z: z + 9, vx: 0, vy: 0, vz: 0, s0: hs * 0.13, s1: hs * 0.24, a: 1.0, life: 0.12, age: 0, c: [1, 0.4, 0.34] });
+      }
+      if (st === 'scanning') T.locked = false;
+      // the words under it (drawn on the tags' canvas): where it is seen, what it says
+      const p = seen(x, y, z + 8), kz = persp(z + 8);
+      LOCK.x = p.x; LOCK.y = p.y; LOCK.r = hs * rr * kz; LOCK.on = locked; LOCK.text = locked ? 'TARGET LOCKED' : 'ACQUIRING';
+      LOCK.a = st === 'scanning' ? k : st === 'locking' ? 1 : st === 'spinning' ? 1 : st === 'firing' ? clamp(1 - age / 0.35, 0, 1) : 0;
+    }
+    /** TARGET LOCKED / ACQUIRING under the reticle (Chakra Petch, crimson; the locked one blinks twice as it lands) */
+    function lockLabel(x) {
+      if (!(LOCK.a > 0.02) || !LOCK.text) return;
+      const px = Math.round(clamp(S.H * 0.019, 18, 44)), ty = LOCK.y + LOCK.r * 0.92 + px;
+      x.save();
+      x.font = '700 ' + px + 'px "MSL Chakra Petch", "Chakra Petch", Bahnschrift, "Segoe UI", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      try { x.letterSpacing = Math.round(px * 0.14) + 'px'; } catch (e) { /* an older canvas: unspaced */ }
+      const blink = LOCK.on && T.state === 'locking' ? (Math.sin(S.t * 38) > -0.2 ? 1 : 0.62) : 1;      // (never under 0.6: it has to read on Heaven)
+      x.globalAlpha = clamp(LOCK.a, 0, 1) * blink;
+      const w = x.measureText(LOCK.text).width + px * 1.2;
+      x.fillStyle = 'rgba(12,4,5,0.72)'; x.fillRect(LOCK.x - w / 2, ty - px * 0.78, w, px * 1.56);
+      x.fillStyle = LOCK.on ? '#ff2a3c' : 'rgba(255,90,100,0.9)'; x.fillRect(LOCK.x - w / 2, ty - px * 0.78, 3, px * 1.56); x.fillRect(LOCK.x + w / 2 - 3, ty - px * 0.78, 3, px * 1.56);
+      x.shadowColor = 'rgba(255,30,50,0.9)'; x.shadowBlur = LOCK.on ? 14 : 6;
+      x.fillStyle = LOCK.on ? '#ffe9e4' : '#ff8088'; x.fillText(LOCK.text, LOCK.x, ty + 1);
+      x.restore();
+    }
+
+    // ---------------------------------------------------------------- T2: the rift it comes out of (and goes back into)
+    // A torn hole in the air where the chat is: one quad of kind 9 lying on the rift's plane (its far edge behind the turret,
+    // its near edge in front of it: the turret's own depth cuts it), a shaft of crimson light up out of it BEHIND the turret
+    // (its silhouette reads against it), embers rising off the rim, the light under the turret. It tears open on the gift
+    // (a slash that widens, sparks along it), stays while the turret is up, and seals with an ember puff once it is back down.
+    function riftDraw(st, sec, t) {
+      const up = st !== 'idle';
+      RIFT.was = RIFT.open;
+      RIFT.open = clamp(RIFT.open + (up ? sec / 0.3 : -sec / 0.38), 0, 1);
+      const o = RIFT.open, c = RIFT.c, R = RIFT.r, z = RIFT.z;
+      LIGHTS.rift.intensity = 0;
+      if (!(o > 0.003)) return;
+      const ct = Math.cos(RIFT.tilt), sn = Math.sin(RIFT.tilt);
+      // (a slash first: its width leads, its height follows; a little past full and back as it lands)
+      const u = clamp(o * 1.5, 0, 1), ew = up ? 1 + 2.2 * Math.pow(u - 1, 3) + 1.2 * Math.pow(u - 1, 2) : ss(0, 0.8, o), eh = up ? ss(0.2, 1, o) : o * o;
+      const fl = 0.86 + 0.14 * Math.sin(t * 17) * Math.sin(t * 7.3), a = (up ? ss(0, 0.2, o) : ss(0, 0.35, o));
+      // (fix round 1, the light budget: the rift's shaft and glow give way to a big blast: a quarter of them for 1.8 s after a
+      // tier 4 / 5 hit, back by 2.6 s. The burning rim stays. Measured: with the turret up they added about 0.03 of mean luma.)
+      const yk = 0.25 + 0.75 * ss(1.8, 2.6, S.t - BIG.at);
+      quad(c.x, -c.y, z, 0, -R * sn * eh * 1.18, R * ew * 1.18, 0, 1, 1, 1, a, 9, t % 512, z - R * ct * eh * 1.18, z + R * ct * eh * 1.18);
+      // the shaft: light up out of the hole, behind the turret
+      const zb = z - R * 0.75, top = c.y - S.H * RIFT.size * 1.25 * eh;
+      streak(c.x, top, zb, c.x, c.y + 6, zb, R * 0.95 * ew, [1, 0.07, 0.09], 0.5 * a * fl * yk, 2, 0);
+      streak(c.x - R * 0.2, top + 60, zb, c.x - R * 0.2, c.y + 6, zb, R * 0.42 * ew, [1, 0.2, 0.12], 0.34 * a * (1.86 - fl) * yk, 2, 0);
+      streak(c.x + R * 0.3, top + 110, zb, c.x + R * 0.3, c.y + 6, zb, R * 0.3 * ew, [1, 0.3, 0.16], 0.3 * a * fl * yk, 2, 0);
+      sprite(c.x, c.y, z - R * 0.3, R * 1.5 * ew, [1, 0.08, 0.08], 0.34 * a * fl * yk, 0);              // (the glow it lays round itself)
+      LIGHTS.rift.position.set(c.x + R * 0.25, -c.y + R * 0.1, z + R * 0.9);
+      LIGHTS.rift.intensity = 9 * a * fl;
+      // it tears open: sparks out along the slash, a crack of light
+      if (up && RIFT.sealed) {
+        RIFT.sealed = false;
+        for (let i = 0; i < 34; i++) { const d = rnd() < 0.5 ? -1 : 1, v = 500 + rnd() * 1300; emit({ kind: 2, x: c.x + rs(R * 0.5), y: c.y + rs(8), z, vx: d * v, vy: rs(260) - 160, vz: rs(200), s0: 9, s1: 3, stretch: 0.035, w: 2.6, a: 1.8, life: 0.25 + rnd() * 0.4, age: 0, c: rnd() < 0.35 ? [1, 0.9, 0.75] : [1, 0.25, 0.14], c1: [1, 0.1, 0.06], grav: 700, drag: 2.2, optional: true }); }
+        emit({ kind: 7, x: c.x, y: c.y, z: z + 4, vx: 0, vy: 0, vz: 0, s0: R * 1.5, s1: R * 0.9, a: 1.6, life: 0.2, age: 0, c: [1, 0.5, 0.42], par: 60 });
+        emit({ kind: 0, x: c.x, y: c.y, z: z + 4, vx: 0, vy: 0, vz: 0, s0: R * 0.7, s1: R * 1.5, a: 1.1, life: 0.26, age: 0, c: [1, 0.12, 0.1] });
+      }
+      // embers off the rim while it is open
+      RIFT.ember += sec * (up ? 30 : 12) * o * (parts.length > 600 ? 0.5 : 1);      // (a storm: the blasts own the particles)
+      while (RIFT.ember >= 1) {
+        RIFT.ember -= 1;
+        const an = rnd() * Math.PI * 2, q = 0.45 + rnd() * 0.5, ex = Math.cos(an) * R * q * ew, ez = Math.sin(an) * R * q * eh;
+        emit({ kind: 3, x: c.x + ex, y: c.y + ez * sn, z: z + ez * ct, vx: rs(50) + ex * 0.25, vy: -(90 + rnd() * 260), vz: rs(30), s0: 6 + rnd() * 9, s1: 2, a: 1.5, life: 0.6 + rnd() * 1.0, age: 0, c: rnd() < 0.25 ? [1, 0.78, 0.4] : [1, 0.26, 0.14], c1: [0.9, 0.08, 0.06], grav: -90, drag: 0.9, optional: true });
+      }
+      // it seals: the last of its light folds in, an ember puff
+      if (!up && !RIFT.sealed && o < 0.55) {
+        RIFT.sealed = true;
+        for (let i = 0; i < 40; i++) { const an = rnd() * Math.PI * 2, v = 120 + rnd() * 520; emit({ kind: 3, x: c.x + Math.cos(an) * R * 0.5, y: c.y + Math.sin(an) * R * 0.5 * sn, z, vx: Math.cos(an) * v, vy: Math.sin(an) * v * 0.5 - 260 - rnd() * 240, vz: rs(60), s0: 7 + rnd() * 9, s1: 2, a: 1.6, life: 0.6 + rnd() * 1.1, age: 0, c: rnd() < 0.3 ? [1, 0.8, 0.42] : [1, 0.3, 0.14], c1: [0.85, 0.08, 0.06], grav: 240, drag: 1.3, optional: true }); }
+        for (let i = 0; i < 3; i++) emit({ kind: 5, x: c.x + rs(R * 0.4), y: c.y + rs(10), z, vx: rs(40), vy: -50 - rnd() * 50, vz: 0, s0: R * 0.3, s1: R * (0.7 + rnd() * 0.3), ease: 2, a: 0.34, fin: 0.12, fout: 0.35, life: 1.0 + rnd() * 0.5, age: 0, c: [0.3, 0.2, 0.18], par: rnd() * 10, drag: 1.2 });
+        emit({ kind: 1, x: c.x, y: c.y, z: z + 4, vx: 0, vy: 0, vz: 0, s0: R * 1.2, s1: R * 0.15, ease: 2, a: 1.1, life: 0.24, age: 0, c: [1, 0.2, 0.16], par: 0.09 });
+        emit({ kind: 3, x: c.x, y: c.y, z: z + 5, vx: 0, vy: 0, vz: 0, s0: R * 0.5, s1: R * 0.15, a: 1.5, life: 0.2, age: 0, c: [1, 0.55, 0.4] });
+      }
     }
 
     /** the barrels glow hot after a burst (dull red to orange along them, brightest at the muzzle) and smoke while they cool */
@@ -643,7 +864,7 @@
       resize(false);
       // what happened in the logic this step
       for (const l of res.launch) { muzzleFlash(l.tier); play('launch', 0.42 + 0.06 * l.tier, 0.92 + rnd() * 0.18); S.launches++; MSL.vis.set(l.id, { born: S.t }); }
-      for (const e of res.explode) { const bt = explode(e.x, e.y, e.z, e.tier, e.n, false); play(bt.sound, 0.75 + 0.05 * bt.tier, 0.97 + rnd() * 0.06); S.hits++; S.lastBoom = { tier: e.tier, shown: bt.tier, t: S.t }; if (ctx.hit) { try { ctx.hit(bt.tier === e.tier ? e : Object.assign({}, e, { tier: bt.tier })); } catch (er) { /* the Mask's reaction is a bonus */ } } }
+      for (const e of res.explode) { const bt = explode(e.x, e.y, e.z, e.tier, e.n, false); play(bt.sound, 0.75 + 0.05 * bt.tier, 0.97 + rnd() * 0.06); S.hits++; S.lastBoom = { tier: e.tier, shown: bt.tier, t: S.t }; if (bt.tier >= 4) BIG.at = S.t; if (DMG.f && e.face) { try { DMG.f.hit({ tier: bt.tier, n: e.n, face: e.face }, S.t * 1000); DMG.at = S.t; } catch (er) { /* the wound is a bonus */ } } if (ctx.hit) { try { ctx.hit(bt.tier === e.tier ? e : Object.assign({}, e, { tier: bt.tier })); } catch (er) { /* the Mask's reaction is a bonus */ } } }
       for (const d of res.defended) {
         if (d.kind === 'eat') { let ok = false; try { ok = ctx.eat ? !!ctx.eat(d) : false; } catch (er) { ok = false; } if (ok) eat(d, lg); else swat(Object.assign({}, d, { vx: d.x >= lg.head().x ? 1.4 : -1.4, vy: -0.8, vz: 0.4 })); }
         else if (d.kind === 'swat') swat(d);
@@ -651,10 +872,12 @@
       }
       if (res.changed && res.turret === 'spinning') play('spinup', 0.7, 1);
       const live = lg.live(), st = lg.turret().state;
-      const busy = st !== 'idle' || live.length > 0 || parts.length > 0 || MSL.extra.length > 0 || S.flash > 0.01 || S.shakeK > 0.5;
+      const busy = st !== 'idle' || live.length > 0 || parts.length > 0 || MSL.extra.length > 0 || S.flash > 0.01 || S.shakeK > 0.5 || RIFT.open > 0.003 || !!(DMG.f && DMG.f.on(S.t * 1000));
       if (!busy) { if (S.shown) hide(); return false; }
       if (!S.shown) show();
-      turretUpdate(dt, lg, res);
+      PROF.t = b0; pm('logic');
+      turretUpdate(dt, lg, res); pm('turret');
+      riftDraw(st, sec, S.t); pm('rift');                                // (first into the quads: everything else of the layer is laid over it)
       placeOccluder(lg);
       // the missiles in the air
       const tNow = S.t;
@@ -691,8 +914,9 @@
           if (e.age >= e.life) MSL.extra.splice(i, 1);
         }
       }
+      pm('missiles');
       laserDraw(lg, st, T.age, tNow);
-      heatDraw(st, sec);
+      heatDraw(st, sec); pm('laser');
       // the picture shakes with a big hit; a tier 5 fills it with light
       S.shakeT += sec; const sk = S.shakeK * Math.exp(-S.shakeT * 5.5);
       if (sk < 0.3) S.shakeK = 0;
@@ -702,15 +926,20 @@
       S.flash = FG.level();
       if (S.flash > 0.01) quad(S.W / 2, -S.H / 2, 200, S.W * 0.6, 0, 0, S.H * 0.6, 1, 0.6, 0.48, S.flash * S.gain, 6, 0);      // (capped and warm: review M8)
       S.flash = FG.step(sec);
-      particlesDraw(sec);
+      particlesDraw(sec); pm('parts');
+      const p0 = PROF.on ? performance.now() : 0;
+      damageDraw(lg, sec);                                   // (T2: over the blasts' smoke, so a wound is seen the moment it is made)
+      if (PROF.on) PROF.dmg.push(performance.now() - p0);
       // the lights follow: the muzzle flash lights the turret, a big blast lights it too
       LIGHTS.flash.position.set(T.muzzle.x, -T.muzzle.y, T.muzzle.z + 60);
       LIGHTS.flash.intensity = 6 * LIGHTS.flashK; LIGHTS.flashK *= Math.exp(-sec / 0.05);
       LIGHTS.key.intensity = LIGHTS.keyBase * (1 + 1.6 * LIGHTS.boomK); LIGHTS.boomK *= Math.exp(-sec / 0.2);
       flush();
       flushMissiles();
+      const p1 = PROF.on ? performance.now() : 0;
       scene.render();
-      tagsDraw(lg, live);
+      if (PROF.on) { PROF.render.push(performance.now() - p1); PROF.t = performance.now(); }
+      tagsDraw(lg, live); pm('tags');
       S.renders++;
       const ms = performance.now() - b0; S.ms += (ms - S.ms) * 0.05; S.msMax = Math.max(S.msMax, ms);
       return true;
@@ -761,6 +990,7 @@
     function tagsDraw(lg, live) {
       const cv = O.tags; if (!cv) return;
       const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
+      lockLabel(x);
       const list = live.concat(MSL.extra.filter((e) => e.kind === 'eat' ? e.age < 1.2 : e.age < 0.3));
       const by = new Map();
       for (const m of list) { const key = (m.viewer && m.viewer.id) || m.name, g = by.get(key); if (!g) by.set(key, { m, n: m.n || 1 }); else { g.n += m.n || 1; if (m.id > g.m.id) g.m = m; } }
@@ -788,13 +1018,14 @@
       canvas.style.display = 'none'; S.shown = false;
       if (O.tags) { O.tags.getContext('2d').clearRect(0, 0, O.tags.width, O.tags.height); O.tags.style.display = 'none'; }
       if (T) { T.rig.setEnabled(false); T.shown = false; } if (OCC) OCC.setEnabled(false);
+      RIFT.open = 0; RIFT.sealed = true; LOCK.a = 0;
       seenTags.clear();
     }
     /** everything drawn once, unseen (the canvas is hidden), so the first gift of the show costs what the tenth does */
     async function warm() {
       T.rig.setEnabled(true); OCC.setEnabled(true); OCC.scaling.set(1, 1, 1);
       putMissile(S.W / 2, S.H / 2, 0, 0, -1, 0, 100, 0); flushMissiles();
-      for (let k = 0; k < 8; k++) quad(S.W / 2, -S.H / 2, 0, 40, 0, 0, 40, 1, 1, 1, 0.5, k, k === 4 ? 0.5 : 0.2);
+      for (let k = 0; k < 10; k++) quad(S.W / 2, -S.H / 2, 0, 40, 0, 0, 40, 1, 1, 1, 0.5, k, k === 4 ? 0.5 : 0.2);
       flush();
       await scene.whenReadyAsync();
       scene.render(); scene.render();      // (the studio stays where it is, 60000 px behind the page, far past the camera's far plane: a re-render of the probe still sees it)
@@ -803,11 +1034,33 @@
     }
 
     /** everything in the air gone at once, the canvas hidden (the Mask switched off) */
-    function clear() { parts.length = 0; if (MSL) MSL.extra.length = 0; S.flash = 0; FG.clear(); GV.clear(); S.gain = S.gainMin = 1; SG.clear(); S.smokeGain = S.smokeGainMin = 1; S.shakeK = 0; seenTags.clear(); if (S.ready) { if (Q) { Q.used = 0; flush(); } if (S.shown) hide(); } }
+    function clear() { if (DMG.f) DMG.f.clear(); RIFT.open = 0; RIFT.sealed = true; LOCK.a = 0; parts.length = 0; if (MSL) MSL.extra.length = 0; S.flash = 0; FG.clear(); GV.clear(); S.gain = S.gainMin = 1; SG.clear(); S.smokeGain = S.smokeGainMin = 1; S.shakeK = 0; seenTags.clear(); if (S.ready) { if (Q) { Q.used = 0; flush(); } if (S.shown) hide(); } }
     function env() { return T ? { muzzle: T.muzzle, dir: T.dir, w: S.W, h: S.H } : { w: S.W, h: S.H }; }
-    function stats() { return { ready: S.ready, failed: S.failed, shown: S.shown, renders: S.renders, ms: +S.ms.toFixed(2), msMax: +S.msMax.toFixed(2), quads: S.quads, maxQuads: S.maxQuads, particles: parts.length, launches: S.launches, hits: S.hits, t: +S.t.toFixed(3), lastBoom: S.lastBoom || null, flash: +S.flash.toFixed(3), gain: +S.gain.toFixed(3), gainMin: +S.gainMin.toFixed(3), smokeGain: +S.smokeGain.toFixed(3), smokeGainMin: +S.smokeGainMin.toFixed(3), govLight: +GV.total(S.t).toFixed(3), govCap: +GV.cap().toFixed(3), flashes: FG.recent().map((x) => +x.toFixed(3)), flashMost: FG.most(), flashRefused: FG.refused(), extra: MSL ? MSL.extra.map((e) => [e.kind, +e.age.toFixed(3)]) : [], size: [S.W, S.H], volume: A.stats().volume, giftSounds: A.stats().on, sounds: A.stats().sounds, studio: S.studioErr || 'ok', turret: T ? { state: T.state, yaw: +T.yaw.toFixed(3), pitch: +T.pitch.toFixed(3), muzzle: [Math.round(T.muzzle.x), Math.round(T.muzzle.y), Math.round(T.muzzle.z)] } : null }; }
+    function stats() { return { ready: S.ready, failed: S.failed, shown: S.shown, renders: S.renders, ms: +S.ms.toFixed(2), msMax: +S.msMax.toFixed(2), quads: S.quads, maxQuads: S.maxQuads, particles: parts.length, launches: S.launches, hits: S.hits, t: +S.t.toFixed(3), lastBoom: S.lastBoom || null, flash: +S.flash.toFixed(3), gain: +S.gain.toFixed(3), gainMin: +S.gainMin.toFixed(3), smokeGain: +S.smokeGain.toFixed(3), smokeGainMin: +S.smokeGainMin.toFixed(3), govLight: +GV.total(S.t).toFixed(3), govCap: +GV.cap().toFixed(3), flashes: FG.recent().map((x) => +x.toFixed(3)), flashMost: FG.most(), flashRefused: FG.refused(), extra: MSL ? MSL.extra.map((e) => [e.kind, +e.age.toFixed(3)]) : [], size: [S.W, S.H], volume: A.stats().volume, giftSounds: A.stats().on, sounds: A.stats().sounds, studio: S.studioErr || 'ok', turret: T ? { state: T.state, yaw: +T.yaw.toFixed(3), pitch: +T.pitch.toFixed(3), muzzle: [Math.round(T.muzzle.x), Math.round(T.muzzle.y), Math.round(T.muzzle.z)], sweep: +T.sweep.toFixed(3), box: turretBox() } : null,
+      damage: (() => { const d = DMG.f ? DMG.f.sample(S.t * 1000) : null; return { on: !!(d && d.on), heal: d ? +d.heal.toFixed(3) : 1, amount: d ? +d.amount.toFixed(4) : 0, wounds: d ? d.wounds.length : 0, drawn: DMG.drawn, quads: DMG.quads, since: +(S.t - DMG.at).toFixed(3) }; })(),
+      rift: { open: +RIFT.open.toFixed(3), sealed: RIFT.sealed, box: riftBox() }, lock: { a: +LOCK.a.toFixed(2), on: LOCK.on, text: LOCK.text, x: Math.round(LOCK.x), y: Math.round(LOCK.y), r: Math.round(LOCK.r) } }; }
+    /** where the turret is SEEN, [x0, y0, x1, y1] in picture pixels: every mesh's box, what is under the rift's plane left out (a proof's readout: is it inside the safe zone?) */
+    function turretBox() {
+      if (!T || !T.shown || !T.plane) return null;
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const pl = T.plane;
+      for (const m of T.meshes) {
+        m.computeWorldMatrix(true);
+        for (const v of m.getBoundingInfo().boundingBox.vectorsWorld) {
+          let y = v.y; const d = pl.normal.x * v.x + pl.normal.y * y + pl.normal.z * v.z + pl.d;
+          if (d > 0) y += d / -pl.normal.y;               // (under the plane: up onto it)
+          const p = seen(v.x, -y, v.z);
+          x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+        }
+      }
+      return [Math.round(x0), Math.round(y0), Math.round(x1), Math.round(y1)];
+    }
+    function riftBox() {
+      const c = RIFT.c, R = RIFT.r * 0.92, sn = Math.sin(RIFT.tilt), ct = Math.cos(RIFT.tilt);      // (0.92: where its burning rim is)
+      const a = seen(c.x - R, c.y, RIFT.z), b = seen(c.x + R, c.y, RIFT.z), f = seen(c.x, c.y - R * sn, RIFT.z - R * ct), n = seen(c.x, c.y + R * sn, RIFT.z + R * ct);
+      return [Math.round(a.x), Math.round(f.y), Math.round(b.x), Math.round(n.y)];
+    }
     function destroy() { A.close(); try { if (engine) engine.dispose(); } catch (e) { /* ignore */ } S.ready = false; }
-    return { load, draw, env, clear, setVolume, setSounds, level, stats, destroy, active: () => S.shown, ready: () => S.ready };
+    return { load, draw, env, clear, setVolume, setSounds, level, stats, destroy, prof: PROF, active: () => S.shown, ready: () => S.ready };
   }
   root.VTMissileScene = { create, BOOM, TIER_LEN, tagDisc, sfx, flashGate, boomTier, boomCore, FLASH, GOV, boomLight, lightGov, boomSmoke, smokeLife };
 })(typeof window !== 'undefined' ? window : globalThis);

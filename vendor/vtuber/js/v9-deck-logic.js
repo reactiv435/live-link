@@ -265,6 +265,7 @@
     R(117, 'SET:gifts', '#mslVol', 'moved #mslVol'),    // V9 GIFT MISSILES: Missile volume
     R(118, 'FIGHT', '#dkBossMusic', '#v8BossMusic', 'v9-boss'),      // (added with v9-boss's "Boss music", Dec 3; R118 not R111: 111 is v9-missiles / v9-rollcall / v9-colors, the integrator renumbers: his song under a fight with no song on air)
     R(119, 'AIR', '#dkMelt30', 'fn:v8Cmd'),             // V9 MELT (Dec 4): the 30-second melt, one tap; a tap while melted = the early reform (119: the next free row)
+    R(120, 'LOOKS', '#dkFaces [data-style="scarecrow"]', '#maskStyles [data-style="scarecrow"]'),      // V9 SPECTRAL SCARECROW (Dec 4; 120: the next free row, the integrator renumbers)
   ]);
 
   /** the classic nodes the SETTINGS drawer shows while the deck is up, by tab (moved back when Classic controls opens) */

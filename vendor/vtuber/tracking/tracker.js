@@ -25,6 +25,7 @@ const DEFAULTS = {
   crop: 'auto', cropL: 0, cropR: 0, cropT: 0, cropB: 0, turn: 0, flip: 'none',
   host: '127.0.0.1', port: 4455, sourceName: '', obsWidth: 540, obsFps: 30, obsView: 'auto', obsTurn: 0, obsFlip: 'none', obsCropL: 0, obsCropR: 0, obsCropT: 0, obsCropB: 0,
   camId: '', micId: '', audio: 'none',
+  smoothHands: 'off',                                // SMOOTH HANDS: the hand-tracking upgrade, behind its switch (off = the tracker as it was)
 };
 let settings = { ...DEFAULTS };
 try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}') }; } catch (e) { /* keep defaults */ }
@@ -86,6 +87,7 @@ function hubCfg() {
     bodyOn: settings.body !== 'off', mirror: settings.mirror, line: settings.line, shed: settings.shed, preview: previewOn(),
     crop: settings.crop, cropManual: { l: settings.cropL, r: settings.cropR, t: settings.cropT, b: settings.cropB }, turn: Number(settings.turn) || 0, flip: settings.flip,
     v1FaceHz: clamp(Number(Q.get('v1face')) || 5, 1, 60), tap: Q.get('tap') === '1', luma: Q.get('luma') === '1',
+    smoothHands: settings.smoothHands === 'on',
     obs: {
       host: settings.host, port: settings.port, sourceName: settings.sourceName, width: settings.obsWidth, fps: settings.obsFps, quality: 60, inflight: clamp(Number(Q.get('inflight')) || 2, 1, 4),
       view: settings.obsView, turn: Number(settings.obsTurn) || 0, flip: settings.obsFlip, cropL: settings.obsCropL, cropR: settings.obsCropR, cropT: settings.obsCropT, cropB: settings.obsCropB,
@@ -113,7 +115,7 @@ const model = { F: null, P: null, H: null };
 function makeModelWorker(who, port) {
   const w = new Worker(who === 'F' ? './worker-face.js' : './worker-body.js');
   w.onmessage = (ev) => onModel(who, ev.data);
-  w.onerror = (e) => { st.workerError[who] = (who === 'F' ? 'Face' : who === 'H' ? 'Hand' : 'Body') + ' worker failed: ' + (e.message || 'unknown error'); };
+  w.onerror = (e) => { if (who === 'X') return; st.workerError[who] = (who === 'F' ? 'Face' : who === 'H' ? 'Hand' : 'Body') + ' worker failed: ' + (e.message || 'unknown error'); };      // (X, the Smooth hands worker: when it fails the body worker simply keeps the hands)
   // ?bdelegate=CPU (measurements only): body + hands on the processor while the face stays on the graphics card
   const delegate = who !== 'F' && Q.get('bdelegate') ? Q.get('bdelegate') : settings.delegate;
   const init = { t: 'init', who, port, delegate, mp: MP_VERSION, mirror: st.control.mirror };
@@ -122,7 +124,7 @@ function makeModelWorker(who, port) {
     if (c && c.data) { init.calib = c.data; init.calibStub = !!c.stub; }
     if (Q.get('facesig') === 'stub') init.forceStub = true;                      // testing: the stand-in instead of face-signal.js
   }
-  else { init.tasks = SPLIT ? (who === 'P' ? 'pose' : 'hands') : 'both'; if (Q.get('pose') === 'lite') init.pose = 'lite'; if (Q.get('handconf')) init.handConf = Number(Q.get('handconf')); }
+  else { init.tasks = who === 'X' ? 'hands' : SPLIT ? (who === 'P' ? 'pose' : 'hands') : 'both'; if (Q.get('pose') === 'lite') init.pose = 'lite'; if (Q.get('handconf')) init.handConf = Number(Q.get('handconf')); }
   w.postMessage(init, [port]);
   if (who === 'F') w.postMessage({ t: 'preview', on: previewOn() });
   model[who] = w;
@@ -140,12 +142,32 @@ function startWorkers() {
 function restartWorker(who) {
   if (!model[who]) return;
   try { model[who].terminate(); } catch (e) { /* ignore */ }
-  st.info[who] = null; st.restarts[who]++;
+  st.info[who] = null; st.restarts[who] = (st.restarts[who] || 0) + 1;
   const ch = new MessageChannel();
   makeModelWorker(who, ch.port1);
   hub.postMessage({ t: 'port', who, port: ch.port2 }, [ch.port2]);
 }
 const pushCfg = () => { if (hub) hub.postMessage({ t: 'cfg', patch: hubCfg() }); };
+/** SMOOTH HANDS: the hub asks for (or lets go of) the worker that does nothing but hands, up to 60 times a second. */
+function setFastHands(want) {
+  if (want && !model.X) {
+    const ch = new MessageChannel();
+    makeModelWorker('X', ch.port1);
+    hub.postMessage({ t: 'port', who: 'X', port: ch.port2 }, [ch.port2]);
+  } else if (!want && model.X) {
+    try { model.X.terminate(); } catch (e) { /* ignore */ }
+    model.X = null; delete st.info.X;
+    hub.postMessage({ t: 'port', who: 'X', port: null });
+  }
+}
+/** SMOOTH HANDS: one line under the switch that says what it is doing right now. */
+function smoothHandsText() {
+  const el = $('smoothHandsText'), s = st.stats && st.stats.smoothHands;
+  if (!el) return;
+  if (settings.smoothHands !== 'on' || !s) { el.textContent = 'Off: the hands exactly as before.'; return; }
+  el.textContent = 'On: ' + s.handFps.toFixed(0) + ' hand checks a second' + (s.live ? ' in a lane of their own (up to ' + s.cap + ')' : s.wanted ? ' (the fast lane is starting)' : ' (the fast lane runs while a hand effect is on)')
+    + ', face ' + st.stats.faceFps.toFixed(0) + '. Gaps bridged ' + s.bridged + ', labels held ' + s.labelHeld + '.';
+}
 function pushPreview() {
   if (model.F) model.F.postMessage({ t: 'preview', on: previewOn() });
   pushCfg();
@@ -249,7 +271,8 @@ const measures = new Map();
 let measureId = 0;
 function onHub(ev) {
   const m = ev.data;
-  if (m.t === 'stats') { st.stats = m; watchBody(m); uiTick(); }
+  if (m.t === 'stats') { st.stats = m; watchBody(m); uiTick(); smoothHandsText(); }
+  else if (m.t === 'fast') setFastHands(m.want === true);
   else if (m.t === 'relay') { if (st.relay !== m.open) st.relayAt = performance.now(); st.relay = m.open; if (m.open) st.relayWasOpen = true; uiTick(); }
   else if (m.t === 'control') st.control = m;
   else if (m.t === 'obs') { st.obs = m; fillInputs(); }
@@ -664,8 +687,9 @@ function bindUi() {
   bind('faceMax', 'faceMax', int(1, 60, 30));
   bind('bodyMax', 'bodyMax', int(1, 60, 30));
   bind('shed', 'shed');
+  bind('smoothHands', 'smoothHands', (v) => (v === 'on' ? 'on' : 'off'));
   bind('pv', 'pv', null, pushPreview);
-  bind('delegate', 'delegate', null, () => { for (const who of ['F', ...BODY_WORKERS]) model[who].postMessage({ t: 'delegate', delegate: settings.delegate }); });
+  bind('delegate', 'delegate', null, () => { for (const who of ['F', ...BODY_WORKERS, ...(model.X ? ['X'] : [])]) model[who].postMessage({ t: 'delegate', delegate: settings.delegate }); });
   bind('camId', 'camId', null, () => { if (settings.source === 'cam' && st.capturing) startCam(); });
   bind('micId', 'micId', null, () => {});
   $('capStart').addEventListener('click', () => { startDisplay(); });

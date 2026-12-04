@@ -9,7 +9,7 @@
 //   * measures: frames in, rates, model times, capture-to-send delay, drops; runs the load-shedding ladder.
 // Classic worker. The OBS password only ever passes through memory here; it is never logged or posted back.
 'use strict';
-importScripts('./lib/scheduler.js', './lib/perf-assembly.js', './lib/picture-rect.js', './lib/hands-v1.js', './lib/raw-pack.js');
+importScripts('./lib/scheduler.js', './lib/perf-assembly.js', './lib/picture-rect.js', './lib/hands-v1.js', './lib/raw-pack.js', './lib/hands-smooth.js');
 
 // the BODY agent's module; the stand-in only when that file is missing or broken
 let BS = null, bodyStub = false, bodyStubWhy = '';
@@ -29,6 +29,7 @@ const boot = Promise.all([import('./lib/obsws.js'), import('./lib/view.js')]).th
 let cfg = {
   relayUrl: '', source: 'none', faceMax: 60, bodyMax: 30, bodyOn: true, v1FaceHz: 5, mirror: 'follow', line: 'follow',
   crop: 'auto', cropManual: { l: 0, r: 0, t: 0, b: 0 }, turn: 0, flip: 'none', shed: 'auto', preview: false, tap: false,
+  smoothHands: false,                                // SMOOTH HANDS (the switch; off = exactly the tracker as it was)
   obs: { host: '127.0.0.1', port: 4455, sourceName: '', width: 540, quality: 60, inflight: 2, fps: 30, view: 'auto', turn: 0, flip: 'none', cropL: 0, cropR: 0, cropT: 0, cropB: 0 },
 };
 const ports = { F: null, P: null, H: null };
@@ -40,10 +41,11 @@ const S = {
   facesDone: 0, bodiesDone: 0, bodiesHand: 0, prepErrors: 0, prepError: '', obsLate: 0, rect: null, rectInfo: null, lastBodyRan: 0, sentBytes: 0, startedAt: 0,
   bodySignalErrors: 0, lastBodySignalError: '',
 };
-const R = { in: new Rate(), face: new Rate(), body: new Rate(), perf: new Rate(1000) };
+const R = { in: new Rate(), face: new Rate(), body: new Rate(), perf: new Rate(1000), hand: new Rate() };
 const W = {
   delay: new Window(900), faceMs: new Window(600), sigF: new Window(300), poseMs: new Window(600), handsMs: new Window(600), sigB: new Window(300),
   bodyAge: new Window(600), bodyDelay: new Window(600), waitF: new Window(300), waitB: new Window(300), rpc: new Window(120), dec: new Window(120), prep: new Window(300),
+  fastMs: new Window(600), fastDelay: new Window(600),
 };
 let dbg = null;                                      // the raw numbers while a measurement runs
 let lastBody = null;
@@ -67,14 +69,88 @@ function runHandsFor(seq) {
   gate = { seq, run };
   return run;
 }
+// ---------------------------------------------------------------- SMOOTH HANDS (the switch on the page; OFF by default)
+// ON: (1) every hand the avatar page gets ("v8-hands": the galaxy hands, the puppets, the cables, Particle Play) goes
+// through lib/hands-smooth.js first: steadier at rest, no later on a fast move, short gaps bridged, Left / Right held;
+// (2) the hand model runs in a worker of its own ('X': worker-body.js doing hands only) on every picture up to 60 a
+// second instead of taking turns with the pose model, and never at the face's cost (the lane slows itself down when
+// the face falls behind). OFF: none of this runs, and every message is what it was before the switch existed.
+const smooth = self.VTHandsSmooth.create();
+// a fault inside the filter must never cost the show its hands: that picture goes out as the model gave it, the filter starts afresh
+let smoothFaults = 0;
+function smoothStep(hands, at, w, h) { try { return smooth.step(hands, at, w, h); } catch (e) { smoothFaults++; try { smooth.reset(); } catch (e2) { /* nothing more to do */ } return hands || []; } }
+const fast = { port: null, ready: false, readyAt: 0, want: false, tookSeq: -1, at: -1e12, seenAt: -1e12, hands: null, step: 0, slowS: 0, okS: 0, needOk: 15, upAt: 0, idle: false, stallAt: 0, sent: 0 };
+const FAST_CAPS = [60, 30, 15];                      // hand checks a second: full, then two steps down for the face
+const fastWanted = () => cfg.smoothHands === true && cfg.bodyOn && ctl.puppets === true;
+const fastLive = () => fast.want && fast.ready && epoch() - fast.at < 250;      // worker X's results are fresh: it owns the hands
+const fastCap = () => (fast.idle ? Math.min(20, FAST_CAPS[fast.step]) : FAST_CAPS[fast.step]);
+/** the lane's state from the facts: wanted (the page starts / stops worker X on this), live (its results are fresh) */
+function fastSync(now) {
+  const want = fastWanted();
+  if (want !== fast.want) { fast.want = want; post({ t: 'fast', want }); if (!want) { fast.step = 0; fast.slowS = fast.okS = 0; fast.needOk = 15; } }
+  const idle = now - fast.seenAt > 3000;             // no hand for 3 s: look a little less often
+  if (fast.port) { fast.idle = idle; disp.policy('X', { enabled: want && fast.ready, minGapMs: 1000 / fastCap() }); }
+}
+const r4 = (a) => { const o = new Array(a.length); for (let i = 0; i < a.length; i++) o[i] = Math.round(a[i] * 1e4) / 1e4; return o; };
+/** the raw 21 points of each hand to the avatar page */
+function sendHands(at, w, h, list) {
+  try { ws.send(JSON.stringify({ t: 'v8-hands', at, w, h, hands: list.slice(0, 2).map((x) => ({ handed: x.handed, score: Math.round((x.score || 0) * 1e3) / 1e3, lm: r4(x.lm), world: x.world ? r4(x.world) : null })) })); S.puppetsSent = (S.puppetsSent || 0) + 1; } catch (e) { /* closing */ }
+}
+function onFast(m) {
+  disp.ready('X');
+  if (!m.ok || m.hands == null) return;
+  const now = epoch();
+  fast.at = now; fast.hands = m.hands; fast.sent++;
+  if (m.hands.length) { fast.seenAt = now; handSeenAt = now; }
+  R.hand.hit(now); W.fastMs.add(m.ms[1]); W.fastDelay.add(now - m.at);
+  fastSync(now);
+  if (!fastLive()) return;
+  const list = smoothStep(m.hands, m.at, m.w, m.h);
+  if (ctl.puppets && ws && wsOpen && ws.readyState === 1) sendHands(m.at, m.w, m.h, list);
+}
+function wireFast(port) {
+  if (fast.port) { try { fast.port.close(); } catch (e) { /* ignore */ } disp.remove('X'); }
+  fast.port = port; fast.ready = false; fast.at = -1e12;
+  if (!port) { fastSync(epoch()); return; }
+  disp.add('X', { group: 'fast', enabled: false });
+  port.onmessage = (ev) => {
+    const m = ev.data;
+    if (m.t === 'raw') onFast(m);
+    else if (m.t === 'state') { fast.ready = !!m.ready; fast.readyAt = epoch(); if (!m.ready) disp.reset('X'); fastSync(epoch()); }
+  };
+  fastSync(epoch());
+}
+setInterval(() => { if (cfg.smoothHands || fast.want) fastSync(epoch()); }, 250);
+setInterval(() => {                                   // once a second: the face first
+  const now = epoch();
+  if (!fast.want || !fast.ready || now - fast.readyAt < 5000) return;
+  if (fast.port && disp.busyFor('X') > 12000 && now - fast.stallAt > 20000) { fast.stallAt = now; post({ t: 'stall', who: 'X' }); }
+  const goal = Math.min(R.in.get(now), cfg.faceMax) * 0.9 - 1, face = R.face.get(now);
+  if (ready.F && face < goal) {
+    fast.okS = 0;
+    if (++fast.slowS >= 2 && fast.step < FAST_CAPS.length - 1) {
+      if (now - fast.upAt < 20000) fast.needOk = Math.min(600, fast.needOk * 2);      // the step up was what hurt the face: wait longer before the next try
+      fast.step++; fast.slowS = 0; fastSync(now);
+    }
+  } else {
+    fast.slowS = 0;
+    if (++fast.okS >= fast.needOk && fast.step > 0) { fast.step--; fast.okS = 0; fast.upAt = now; fastSync(now); }
+  }
+}, 1000);
+
 const disp = new Dispatcher({
   now: epoch,
   clone: (f) => f.clone(),
   close: (f) => { try { f.close(); } catch (e) { /* already closed */ } },
   send: (id, frame, info, wait) => {
+    if (id === 'X') {                                 // SMOOTH HANDS: the hands-only worker
+      try { fast.port.postMessage({ t: 'frame', frame, at: info.at, seq: info.seq, w: info.w, h: info.h, runHands: true, small: false }, [frame]); }
+      catch (e) { try { frame.close(); } catch (e2) { /* ignore */ } disp.ready('X'); }
+      return;
+    }
     (id === 'F' ? W.waitF : W.waitB).add(wait);
     const m = { t: 'frame', frame, at: info.at, seq: info.seq, w: info.w, h: info.h };
-    if (id !== 'F') { m.runHands = runHandsFor(info.seq); m.small = flags().small; }
+    if (id !== 'F') { if (fastLive()) { m.runHands = false; fast.tookSeq = info.seq; } else m.runHands = runHandsFor(info.seq); m.small = flags().small; }      // (SMOOTH HANDS: while worker X does the hands, the body worker does the pose only)
     try { ports[id].postMessage(m, [frame]); }
     catch (e) { try { frame.close(); } catch (e2) { /* ignore */ } disp.ready(id); }
   },
@@ -134,6 +210,8 @@ function onRaw(who, m) {
   if (!c.ok || !c.pose) return;
   const now = epoch();
   const a = performance.now();
+  const lane = fastLive() || fast.tookSeq === c.seq;    // SMOOTH HANDS: the hands of this body check come from worker X (the newest it found); so does a check that was sent off without the hands just before X stopped
+  if (lane && c.hands == null) c.hands = fast.hands;
   const pres = poseShape(c.pose), hres = handsShape(c.hands);
   let out = null;
   try { out = bodySignal.process({ pose: pres, hands: hres }, c.at, { width: c.w, height: c.h }) || null; }
@@ -149,11 +227,10 @@ function onRaw(who, m) {
   send(JSON.stringify(v1));
   // V8: the hand puppets (only while their switch is on, and only when the hand model ran on this frame): the raw 21
   // points of each hand go to the avatar page, where js/v8/hand-puppets.js turns them into the angel and the devil
-  if (ctl.puppets && c.hands !== undefined && ws && wsOpen && ws.readyState === 1) {
-    const r4 = (a) => { const o = new Array(a.length); for (let i = 0; i < a.length; i++) o[i] = Math.round(a[i] * 1e4) / 1e4; return o; };
-    try { ws.send(JSON.stringify({ t: 'v8-hands', at: c.at, w: c.w, h: c.h, hands: (c.hands || []).slice(0, 2).map((x) => ({ handed: x.handed, score: Math.round((x.score || 0) * 1e3) / 1e3, lm: r4(x.lm), world: x.world ? r4(x.world) : null })) })); S.puppetsSent = (S.puppetsSent || 0) + 1; } catch (e) { /* closing */ }
-  }
-  W.poseMs.add(c.ms[0]); if (c.hands) W.handsMs.add(c.ms[1]); W.sigB.add(sig); W.bodyDelay.add(now - c.at);
+  // (SMOOTH HANDS: while worker X is live it sends them itself, at its own pace; else, switch on or fading, through the smoother)
+  if (!lane && ctl.puppets && c.hands !== undefined && ws && wsOpen && ws.readyState === 1) sendHands(c.at, c.w, c.h, smooth.active() ? smoothStep(c.hands || [], c.at, c.w, c.h) : (c.hands || []));
+  else if (!lane && smooth.active()) smoothStep(c.hands || [], c.at, c.w, c.h);      // nobody listening: the cross-fade still runs out
+  W.poseMs.add(c.ms[0]); if (c.hands && !lane) W.handsMs.add(c.ms[1]); W.sigB.add(sig); W.bodyDelay.add(now - c.at);
   if (dbg) { dbg.poseMs.push(c.ms[0]); dbg.handsMs.push(c.hands ? c.ms[1] : -1); dbg.sigB.push(sig); dbg.bodyDelay.push(now - c.at); }
   if (cfg.preview && now - pvBodyAt > 90) {
     pvBodyAt = now;
@@ -538,6 +615,10 @@ setInterval(() => {                                   // once a second: OBS scre
 function stats() {
   const now = epoch();
   const f = disp.stats('F'), b = disp.stats('body');
+  if (cfg.smoothHands || smooth.active()) return { ...statsBase(now, f, b), smoothHands: { on: cfg.smoothHands === true, mix: smooth.mix(), wanted: fast.want, live: fastLive(), ready: fast.ready, handFps: fastLive() ? R.hand.get(now) : R.body.get(now), cap: fast.want ? fastCap() : 0, step: fast.step, ms: W.fastMs.median, delay: { med: W.fastDelay.median, p95: W.fastDelay.p95 }, skip: disp.stats('X').skipped, drop: disp.stats('X').dropped, ...smooth.stats(), faults: smoothFaults } };
+  return statsBase(now, f, b);
+}
+function statsBase(now, f, b) {
   return {
     t: 'stats', now, source: cfg.source, relay: wsOpen, inFps: R.in.get(now), faceFps: R.face.get(now), bodyFps: R.body.get(now), perfFps: R.perf.get(now),
     ms: { face: W.faceMs.median, faceP95: W.faceMs.p95, sigF: W.sigF.median, pose: W.poseMs.median, hands: W.handsMs.median, sigB: W.sigB.median, prep: W.prep.median, rpc: W.rpc.median, dec: W.dec.median },
@@ -559,12 +640,14 @@ self.onmessage = async (ev) => {
   await boot;
   if (m.t === 'init') {
     cfg = { ...cfg, ...m.cfg, obs: { ...cfg.obs, ...(m.cfg.obs || {}) } };
+    smooth.setOn(cfg.smoothHands === true, true);
     for (const who of ['F', 'P', 'H']) if (m.ports[who]) wirePort(who, m.ports[who]);
     connectRelay();
     pushControl();
   } else if (m.t === 'cfg') {
     const was = cfg;
     cfg = { ...cfg, ...m.patch, obs: { ...cfg.obs, ...(m.patch.obs || {}) } };
+    if ((cfg.smoothHands === true) !== (was.smoothHands === true)) { smooth.setOn(cfg.smoothHands === true); fastSync(epoch()); }      // a live flip: the smoother cross-fades over 200 ms
     applyPolicies(); pushControl(); pushShed();
     if (cfg.source !== was.source) {
       if (was.source === 'obs') obsDisconnect();
@@ -574,7 +657,7 @@ self.onmessage = async (ev) => {
     rebuildPlan();
     if (cfg.source === 'display' && cfg.crop === 'auto' && (was.crop !== 'auto' || was.source !== 'display') && S.srcW) startRectFind('switched to automatic');
     if (cfg.source === 'obs' && obsState === 'connected') { obsReadView(); obsAsk(); }
-  } else if (m.t === 'port') wirePort(m.who, m.port);
+  } else if (m.t === 'port') { if (m.who === 'X') wireFast(m.port || null); else wirePort(m.who, m.port); }
   else if (m.t === 'stream') pump(m.readable, m.kind);
   else if (m.t === 'stop') stopSource();
   else if (m.t === 'obs-connect') { obsPw = typeof m.password === 'string' ? m.password : ''; if (cfg.source === 'obs') obsConnect(); }
