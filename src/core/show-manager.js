@@ -424,6 +424,9 @@ class ShowManager extends EventEmitter {
 
   async stopRecording(why) {
     if (!this.recorder.active) return null;
+    // (already stopping: ffmpeg is closing its last piece. The state changes several times in the moment a LIVE ends;
+    // it is stopped, and said, once.)
+    if (this.recorder.isStopping) return this.recorder.stop();
     this.log('info', `recording stopped (${why})`);
     return this.recorder.stop();
   }
