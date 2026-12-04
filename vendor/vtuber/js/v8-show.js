@@ -5,6 +5,10 @@
 //
 //   const show = VTShow.create({ mask, engines: { VTBoss, VTFaceTriggers, VTVotes, VTHandPuppets }, bsNames, seed, pictureOf });
 //   show.settings({ on, chat, hands, rand })     the switches on the Mask card ("Puppet show", "Chat can trigger moves", ...)
+//                                                V9: fightSong (default true: a fight may start and go on while a song plays; false = between
+//                                                songs only, as V8), cam (camera mode: the fight is on his real face, the puppet moves,
+//                                                votes and EAT IT rest), handMoves (default true: his hands swat, blast and fire the face laser)
+//   show.cmd({ action: 'swat' | 'blast' | 'laser' | 'charge', ... }, t)   V9: the hand moves (js/v9/boss-hands.js sends them; the keys send them too)
 //   show.cmd({ action, name, ... }, t)           a button / a key: 'down' 'up' 'tap' (a move), 'fight', 'stop', 'vote', 'vote-stop',
 //                                                'eat' (EAT IT: works with the Puppet show switched off)
 //   show.setShow(s, t)                           LIVE Link's show state (C3): song on air, cover, hype rank, his verdict, the song's finish
@@ -34,6 +38,13 @@
   const MOVE_LABEL = { goo: 'Goo', fire: 'Fire head', melt: 'Melt', crack: 'Crack open', eat: 'Eat a comment' };
   // what the Mask itself allows (mask/mask-v8.js MOVES): the seconds a move cools down, and how long a tap lasts
   const COOL = { goo: 5, fire: 5, melt: 9, crack: 9, eat: 4 }, TAP_LEN = { goo: 3, fire: 4.5 }, HOLD_MAX = 12;
+  // V9: his hands in a fight. A key charges the face laser by itself for LASER_KEY s; the swat key works once every SWAT_KEY s.
+  const HAND_MOVES = ['swat', 'blast', 'laser'], HAND_LABEL = { swat: 'Swat', blast: 'Palm blast', laser: 'Face laser', mouth: 'Mouth missiles', hyper: 'Hyper beam (hold)' }, LASER_KEY = 0.9, SWAT_KEY = 0.5;
+  // V9 (his note of Nov 26): two attacks out of his MOUTH, on keys. Mouth missiles: one press. The hyper beam: HOLD to charge (HYPER_TIME s to
+  // full), RELEASE to fire with what it has (under HYPER_MIN it fizzles); held HYPER_HOLD s past full it fires by itself. A key with no key-up
+  // (LIVE Link's global keys) charges to full and fires.
+  const GALAXY_MOVES = ['galaxy', 'blackhole', 'supernova'];      // V9 GALAXY: the page's own (cmd hands them on as acts: { do: 'galaxy', name })
+  const MOUTH_MOVES = ['mouth', 'hyper'], HYPER_TIME = 2.0, HYPER_MIN = 0.15, HYPER_HOLD = 1.5;
 
   // ---------------------------------------------------------------- chat
   // CHAT WORDS: the whole comment is the word ("goo", "!fire", "MELT!"): a sentence that only contains it does nothing.
@@ -135,7 +146,9 @@
     const puppets = E.VTHandPuppets ? E.VTHandPuppets.create({ sourceMirrored: false }) : null;
     const ear = createEar();
     const S = {
-      cfg: { on: true, chat: true, hands: false, rand: false, swap: false, orbit: true },
+      cfg: { on: true, chat: true, hands: false, rand: false, swap: false, orbit: true, fightSong: true, cam: false, handMoves: true, viz: false },
+      hy: { at: null, auto: false, charge: 0, firedAt: -1e9, power: 0, fizzleAt: -1e9 }, jaw: 0, jawIx: bsNames.indexOf('jawOpen'), mouthN: 0,
+      hm: { charge: 0, charging: false, keyAt: null, src: '', firedAt: -1e9, power: 0, swatKeyAt: -1e9, counts: { swat: 0, back: 0, blast: 0, laser: 0 } },
       show: null, showAt: -1e9, songId: null, scoreKey: '', hypeRank: -1, mythic: 0, songOn: false, songSrc: 'none',
       a: null, fired: { shock: false, scream: false }, mic: null, micAt: -1e9, faceAt: -1e9,
       handsIn: null, handsAt: -1e9, handsStepAt: -1e9, p: null, aspect: 0.5625, nose: null,
@@ -149,6 +162,8 @@
     const note = (text, t) => { S.note = text; S.noteAt = t; };
     const fightOn = () => !!(boss && (boss.phase === 'intro' || boss.phase === 'fight'));
     const busyFight = () => !!(boss && boss.phase !== 'idle');
+    /** V9: does a song on air stop a fight? Only when he switched "Fights during music" off. */
+    const songBlocks = (t) => !S.cfg.fightSong && songNow(t);
     /** one object per viewer for the whole show (the engines keep it; the page hangs the loaded picture on it) */
     function viewer(ev) {
       if (isCrowd(ev)) return S.crowd || (S.crowd = { id: CROWD, name: 'the raid', avatar: null });
@@ -179,6 +194,7 @@
         mask.puppet(name, {}); M.coolAt = t; return true;
       }
       if (busyFight()) return false;                                     // the ending is playing
+      if (S.cfg.cam) return false;                                       // V9 camera mode: the Mask is not drawn, so its puppet moves rest
       const o = { hold: hold || !!len };
       if (name === 'eat') o.text = text || nextComment(t) || 'nom nom nom';
       if (!mask.puppet(name, o)) return false;
@@ -194,7 +210,8 @@
     // ---- commands from the buttons, the page's keys and LIVE Link's global keys
     function cmd(c, t) {
       if (!c || typeof c !== 'object') return false;
-      if (c.action === 'eat') { S.t = t; return eatNow(t); }             // EAT IT: not a puppet move, so it does not need the Puppet show switch
+      if (c.action === 'eat') { if (S.cfg.cam) return false; S.t = t; return eatNow(t); }
+      if (c.action === 'tap' && GALAXY_MOVES.includes(c.name)) { S.acts.push({ do: 'galaxy', name: c.name }); return true; }      // V9 GALAXY: his galaxy keys are the page's (js/v9/galaxy.js), with the Puppet show off too and in camera mode             // EAT IT: not a puppet move, so it does not need the Puppet show switch (V9 INTEGRATION: and not in camera mode: the Mask that would eat is not drawn)
       if (!S.cfg.on) return false;
       S.t = t;
       const name = MOVES.includes(c.name) ? c.name : '';
@@ -206,6 +223,10 @@
         if (TAP_LEN[name] && M.until > t && !fightOn()) { M.until = Math.min(M.startAt + HOLD_MAX - 0.5, M.until + TAP_LEN[name]); return true; }
         return fireMove(name, { t, len: fightOn() ? 0 : TAP_LEN[name] || 0 });
       }
+      if (c.action === 'tap' && HAND_MOVES.includes(c.name)) return handMove({ action: c.name, key: true }, t);      // V9: the keys of the hand moves
+      if (MOUTH_MOVES.includes(c.name) && (c.action === 'down' || c.action === 'up' || c.action === 'tap')) return mouthMove(c.name, c.action, t);      // V9: mouth missiles, the hyper beam
+      if (MOUTH_MOVES.includes(c.action)) return mouthMove(c.action, c.phase === 'up' ? 'up' : c.phase === 'down' ? 'down' : 'tap', t);
+      if (HAND_MOVES.includes(c.action) || c.action === 'charge') return handMove(c, t);
       if (c.action === 'fight') return startFight(t, 'button');
       if (c.action === 'stop') { if (boss && boss.stop(t)) { note('Fight called off.', t); return true; } return false; }
       if (c.action === 'vote') return startVote(c.custom ? customVote(c.custom.question, c.custom.options) : VOTES.find((v) => v.id === c.id) || null, t);
@@ -214,19 +235,21 @@
     }
     function startFight(t, why) {
       if (!boss || !S.cfg.on) return false;
-      if (songNow(t)) { note('No boss fight while a song is on air. It can start when the song is over.', t); return false; }
+      if (songBlocks(t)) { note('No boss fight while a song is on air. It can start when the song is over.', t); return false; }
       if (boss.phase !== 'idle') return false;
       if (votes && votes.active) votes.cancel(t);
       for (const m of ['goo', 'fire']) releaseMove(m, t);
-      boss.setSongPlaying(false, t);
+      boss.setDuringSong(S.cfg.fightSong); boss.setSongPlaying(false, t);
       const ok = boss.start(t);
+      if (ok) { S.hm.charge = 0; S.hm.charging = false; S.hm.keyAt = null; S.hy.at = null; S.hy.charge = 0; S.hy.firedAt = -1e9; }
       if (ok) { S.lastFight = null; note(why === 'vote' ? 'Chat voted for a boss fight.' : '', t); }
       return ok;
     }
     function startVote(def, t) {
       if (!votes || !S.cfg.on || votes.active || busyFight()) return false;
-      if (!def) def = votes.pickRandom(VOTES, { songPlaying: songNow(t), fight: busyFight() });
-      if (!def || (def.needsNoSong && songNow(t))) { if (def) note('That vote waits until the song is over.', t); return false; }
+      if (S.cfg.cam) { note('Votes rest in camera mode.', t); return false; }      // (the vote's panel is the Mask's)
+      if (!def) def = votes.pickRandom(VOTES, { songPlaying: songBlocks(t), fight: busyFight() });
+      if (!def || (def.needsNoSong && songBlocks(t))) { if (def) note('That vote waits until the song is over.', t); return false; }
       const ok = votes.start({ id: def.id, question: def.question, options: def.options, seconds: voteSeconds || def.seconds || 30 }, t);
       if (ok) { S.voteDef = def; S.counts.votes++; }
       return ok;
@@ -237,6 +260,66 @@
       else if (action && typeof action === 'object' && typeof action.colour === 'string') S.acts.push({ do: 'over', colour: action.colour, secs: OVER.colour.secs });
       else if (action && typeof action === 'object' && MOVES.includes(action.puppet)) S.queue.push({ at: t + 1.2, move: action.puppet });
       if (label) note('Chat voted: ' + label + '.', t);
+    }
+
+    // ---- V9: his hands in a fight (js/v9/boss-hands.js reads the hands and sends these; the keys send them too)
+    //   { action: 'swat', id, dir: [x, y], back }   one missile knocked away (a key: the one closest to landing, never "back")
+    //   { action: 'blast' }                          the palm blast
+    //   { action: 'charge', k: 0..1 }                the face laser is charging (a fist held): shown round his head
+    //   { action: 'laser', power }                   it fires. A key press charges by itself for LASER_KEY s, then fires.
+    function handMove(c, t) {
+      if (!boss || !S.cfg.on) return false;
+      const H = S.hm, fighting = boss.phase === 'fight';
+      if (c.action === 'charge') { if (!fighting || H.keyAt !== null || !S.cfg.handMoves) return false; H.charge = clamp(Number(c.k) || 0, 0, 1); H.charging = H.charge > 0; H.src = 'hand'; return true; }
+      if (!fighting) return false;
+      if (!c.key && !S.cfg.handMoves) return false;
+      if (c.action === 'swat') {
+        if (c.key) { if (t - H.swatKeyAt < SWAT_KEY) return false; }
+        const id = boss.swat(c.key || c.id == null ? null : c.id, { dir: Array.isArray(c.dir) ? c.dir : null, back: !c.key && c.back === true }, t);
+        if (!id) return false;
+        if (c.key) H.swatKeyAt = t;
+        H.counts.swat++; if (!c.key && c.back === true) H.counts.back++;
+        return true;
+      }
+      if (c.action === 'blast') { if (!boss.special('blast', t)) return false; H.counts.blast++; return true; }
+      if (c.action === 'laser') {
+        if (c.key) {                                                     // a key: it charges by itself, then fires (step)
+          if (H.keyAt !== null || t - H.firedAt < boss.params.beam.cooldown) return false;
+          H.keyAt = t; H.src = 'key'; H.charging = true; H.charge = 0; return true;
+        }
+        return fireLaser(clamp(Number(c.power) || 1, 0.3, 1), t);
+      }
+      return false;
+    }
+    // ---- V9: out of his mouth. Never while the Visualizer hides the face (there is no mouth to fire from); camera mode always has his real one.
+    const faceHidden = () => S.cfg.viz && !S.cfg.cam;
+    function mouthMove(name, how, t) {
+      if (!boss || !S.cfg.on) return false;
+      const Y = S.hy;
+      if (name === 'hyper' && how === 'up') {                             // the key is let go: fire what there is
+        if (Y.at === null || Y.auto) return false;
+        const k = clamp((t - Y.at) / HYPER_TIME, 0, 1);
+        if (k < HYPER_MIN) { Y.at = null; Y.charge = 0; Y.fizzleAt = t; return false; }
+        return fireHyper(k, t);
+      }
+      if (boss.phase !== 'fight') return false;
+      if (faceHidden()) { note('Not while the Visualizer hides the face.', t); return false; }
+      if (name === 'mouth') { if (!boss.special('mouth', t, clamp((S.jaw - 0.08) / 0.35, 0, 1))) return false; S.mouthN++; return true; }
+      if (Y.at !== null || t - Y.firedAt < boss.params.hyper.cooldown) return false;
+      Y.at = t; Y.auto = how === 'tap'; Y.charge = 0;
+      return true;
+    }
+    function fireHyper(power, t) {
+      const Y = S.hy; Y.at = null; Y.charge = 0;
+      if (!boss.special('hyper', t, power)) return false;
+      Y.firedAt = t; Y.power = power;
+      return true;
+    }
+    function fireLaser(power, t) {
+      const H = S.hm; H.keyAt = null; H.charging = false; H.charge = 0;
+      if (!boss.special('laser', t, power)) return false;
+      H.firedAt = t; H.power = power; H.counts.laser++;
+      return true;
     }
 
     // ---- LIVE Link's show state
@@ -272,7 +355,9 @@
       return true;
     }
     function followShow(t) {
-      const s = freshShow(t), on = S.cfg.on;
+      const s = freshShow(t), on = S.cfg.on && !S.cfg.cam;      // (V9 camera mode: the Mask is not drawn, so it shows no score or rank and eats nothing; the colour of the song on air is still taken)
+      // (V9 PACK, Dec 3: both lines kept. The boss's own early return rules: camera mode takes no cover at all, as master's page skipped the show there (v9-boss ef45488); the line above's `&& !S.cfg.cam` and the camera-mode guards below, from the galaxy line's merge of v9-int, stay and are moot)
+      if (S.cfg.cam) return;      // (V9 camera mode: the Mask is not drawn, so it takes no cover, eats nothing and shows no score or rank, as master's page skipped the show there; back in the Mask, the song on air is taken then)
       // the song: a new one on air = its cover gives the Mask its colour (the page loads the picture; nothing is eaten
       // yet); off air = the Mask's own colours again. Not tied to the Puppet show switch any more.
       const id = s && s.onAir && s.song ? idOf(s.song) : null;
@@ -295,7 +380,7 @@
       // both buttons, or EAT IT before them, are one eat. A song cleared without either is not eaten.
       const f = s && s.finish && s.finish.id ? s.finish : null, firstFin = !!(f && !S.finSeen.includes(f.id));
       if (firstFin) { S.finSeen.push(f.id); if (S.finSeen.length > 60) S.finSeen.shift(); }
-      if (f && !S.eaten.has(f.id)) {
+      if (f && !S.eaten.has(f.id) && !S.cfg.cam) {      // (V9 INTEGRATION: camera mode eats nothing: a finish still fresh when he is back in the Mask is eaten then)
         const sg = songOf(f.id, s), next = !!(id && id !== f.id), g = gradeFor(f.id, s);
         // next = another song is already on air. The verdict he gave THIS song before DONE comes with its finish and is
         // spat with its title (V-3: the climax of its review); with no verdict yet: the bite, a gulp, and no word later.
@@ -319,7 +404,7 @@
       // V-2, the owed word: his verdict lands while that song is still on air, or as it ends (its message, or its finish
       // seen for the first time): no second bite, a belch and the word with the song's title. Never once another song
       // has been on air for a while (a verdict that arrives then gives no word).
-      if (!S.eat && S.owed.size) {
+      if (!S.eat && S.owed.size && !S.cfg.cam) {
         for (const [oid, o] of S.owed) {
           const g = gradeFor(oid, s), ok = g && (id === oid || !id || (firstFin && f.id === oid));
           if (!ok) continue;
@@ -354,7 +439,8 @@
         // V9 HYPE: the gifter's picture joins the orbit round the Mask (on unless settings({ orbit: false }): the "Gifters orbit" switch; the picture is the one the
         // page already loads and keeps for the fight's missiles, the placeholder when there is none)
         if (S.cfg.orbit && mask.gifter && !isCrowd(ev)) mask.gifter(who, (ev.coins || 1) * (ev.count || 1));
-        if (S.cfg.chat && !busyFight() && t - S.lastGiftAt >= LIMITS.gift) {
+        if (S.noGiftMoves) return { v4: true };      // V9 FIX, Dec 4 (final review I-2): Gift missiles is on: the missile is the gift's effect, no puppet move as well (giftMoves(false))
+        if (S.cfg.chat && !S.cfg.cam && !busyFight() && t - S.lastGiftAt >= LIMITS.gift) {
           const g = giftMove((ev.coins || 1), S.giftFlip); S.giftFlip = !S.giftFlip; S.lastGiftAt = t;
           S.queue.push({ at: t + g.delay, move: g.move, flare: !!g.flare, gift: true });
         }
@@ -364,7 +450,7 @@
         if (votes && votes.active && votes.cast(who.id, ev.text, t) >= 0) return { v4: false };
         const w = chatWord(ev.text);
         if (w) {
-          if (S.cfg.chat && !inFight && chatAllowed(who.id, t)) {      // (fix round S1: never in a fight, where Goo / Fire head are HIS attacks on chat)
+          if (S.cfg.chat && !S.cfg.cam && !inFight && chatAllowed(who.id, t)) {      // (fix round S1: never in a fight, where Goo / Fire head are HIS attacks on chat)
             const ok = fireMove(w, { t, len: TAP_LEN[w] || 0 });
             if (ok) { S.lastChatAt = t; S.perViewer.set(who.id, t); if (S.perViewer.size > 2000) S.perViewer.delete(S.perViewer.keys().next().value); S.counts.chatMoves++; note('@' + who.name + ' set off ' + MOVE_LABEL[w] + '.', t); }
           }
@@ -384,7 +470,10 @@
       S.faceAt = t;
       if (!trig) return;
       const mic = t - S.micAt < 0.6 ? S.mic : null;
-      const a = trig.step(t, f && f.bs ? { bs: f.bs, mat: f.mat || null, lm: f.lm || null, mic } : { bs: null });
+      S.jaw = f && f.bs && S.jawIx >= 0 ? Number(f.bs[S.jawIx]) || 0 : 0;      // (V9: how open his mouth is, for the size of a mouth volley)
+      // (look round 3) the fight's face moves fire only while a fight RUNS: outside one the triggers go on learning his face but
+      // fire nothing, so a shout or a puffed cheek just before a fight does not leave the scream / shockwave on cooldown when it starts
+      const a = trig.step(t, f && f.bs ? { bs: f.bs, mat: f.mat || null, lm: f.lm || null, mic } : { bs: null }, { moves: !!(boss && boss.phase === 'fight') });
       // a move that goes off in ONE tracker frame must not be lost between two drawn frames (nor counted twice)
       if (a.shockwave && a.shockwave.fired) S.fired.shock = true;
       if (a.scream && a.scream.fired) S.fired.scream = true;
@@ -415,17 +504,21 @@
       // the fight
       if (boss) {
         if (!on && fightOn()) boss.stop(t);
-        boss.setSongPlaying(song, t);                                    // a song going on air ends a fight cleanly (the engine: the fuller bar wins, the top 3 show)
+        boss.setDuringSong(S.cfg.fightSong);                             // V9: "Fights during music" (on = a song neither stops a fight nor ends one)
+        boss.setSongPlaying(song, t);                                    // off: a song going on air ends a fight cleanly (the engine: the fuller bar wins, the top 3 show)
+        { const H = S.hm; if (boss.phase !== 'fight') { H.keyAt = null; H.charging = false; H.charge = 0; } else if (H.keyAt !== null) { H.charge = clamp((t - H.keyAt) / LASER_KEY, 0, 1); if (H.charge >= 1) fireLaser(1, t); } }
         let a = null;
         if (S.a && t - S.faceAt < 0.5) { a = S.a; if (S.fired.shock || S.fired.scream) { a = Object.assign({}, a, { shockwave: Object.assign({}, a.shockwave, { fired: S.fired.shock }), scream: Object.assign({}, a.scream, { fired: S.fired.scream }) }); } else if ((a.shockwave && a.shockwave.fired) || (a.scream && a.scream.fired)) a = Object.assign({}, a, { shockwave: Object.assign({}, a.shockwave, { fired: false }), scream: Object.assign({}, a.scream, { fired: false }) }); }
         S.fired.shock = S.fired.scream = false;
+        { const Y = S.hy; if (Y.at !== null) { if (boss.phase !== 'fight' || faceHidden()) { Y.at = null; Y.charge = 0; } else { Y.charge = clamp((t - Y.at) / HYPER_TIME, 0, 1); if (Y.charge >= 1 && (Y.auto || t - Y.at >= HYPER_TIME + HYPER_HOLD)) fireHyper(1, t); } } }
         const bs = noCrowd(boss.step(t, a)); S.bs = bs;
+        bs.v9 = { cam: S.cfg.cam, song: song, charge: S.hm.charge, charging: S.hm.charging, src: S.hm.src, firedAge: t - S.hm.firedAt, power: S.hm.power, hyper: { charge: S.hy.at !== null ? S.hy.charge : 0, charging: S.hy.at !== null, firedAge: t - S.hy.firedAt, power: S.hy.power, fizzleAge: t - S.hy.fizzleAt }, jaw: S.jaw };      // V9: what the camera-mode fight draws besides the engine's state
         for (const e of bs.events || []) { if (e.type === 'fight-end') { S.lastFight = { winner: e.winner, reason: e.reason, length: Math.round(e.length || 0), at: t }; note(e.winner === 'boss' ? 'You won the fight.' : e.winner === 'chat' ? 'Chat won the fight.' : e.reason === 'song' ? 'The fight ended: a song went on air.' : 'Fight called off.', t); } }
-        mask.boss(bs.phase === 'idle' ? null : bs);
+        mask.boss(bs.phase === 'idle' || S.cfg.cam ? null : bs);      // (V9 camera mode: the fight is drawn on his real face by js/v9/boss-cam.js, not by the Mask)
       }
       // the vote
       if (votes) {
-        if (sched && sched.due(t, { on: on && S.cfg.rand, busy: votes.active || busyFight() })) startVote(null, t);
+        if (sched && sched.due(t, { on: on && S.cfg.rand && !S.cfg.cam, busy: votes.active || busyFight() })) startVote(null, t);
         if (!on && votes.active) votes.cancel(t);
         const v = votes.step(t); S.vs = v;
         for (const e of v.events || []) if (e.type === 'vote-end') applyVote(e.action, e.winner >= 0 ? e.label : '', t);
@@ -458,7 +551,8 @@
       const bs = S.bs, v = S.vs;
       return {
         eat: eatStatus(t),
-        on: S.cfg.on, song: S.songOn, songSrc: S.songSrc, title: S.show && S.songOn && S.show.song ? S.show.song.title || '' : '',
+        on: S.cfg.on, song: S.songOn, songSrc: S.songSrc, fightSong: S.cfg.fightSong, cam: S.cfg.cam,
+        hand: f && bs ? { charge: Math.round(S.hm.charge * 100) / 100, blast: Math.round(bs.moves.special.cool.blast * boss.params.blast.cooldown * 10) / 10, laser: Math.round(bs.moves.special.cool.laser * boss.params.beam.cooldown * 10) / 10, mouth: Math.round(bs.moves.special.cool.mouth * boss.params.mouth.cooldown * 10) / 10, hyper: Math.round(bs.moves.special.cool.hyper * boss.params.hyper.cooldown * 10) / 10, hyperCharge: Math.round((S.hy.at !== null ? S.hy.charge : 0) * 100) / 100, counts: S.hm.counts } : null, title: S.show && S.songOn && S.show.song ? S.show.song.title || '' : '',
         hype: S.hypeRank, moves: mv, attack: f,
         fight: bs && bs.phase !== 'idle' ? { phase: bs.phase, boss: Math.round(bs.boss.hp * 100), chat: Math.round(bs.chat.hp * 100), stage: bs.boss.stage, left: Math.round(bs.fightLeft || 0), tappers: bs.chat.tappers || 0, winner: bs.ending ? bs.ending.winner : undefined } : null,
         lastFight: S.lastFight && t - S.lastFight.at < 600 ? { winner: S.lastFight.winner, reason: S.lastFight.reason, length: S.lastFight.length } : null,
@@ -479,12 +573,14 @@
       return { state, reason, busy: !!e, eaten: !!(air && S.eaten.has(idOf(air))) };
     }
     return {
-      settings(c) { if (!c || typeof c !== 'object') return; for (const k of ['on', 'chat', 'hands', 'rand', 'swap', 'orbit']) if (typeof c[k] === 'boolean') S.cfg[k] = c[k]; if (puppets && puppets.setSourceMirrored) puppets.setSourceMirrored(S.cfg.swap);      // (swap: the angel showed on his left hand)
-        if (!S.cfg.on) { for (const m of MOVES) releaseMove(m, S.t); S.queue = []; } },
+      settings(c) { if (!c || typeof c !== 'object') return; for (const k of ['on', 'chat', 'hands', 'rand', 'swap', 'orbit', 'fightSong', 'cam', 'handMoves', 'viz']) if (typeof c[k] === 'boolean') S.cfg[k] = c[k]; if (puppets && puppets.setSourceMirrored) puppets.setSourceMirrored(S.cfg.swap);      // (swap: the angel showed on his left hand)
+        if (!S.cfg.on || S.cfg.cam) { for (const m of MOVES) releaseMove(m, S.t); S.queue = []; } if (S.cfg.cam && votes && votes.active) votes.cancel(S.t); },
       cmd, setShow, ear: (v, s, t) => ear.push(clamp(Number(v) || 0, 0, 1), s, t), event, face, mic, hands, step, status,
+      /** V9 FIX, Dec 4 (final review I-2): the page says whether gifts may still queue a puppet move (false while Gift missiles is on). Chat words, keys and pads: as ever */
+      giftMoves(on) { S.noGiftMoves = on === false; return !S.noGiftMoves; },
       takeActs() { const a = S.acts; S.acts = []; return a; },
       get songOn() { return S.songOn; }, state: S, boss, votes, trig, puppets,
     };
   }
-  return { create, createEar, cleanComment, chatWord, giftMove, viewerOf, customVote, VOTES, MOVES, MOVE_LABEL, CHAT_WORDS, LIMITS, COOL, TAP_LEN, OVER, EAT };
+  return { create, createEar, cleanComment, chatWord, giftMove, viewerOf, customVote, VOTES, MOVES, MOVE_LABEL, HAND_MOVES, HAND_LABEL, LASER_KEY, MOUTH_MOVES, GALAXY_MOVES, HYPER_TIME, HYPER_MIN, HYPER_HOLD, CHAT_WORDS, LIMITS, COOL, TAP_LEN, OVER, EAT };
 });

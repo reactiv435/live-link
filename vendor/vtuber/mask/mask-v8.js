@@ -38,6 +38,17 @@
   const MOVES = { goo: { cool: 5, max: 12, min: 1.6 }, fire: { cool: 5, dur: 4.5, max: 12 }, melt: { cool: 9, dur: 3.6 }, crack: { cool: 9, dur: 4.4 }, eat: { cool: 4, dur: 3.3 } };
   const GOLD = [1.0, 0.50, 0.10], TOXIC = [0.30, 1.0, 0.10], TOXIC2 = [0.03, 0.34, 0.05], WHITE = [1.0, 0.96, 0.88];
   const FLASH_GAP = 0.36;                               // seconds between two full-frame flashes: under 3 a second
+  // V9 FIX, Dec 4 (final review I-1): the page's one flash ledger (js/v9/flash-ledger.js) counts these flashes with every other
+  // full-frame flash on the page (the strobe, the gift missiles, Storm's strikes): 0.3 and up (the boss fight's stage changes and
+  // its explosion, a big gift's flare) ask as BIG, the small ones (EAT IT's) as routine. A refused one: flash() returns false
+  // and draws no flash; everything else of that moment (the cues, the bursts, the kick) plays as ever. No ledger: as before.
+  const STAGE_BIG = 0.3;
+  const pageFlash = (big) => { try { const F = root.VTFlashLedger, L = F && typeof F.page === 'function' ? F.page() : null; return L ? L.ask('stage', { big }) !== false : true; } catch (e) { return true; } };
+  const HY_HOLD = 1.05, HY_END = 1.4, HY_AFTER = 3.4;   // the hyper beam on the Mask (round 4): full power to HY_HOLD s, let go by HY_END, afterglow to HY_AFTER
+  const CORE_R = 0.155, RING_EVERY = 0.18;
+  // the flash when it fires (review I1): round the tunnel's mouth only (a 0.12 H gaussian), its colour no brighter than white and its
+  // weight x colour at most 0.5, so the frame's edges and his eyes are not lifted; the stage's own full-frame flash is NOT fired with it
+  const FLASH_PEAK = 0.5, FLASH_R = 0.12, FLASH_COL = Object.freeze([1.0, 0.88, 0.66]);              // (round 5) the beam's white core: at most this x the picture's height in radius (its churned edge 6 % more: under 0.35 of the height across); a shockwave every RING_EVERY s
 
   // ---------------------------------------------------------------- RELEASE A: the Mask eats the song, chews, spits his verdict
   // The four verdicts of his site (ranking_board.host_grade) and how they are shown: upper case, nothing else is ever spelled.
@@ -128,6 +139,174 @@
     vec3 fc = mix(mix(uFireDeep * 1.05, uFire * 1.75, mid), vec3(1.0, 0.93, 0.70) * 2.3, core) * outer + uFire * (smoothstep(0.0, 0.5, h0) * 0.16);
     o = vec4(col + fc * (1.0 - 0.6 * alpha), alpha);
   }`;
+  // LOOK ROUND 5, the lens (only while the hyper beam / its afterglow is on, in a fight). The scene so far is read back SHAKEN and
+  // punched in, its air shimmering with heat in rings round the mouth and bent by each shockwave as it passes; over it the beam
+  // seen DOWN ITS BARREL, its vanishing point at the mouth: a white-hot core disc, bands of fire (gold, orange, crimson) torn into
+  // tongues that stream out at the viewer (noise in log-polar steps round the mouth: even steps there are perspective steps),
+  // speed streaks, sparks and embers that grow as they come, shockwave rings; afterwards a burnt rim round the frame's edges.
+  // Pixels are top-down here (y down), like the stage's own screen places. Every number comes from hyperLens(); all of them zero =
+  // the scene untouched (the intro's warm-up).
+  const LENS_FS = `#version 300 es
+  precision highp float; in vec2 vUv; out vec4 o;
+  uniform sampler2D uSrc; uniform vec2 uRes; uniform float uT; uniform vec4 uShake, uFlash, uHeat, uTunA, uTunB, uTunC, uRingR, uRingA; uniform vec3 uFlashCol;
+  float hash1(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+  // LOOK ROUND 6: the scene is half-float; where the fight's light piles up (the lips under the charge, the volley's launch, the
+  // beam's heart) a pixel can pass 65504 (Inf) or turn NaN, and the tonemap draws it BLACK (the lips' dashed line). Such a pixel is
+  // white-hot here (it was too much light, never too little); a finite one is capped, so the bloom never spreads a monster either.
+  const float SAFE_MAX = 64.0;
+  vec3 safeHdr(vec3 c) { if (any(isnan(c)) || !(c.r < 6.0e4 && c.g < 6.0e4 && c.b < 6.0e4)) return vec3(2.1, 1.98, 1.72); return min(c, vec3(SAFE_MAX)); }
+  float vnoise(vec3 x) {
+    vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash1(i), hash1(i + vec3(1, 0, 0)), f.x), mix(hash1(i + vec3(0, 1, 0)), hash1(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash1(i + vec3(0, 0, 1)), hash1(i + vec3(1, 0, 1)), f.x), mix(hash1(i + vec3(0, 1, 1)), hash1(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+  // the beam's temperature, 0 (its front) .. 1 (the core): dark, crimson, orange, gold, white-hot (the house colours: no blue, no purple)
+  vec3 ramp(float T) {
+    vec3 c = vec3(0.62, 0.05, 0.025) * smoothstep(0.0, 0.22, T);
+    c = mix(c, vec3(1.25, 0.36, 0.06), smoothstep(0.22, 0.46, T));
+    c = mix(c, vec3(1.65, 0.92, 0.26), smoothstep(0.46, 0.70, T));
+    return mix(c, vec3(2.1, 1.98, 1.72), smoothstep(0.82, 0.96, T));
+  }
+  // LOOK ROUND 6 (never simple): the white core is ALIVE. rc = 0 its centre .. 1 its edge. Plasma cells pour out of its centre
+  // (log-radial, so they grow as they come: we look down the barrel), hot veins run between them, a pinpoint burns at the centre
+  // and its limb is brighter than its middle. White-hot and gold only (the house ramp's top: no blue, no purple).
+  vec3 coreLife(float rc, vec2 dir, float t) {
+    float lr = log(max(rc, 0.03));
+    float cells = smoothstep(0.30, 0.78, vnoise(vec3(dir * 3.4, lr * 2.4 - t * 8.5) + 41.0));
+    float pv = vnoise(vec3(dir * 6.5, lr * 3.6 - t * 12.5) + 57.0), vein = 1.0 - smoothstep(0.0, 0.085, abs(pv - 0.5));
+    float pin = exp(-rc * rc / 0.010), limb = smoothstep(0.55, 0.93, rc) * (1.0 - smoothstep(0.93, 1.02, rc));
+    vec3 c = mix(vec3(1.55, 0.95, 0.30), vec3(2.1, 1.98, 1.72), 0.3 + 0.7 * cells);
+    return c + vein * (0.35 + 0.65 * rc) * vec3(0.85, 0.78, 0.62) + pin * vec3(3.2, 3.0, 2.7) + limb * vec3(0.75, 0.42, 0.10);
+  }
+  // a shockwave ring coming at us (radius R px, strength A): it bends the picture as it passes and burns hot; it thickens as it grows
+  void ring(float R, float A, float k, float r, float an, vec2 dir, float s, inout vec2 off, inout vec3 add) {
+    if (A < 0.002) return;
+    float w = 3.0 * s + 0.07 * R, d = (r - R * (1.0 + 0.025 * sin(an * 7.0 + k * 1.9 + R * 0.004))) / w, g = exp(-d * d);
+    off += dir * (-d * g) * w * 0.5 * A;
+    add += A * (g * vec3(1.9, 1.4, 0.75) + exp(-d * d * 0.2) * vec3(0.4, 0.06, 0.02));
+  }
+  void main() {
+    vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes, q = (p - 0.5 * uRes) / uShake.z + 0.5 * uRes - uShake.xy;
+    float s = uRes.y / 1920.0;
+    vec2 rel = q - uTunA.xy; float r = max(length(rel), 0.5); vec2 dir = rel / r;
+    float an = atan(rel.y, rel.x), a01 = an / 6.2831853 + 0.5, u = log(r / (24.0 * s));
+    float Rw = max(uTunA.z, 1.0), Rf = max(uTunA.w, 1.0), Rin = uTunB.x, pw = uTunB.y, ag = uTunB.z, cool = uTunB.w, emb = uTunC.x, E = max(uTunC.w, 2.0);
+    // the heat: rings of shimmer round the mouth (out to uHeat.y px), not inside the core
+    float hm = uHeat.x * s * (1.0 - smoothstep(0.7 * uHeat.y, uHeat.y + 1.0, r)) * smoothstep(0.3 * Rw, 1.2 * Rw, r);
+    vec2 off = dir * hm * (sin(u * 9.0 - uT * 16.0 + 1.7 * sin(an * 5.0 + uT * 2.3)) + 0.5 * sin(u * 23.0 - uT * 29.0 + an * 3.0)) + vec2(-dir.y, dir.x) * 0.35 * hm * sin(an * 7.0 + u * 6.0 - uT * 11.0);
+    vec3 add = vec3(0.0), fire = vec3(0.0); float cover = 0.0, coreK = 0.0;
+    ring(uRingR.x, uRingA.x, 0.0, r, an, dir, s, off, add); ring(uRingR.y, uRingA.y, 1.0, r, an, dir, s, off, add);
+    ring(uRingR.z, uRingA.z, 2.0, r, an, dir, s, off, add); ring(uRingR.w, uRingA.w, 3.0, r, an, dir, s, off, add);
+    vec2 uv = (q + off) / uRes; uv.y = 1.0 - uv.y;
+    vec3 c = texture(uSrc, uv).rgb;
+    c = safeHdr(c);
+    if (pw > 0.001) {
+      // the barrel: its bands are even in log steps from the core's edge out to the frame's farthest corner (E)
+      float n1 = 0.58 * vnoise(vec3(dir * 5.5, u * 1.7 - uT * 6.5)) + 0.28 * vnoise(vec3(dir * 11.0, u * 3.5 - uT * 11.0) + 7.0) + 0.14 * vnoise(vec3(dir * 23.0, u * 7.0 - uT * 17.0) + 13.0);
+      float n2 = vnoise(vec3(dir * 21.0, u * 0.55 - uT * 4.2) + 31.0);
+      float x = max(log(r / Rw) / max(log(E / Rw), 0.2), 0.0);
+      float core = 1.0 - smoothstep(0.9, 1.0, r * (1.0 + 0.12 * (n1 - 0.5)) / Rw);
+      float Tw = min(0.22 + 0.5 * exp(-3.6 * x) + 0.30 * (n1 - 0.5) + 0.22 * (n2 - 0.5), 0.78);      // (white-hot only in the core)
+      float T = mix(Tw, 1.0, core) * pw;
+      float front = 1.0 - smoothstep(0.82, 1.0, r * (1.0 + 0.22 * (n1 - 0.5)) / Rf);
+      float back = Rin > 0.5 ? smoothstep(0.85, 1.1, r * (1.0 + 0.2 * (n1 - 0.5)) / Rin) : 1.0;
+      float tong = mix(1.0, 0.22 + 0.78 * smoothstep(0.30, 0.66, 0.6 * n2 + 0.4 * n1), smoothstep(0.08, 0.5, x));
+      cover = clamp(smoothstep(0.02, 0.14, T) * front * back * tong, 0.0, 1.0); coreK = core * front * back * smoothstep(0.0, 0.3, pw);
+      fire = ramp(clamp(T, 0.0, 1.0)) * cover;
+      fire = mix(fire, coreLife(r / Rw, dir, uT) * cover, coreK);      // (look round 6: the core's own life over the ramp's flat white)
+      // speed streaks: thin hot lines shot out of the mouth, longer and wider the nearer they come
+      float NL = 150.0, lane = floor(a01 * NL), la = (fract(a01 * NL) - 0.5) * 6.2831853 * r / NL, hl = hash1(vec3(lane, 3.1, 7.7));
+      float u0 = log(Rw / (24.0 * s)), u1 = log(1.3 * E / (24.0 * s)), Ls = 0.45 + 0.3 * hash1(vec3(lane, 1.7, 2.9));
+      float uh = u0 + fract(hl * 13.0 + uT * (1.4 + 1.4 * hash1(vec3(lane, 9.2, 1.3)))) * (u1 - u0 + Ls), al = (u - uh + Ls) / Ls, wl = 0.8 * s + 0.0045 * r;
+      add += pw * front * back * step(0.5, hl) * step(0.0, al) * step(al, 1.0) * al * al * exp(-la * la / (wl * wl)) * step(Rw, r) * vec3(2.3, 1.85, 1.3);
+    }
+    // sparks (fast, white-gold) and embers (slow, orange, flickering): cells in log-polar steps that fly out of the mouth, so each
+    // GROWS as it comes (it is coming at us); a spark is stretched along its way
+    if (pw + emb > 0.001) {
+      for (int L = 0; L < 2; L++) {
+        float fl = float(L), NA = L == 0 ? 72.0 : 40.0, du = L == 0 ? 0.2 : 0.28, spd = L == 0 ? 2.6 : 0.8;
+        vec2 g = vec2(a01 * NA, (u - uT * spd) / du), id = floor(g), fr = fract(g) - 0.5;
+        float h = hash1(vec3(id, 3.0 + fl * 17.0));
+        vec2 jit = vec2(hash1(vec3(id, 5.0 + fl)), hash1(vec3(id, 9.0 + fl))) - 0.5;
+        vec2 dpx = vec2((fr.x - 0.5 * jit.x) * 6.2831853 * r / NA, (fr.y - 0.5 * jit.y) * r * du / (L == 0 ? 3.0 : 1.4));
+        float rad = r * du * (L == 0 ? 0.05 : 0.07) * (0.6 + 0.8 * h) + 0.8 * s;
+        float k = step(L == 0 ? 0.5 : 0.62, h) * exp(-2.0 * dot(dpx, dpx) / (rad * rad)) * step(0.8 * Rw, r);
+        add += k * (L == 0 ? pw * vec3(2.5, 1.95, 1.2) : (0.7 * pw + emb) * (0.6 + 0.4 * sin(uT * 13.0 + h * 40.0)) * vec3(1.7, 0.45, 0.09));
+      }
+    }
+    // the afterglow: a burnt rim round the frame's edges (a ragged line glowing where the burn has got to, charred outside it)
+    if (ag > 0.002) {
+      float e = min(min(q.x, uRes.x - q.x), min(q.y, uRes.y - q.y));
+      float nr = 0.65 * vnoise(vec3(q / (110.0 * s), uT * 0.35)) + 0.35 * vnoise(vec3(q / (37.0 * s), uT * 0.8 + 5.0));
+      float b = uRes.y * (0.03 + 0.085 * nr) * (0.55 + 0.45 * ag), ch = 1.0 - smoothstep(b - 6.0 * s, b + 2.0 * s, e);
+      c *= 1.0 - 0.6 * ch * ag;
+      float dl = (e - b) / (5.0 * s + 0.02 * b), lip = exp(-dl * dl), cg = ag * (1.0 - 0.55 * cool);
+      vec2 cg2 = q / (16.0 * s), cf = fract(cg2) - 0.5; float hh = hash1(vec3(floor(cg2), 77.0));
+      add += cg * (lip * (0.6 + 0.4 * nr) * vec3(1.6, 0.5, 0.09) + ch * (1.0 - cool) * (0.5 + nr) * vec3(0.32, 0.03, 0.015)
+                  + ch * step(0.9, hh) * (0.5 + 0.5 * sin(uT * (6.0 + 9.0 * hh) + hh * 50.0)) * exp(-dot(cf, cf) * 30.0) * vec3(1.5, 0.42, 0.07));
+    }
+    add += vec3(1.0, 0.30, 0.07) * uHeat.w * (1.0 - smoothstep(0.08 * uRes.y, 0.42 * uRes.y, r));      // a warm haze round the mouth
+    float lum = dot(c, vec3(0.3, 0.55, 0.15));
+    c = c * (1.0 - mix(0.6 * cover * (1.0 - smoothstep(0.35, 1.3, lum)), 1.0, coreK)) + fire + add;      // (the Mask's own bright lines, its eyes, glow through the fire; under the white core nothing of him shows: no lip line across its heart)
+    float rf = length(p - uFlash.xy) / max(uFlash.w, 1.0);
+    o = vec4(mix(c, uFlashCol, uFlash.z * exp(-rf * rf)), 1.0);
+  }`;
+
+  /**
+   * LOOK ROUND 5 (the lead's gate: "straight at the camera"): the hyper beam seen DOWN ITS BARREL, as numbers for the lens pass
+   * (LENS_FS). ba = the beam's age (s), t = the clock (the throb), pw = its power (0.15 .. 1), the mouth at mx, my px on a W x H
+   * picture. Its front rushes out from the mouth in every direction (ever faster: it is coming at us) to past the frame's farthest
+   * corner; the white core swells, holds and throbs, never more than CORE_R x H in radius (so under ~0.35 of the height across, its
+   * churned edge included); a shockwave every RING_EVERY s while it holds, each growing exponentially and fading as it leaves the
+   * frame; when it lets go its back rushes out after the front and the core dies; then the afterglow (ag) cools.
+   *   -> { live, f, ag, cool, E, Rw, Rf, Rin, rings[4], ringA[4], embers, on, shake, flash, flashCol, heat, tunA, tunB, tunC, ringR }
+   */
+  function hyperLens(ba, t, pw, mx, my, W, H) {
+    const live = ba < HY_END, rel = ss(HY_HOLD, HY_END, ba), f = live ? Math.min(1, ba / 0.03) * (1 - rel) : 0;
+    const ag = ss(HY_HOLD - 0.15, HY_END, ba) * (1 - ss(HY_END + 0.2, HY_AFTER, ba)), cool = ss(HY_HOLD, HY_AFTER, ba);
+    const E = Math.max(Math.hypot(mx, my), Math.hypot(W - mx, my), Math.hypot(mx, H - my), Math.hypot(W - mx, H - my));
+    const Rmax = CORE_R * H * (0.85 + 0.15 * pw) / 1.12 / 1.045;      // (its pop when it fires is 1.12x, its throb 1.045x: the most it ever is = CORE_R x H)
+    const swell = ss(0, 0.09, ba) * (1 + 0.12 * Math.exp(-(((ba - 0.11) / 0.05) ** 2))), throb = 1 + 0.045 * Math.sin(t * 44) * (0.6 + 0.4 * Math.sin(t * 9.3)) * ss(0.15, 0.3, ba);
+    const Rw = live ? Math.max(1, Rmax * swell * throb * (1 - 0.85 * rel)) : 1;
+    const Rfar = 1.25 * E, Rs = 0.05 * H, Rf = Math.min(Rfar, Rs * Math.exp(ba * Math.log(Rfar / Rs) / 0.36));
+    const Rin = ba > HY_HOLD ? Math.min(2 * Rfar, 0.4 * Rmax * Math.exp((ba - HY_HOLD) * Math.log(Rfar / (0.4 * Rmax)) / (HY_END + 0.05 - HY_HOLD))) : 0;
+    const RS = 0.06 * H, kR = Math.log(1.2 * E / RS) / 0.34, n0 = Math.floor(ba / RING_EVERY), rings = [0, 0, 0, 0], ringA = [0, 0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const i = n0 - k; if (i < 0 || i * RING_EVERY > HY_HOLD - 0.1) continue;
+      const age = ba - i * RING_EVERY, R = RS * Math.exp(kR * age); rings[k] = R; ringA[k] = (i === 0 ? 1.5 : 1) * (0.7 + 0.3 * pw) * ss(0, 0.03, age) * (1 - ss(0.8 * E, 1.2 * E, R));
+    }
+    const shk = (24 * Math.exp(-ba / 0.13) + 5 * f) * (live ? 1 : 0) * W / 1080, sh = [shk * Math.sin(t * 83.1) * Math.sin(t * 13.7 + 1), shk * Math.cos(t * 71.3) * Math.sin(t * 11.3 + 2)];
+    const zoom = 1 + 0.03 * Math.exp(-ba / 0.16) * (live ? 1 : 0) + 0.006 * f + 2.2 * shk / Math.min(W, H);
+    const fa = ba < 0.16 ? FLASH_PEAK * Math.pow(1 - ba / 0.16, 1.3) : 0, heatA = 8 * f + 5 * ag * (1 - 0.6 * cool), glow = 0.07 * ag * (1 - 0.5 * cool) + 0.03 * f, embers = 0.9 * ag * (1 - 0.5 * cool);
+    const power = f * (0.85 + 0.15 * pw), on = shk > 0.05 || fa > 0.001 || heatA > 0.05 || glow > 0.002 || power > 0.001 || ag > 0.002 || ringA.some((a) => a > 0.002);
+    return { live, f, ag, cool, E, Rw, Rf, Rin, rings, ringA, embers, on, shake: [sh[0], sh[1], zoom, 0], flash: [mx, my, fa, FLASH_R * H], flashCol: FLASH_COL.slice(),
+      heat: [heatA, live ? Math.max(Rf, 0.3 * H) : 0.35 * H, 0, glow], tunA: [mx, my, Rw, Rf], tunB: [Rin, power, ag, cool], tunC: [embers, ba, 0, E], ringR: rings };
+  }
+  /**
+   * LOOK ROUND 5: the tunnel's MEAN look at one place (x, y px) of a W x H picture, from the lens numbers L (hyperLens): LENS_FS
+   * with its churn at its average (both noises 0.5). Tests and the render tool's numbers use it to say where the fire is (its
+   * cover 0..1, its temperature T 0..1, how much of it is the white core) and how much the flash adds there. KEEP IT IN STEP WITH
+   * LENS_FS (a test reads both).  -> { cover, T, core, flash }
+   */
+  function tunnelMean(L, x, y, H) {
+    const [mx, my] = L.tunA, rr = Math.max(Math.hypot(x - mx, y - my), 0.5), Rw = Math.max(L.tunA[2], 1), Rf = Math.max(L.tunA[3], 1), Rin = L.tunB[0], pw = L.tunB[1], E = Math.max(L.tunC[3], 2);
+    const fl = L.flash, fw = fl[2] * Math.exp(-((Math.hypot(x - fl[0], y - fl[1]) / Math.max(fl[3], 1)) ** 2)), flash = fw * Math.max(...L.flashCol);
+    if (pw <= 0.001) return { cover: 0, T: 0, core: 0, flash };
+    const xx = Math.max(Math.log(rr / Rw) / Math.max(Math.log(E / Rw), 0.2), 0), core = 1 - ss(0.9, 1.0, rr / Rw);
+    const Tw = Math.min(0.22 + 0.5 * Math.exp(-3.6 * xx), 0.78), T = (Tw + (1 - Tw) * core) * pw;
+    const front = 1 - ss(0.82, 1.0, rr / Rf), back = Rin > 0.5 ? ss(0.85, 1.1, rr / Rin) : 1, tong = 1 + (0.22 + 0.78 * ss(0.30, 0.66, 0.5) - 1) * ss(0.08, 0.5, xx);
+    return { cover: clamp(ss(0.02, 0.14, T) * front * back * tong), T, core: core * front * back * ss(0, 0.3, pw), flash };
+  }
+  /**
+   * LOOK ROUND 3: a mouth missile's path (world places), mouth -> its target, that keeps off his eyes, nose and mouth: it leaves
+   * the mouth sideways and low, swings out past the cheek, then comes in to the target from the side. side: -1 / +1 (0 = the
+   * target's side). -> (k 0..1) => [x, y, z]
+   */
+  function volleyPath(m, to, face, sc, side = 0) {
+    const s = side || (to[0] >= m[0] ? 1 : -1), out = Math.max(1.55 * sc, Math.abs(to[0] - face[0]) * 0.85 + 0.2 * sc);
+    const p1 = [m[0] + s * 1.5 * sc, m[1] - 0.45 * sc, m[2]], p2 = [face[0] + s * out, to[1] + (to[1] > m[1] ? -0.2 : 0.2) * sc, m[2] + (to[2] - m[2]) * 0.6];
+    return (k) => { const a = 1 - k, b0 = a * a * a, b1 = 3 * a * a * k, b2 = 3 * a * k * k, b3 = k * k * k; return [b0 * m[0] + b1 * p1[0] + b2 * p2[0] + b3 * to[0], b0 * m[1] + b1 * p1[1] + b2 * p2[1] + b3 * to[1], b0 * m[2] + b1 * p1[2] + b2 * p2[2] + b3 * to[2]]; };
+  }
 
   function create({ gooColour = 'toxic', seed = 7, sounds = true } = {}) {
     let rs = seed * 9301 + 49297;
@@ -140,7 +319,7 @@
     for (const k in MOVES) st.moves[k] = { on: false, t0: -99, t1: -99, held: false, text: '' };
     const cue = (t, kind, size = 1, dur = 0, pitch = 0) => { if (sounds) { st.cues.push(pitch ? { t, kind, size, dur, pitch } : { t, kind, size, dur }); if (st.cues.length > 200) st.cues.splice(0, 100); } };
     /** a full-frame flash, never closer than FLASH_GAP to the one before (TikTok: under 3 a second) -> true when it was taken */
-    function flash(t, col, a) { if (t - st.flashAt < FLASH_GAP) return false; st.flashAt = t; st.flash = [col[0], col[1], col[2], Math.min(0.6, a)]; return true; }
+    function flash(t, col, a) { if (t - st.flashAt < FLASH_GAP || !pageFlash(a >= STAGE_BIG)) return false; st.flashAt = t; st.flash = [col[0], col[1], col[2], Math.min(0.6, a)]; return true; }
     const pop = (t, text, at, kind) => { st.pops.push({ t, text: String(text).slice(0, 28), at, kind }); if (st.pops.length > 12) st.pops.shift(); };
 
     function puppet(name, o = {}, t = st.t) {
@@ -599,7 +778,7 @@
 
     // ---------------------------------------------------------------- GL
     let GLS = null;
-    const MAXP = 36000, ptData = new Float32Array(MAXP * 7), MAXS = 6000, spData = new Float32Array(MAXS * 7);
+    let MAXP = 36000, ptData = new Float32Array(MAXP * 7), MAXS = 6000, spData = new Float32Array(MAXS * 7);      // (round 4: grown once a fight starts, grow())
     let nP = 0, nS = 0;
     const put = (x, y, z, r, g, b, sz) => { if (nP >= MAXP) return; const o = nP * 7; ptData[o] = x; ptData[o + 1] = y; ptData[o + 2] = z; ptData[o + 3] = r; ptData[o + 4] = g; ptData[o + 5] = b; ptData[o + 6] = sz; nP++; };
     /** a blob in the field: size = world diameter, goo / fire = how much, tint = 0 the goo's colour .. 1 the molten one */
@@ -613,16 +792,37 @@
       const field = G.target(G.W >> 1, G.H >> 1);
       return { G, gl, pPts, pSpl, pComp, ptBuf, spBuf, ptVao, spVao, field };
     }
+    /** look round 4: a fight gets a bigger budget (the beam at the lens, its afterglow) and the lens (its program and a copy of the
+     *  scene), made in the fight's INTRO and used once there at no strength, so the frame the beam fires pays for nothing new */
+    function grow(G) {
+      const gl = G.gl;
+      if (MAXP < 90000) {
+        MAXP = 90000; MAXS = 12000; ptData = new Float32Array(MAXP * 7); spData = new Float32Array(MAXS * 7);
+        gl.bindBuffer(gl.ARRAY_BUFFER, GLS.ptBuf); gl.bufferData(gl.ARRAY_BUFFER, ptData, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, GLS.spBuf); gl.bufferData(gl.ARRAY_BUFFER, spData, gl.DYNAMIC_DRAW);
+      }
+      if (!GLS.lens) { GLS.lens = { p: G.program(G.FS_TRI, LENS_FS), tgt: G.target(G.W, G.H) }; st.lensWarm = 1; }
+    }
+    function lensPass(G, t, L) {
+      const gl = G.gl, Lp = GLS.lens, idle = !L;
+      G.bindScene(); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, Lp.tgt.fbo); gl.blitFramebuffer(0, 0, G.W, G.H, 0, 0, G.W, G.H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      G.bindScene(); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.bindVertexArray(null); G.bindTex(0, Lp.tgt.tex);
+      const Z = [0, 0, 0, 0];
+      Lp.p.use().ui('uSrc', 0).u('uRes', [G.W, G.H]).u('uT', t).u('uShake', idle ? [0, 0, 1, 0] : L.shake).u('uFlash', idle ? [0, 0, 0, 1] : L.flash).u('uFlashCol', idle ? [0, 0, 0] : L.flashCol)
+        .u('uHeat', idle ? Z : L.heat).u('uTunA', idle ? Z : L.tunA).u('uTunB', idle ? Z : L.tunB).u('uTunC', idle ? Z : L.tunC).u('uRingR', idle ? Z : L.ringR).u('uRingA', idle ? Z : L.ringA);
+      G.fsTri(); gl.depthMask(true);
+      st.lensN = (st.lensN || 0) + 1; if (!idle) st.lensLive = (st.lensLive || 0) + 1;
+    }
 
     const HUD = { missiles: [], strikes: [], cover: null, vbox: null, pops: [], anchors: {} };
     function render(c) {
       const { G, gl, vp, model: mdl, sc, ps, core, time: t, audio: A } = c;
       if (!GLS || GLS.G !== G) GLS = glInit(G);
+      if (st.boss) grow(G);      // (round 4: only in a fight)
       const dt = st.rT === undefined ? 1 / 30 : clamp(t - st.rT, 0, 0.1); st.rT = t;
       const L = st.L, B = st.boss, fire = st.fire || GOLD, heat = L.heat, VIEW = c.VIEW, fk = st.faceK === undefined ? 1 : st.faceK;      // fk: 1 = his face is there, 0 = the Visualizer (no head: nothing head-shaped)
       const tw = (p) => [mdl[0] * p[0] + mdl[4] * p[1] + mdl[8] * p[2] + mdl[12], mdl[1] * p[0] + mdl[5] * p[1] + mdl[9] * p[2] + mdl[13], mdl[2] * p[0] + mdl[6] * p[1] + mdl[10] * p[2] + mdl[14]];
       const scr = (p) => { const w = vp[3] * p[0] + vp[7] * p[1] + vp[11] * p[2] + vp[15]; return [((vp[0] * p[0] + vp[4] * p[1] + vp[8] * p[2] + vp[12]) / w * 0.5 + 0.5) * G.W, (0.5 - (vp[1] * p[0] + vp[5] * p[1] + vp[9] * p[2] + vp[13]) / w * 0.5) * G.H, G.H * 0.5 * c.proj[5] * ps / w]; };      // [x px, y px, px per world unit]
-      nP = 0; nS = 0;
+      nP = 0; nS = 0; st.lens = null;
       const eyes = core.eyes.map((e) => ({ p: tw(e.c), open: e.open, gaze: e.gaze })), ring = core.mouth.ring, NR = ring.length / 3;
       let mcx = 0, mcy = 0, mcz = 0; for (let k = 0; k < NR; k++) { mcx += ring[k * 3] / NR; mcy += ring[k * 3 + 1] / NR; mcz += ring[k * 3 + 2] / NR; }
       const mouthH = [mcx, mcy, mcz], mouth = tw([mcx, mcy, mcz + 0.05]), mOpen = core.mouth.open, chin = tw([0, -1.72 - 0.62 * L.jaw, 0.30]), faceC = tw([0, -0.42, 0.2]);
@@ -798,13 +998,17 @@
 
       // ---- THE BOSS FIGHT
       HUD.missiles.length = 0; HUD.strikes.length = 0;
-      if (B) bossDraw(B, { tw, scr, put, eyes, mouth, mouthH, faceC, sc, ps, t, dt, hw: hw / ps, hh: hh / ps, VIEW, fire, beat, c, fk });
+      const noseW = core.coarse && core.coarse.length > 5 ? tw([core.coarse[3], core.coarse[4], core.coarse[5]]) : tw([mcx, mcy + 0.55, mcz]);
+      st.hudCore = 0;      // (review fix I1: set by the beam in bossDraw, handed to the HUD after the anchors are rebuilt below)
+      if (B) bossDraw(B, { tw, scr, put, splat, eyes, mouth, mouthH, faceC, sc, ps, t, dt, hw: hw / ps, hh: hh / ps, VIEW, fire, beat, c, fk, nose: noseW });
       else { st.seen.clear(); st.stageSeen = 'whole'; st.endSeen = null; st.text = null; }
       // ---- HAND PUPPETS
       if (st.hands) puppetsDraw(st.hands, { put, t, dt, VIEW, faceC, c, sc });
 
       // ---- pops for the HUD (screen places), anchors
       const m2 = scr(st.eat ? mE : mouth), f2 = scr(faceC); HUD.anchors = { mouth: [m2[0], m2[1]], face: [f2[0], f2[1]], unit: f2[2] };
+      if (B) { const eT = Math.min(...eyes.map((e) => scr(e.p)[1])), fT = scr(tw([0, 0.62, 0.15]))[1]; HUD.anchors.top = Math.min(fT, eT - 0.5 * f2[2] * sc); HUD.anchors.bot = scr(chin)[1]; }      // (look round 4, in a fight: how far up and down his face goes, so the stage words keep off it)
+      if (st.hudCore > 0) HUD.anchors.core = st.hudCore;      // (review fix I1, Dec 3: the beam's white core; it was set before this object was rebuilt, so the HUD never saw it)
       // ---- draw: the field first (goo covers, fire adds), then the light points
       gl.bindVertexArray(null);
       if (nS > 0) {
@@ -823,6 +1027,7 @@
         gl.bindBuffer(gl.ARRAY_BUFFER, GLS.ptBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ptData.subarray(0, nP * 7));
         GLS.pPts.use().u('uViewProj', vp).u('uPx', G.H * 0.066 * ps); gl.bindVertexArray(GLS.ptVao); gl.drawArrays(gl.POINTS, 0, nP);
       }
+      if (GLS.lens && (st.boss || st.lensWarm)) { lensPass(G, t, st.lensWarm || !st.boss || !st.lens || !st.lens.on ? null : st.lens); st.lensWarm = 0; }      // (round 4: the lens, made in the intro; round 6: in a fight the last pass over the scene on EVERY frame, at no strength outside the beam: no overflowed pixel reaches the bloom or the tonemap)
       gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null);
       st.counts = { points: nP, splats: nS };
     }
@@ -883,6 +1088,115 @@
         for (const e of eyes) { for (let i = 0; i <= 46; i++) { const f = i / 46, x = lerp(e.p[0], to[0], f), y = lerp(e.p[1], to[1], f), z = lerp(e.p[2] + 0.3, to[2], f), fl = 0.75 + 0.25 * Math.sin(t * 70 + i * 0.9); put(x, y, z, 14 * fl, (9 + 4 * ht) * fl, (6 + 5 * ht) * fl, 1.5); put(x, y, z, fire[0] * 2.4, fire[1] * 2.0 * (1 - 0.5 * L_demon()), fire[2] * 2.0, 5.0); } }
         put(to[0], to[1], to[2], 22, 16, 9, 6); if (rnd() < 0.6) spawn(SPARK, to[0], to[1], to[2], (rnd() - 0.5) * 3, (rnd() - 0.5) * 3, 0, 0.4, 0.8, lerp3(fire, WHITE, 0.4), 0);
       } else st.laserOn = false;
+      // V9 (his note of Nov 26; look round 2 of Nov 27): OUT OF THE MASK'S MOUTH, on keys: a volley of missiles, the HYPER BEAM and its charge.
+      // Everything here is made of the stage's soft points (their size is in world units): laid closer together than half their own
+      // width they are one continuous light, which is how the streaks and the beam's body are drawn.
+      {
+        const v9 = B.v9 || null, hy = v9 && v9.hyper ? v9.hyper : null, mz = mouth[2] + 0.3, GG = X.c.G;
+        const SZ = 0.5 * X.c.proj[5] / 0.066, putW = (x, y, z, r, g, b, wd) => put(x, y, z, r, g, b, wd * SZ);      // (a point's size as its width in the world)
+        if (!st.volSeen) st.volSeen = new Map();
+        if (st.dbgVol) st.dbgFace = { eyes: eyes.map((e) => scr(e.p)), nose: X.nose ? scr(X.nose) : null, mouth: scr(mouth), sc };      // (tests only: where his eyes, nose and mouth are on the picture)
+        for (const v of B.volleys || []) {
+          if (!st.volSeen.has(v.id)) { st.volSeen.set(v.id, 0); if (st.volSeen.size > 16) st.volSeen.delete(st.volSeen.keys().next().value); cue(t, 'pop', 1.1); cue(t, 'whoosh', 0.9, 0.35); burst([mouth[0], mouth[1], mz], 46, 3.4, lerp3(fire, WHITE, 0.5), { size: 1.0, life: 0.35 }); st.kickV = Math.max(st.kickV, 0.35); }
+          const first = v.landed && st.volSeen.get(v.id) === 0;
+          if (v.age < 0.14) { const f = 1 - v.age / 0.14; putW(mouth[0], mouth[1], mz, 1.6 * f, 1.0 * f, 0.5 * f, 0.4 * sc + 0.4 * sc * f); putW(mouth[0], mouth[1], mz, 0.3 * f, 0.07 * f, 0.03 * f, 1.4 * sc * f); }      // the mouth flare of the launch
+          if (v.age < 0.3) { const u = v.age / 0.3, rr = (0.15 + 0.7 * Math.pow(u, 0.6)) * sc, f = (1 - u) * (1 - u); for (let q = 0; q < 160; q++) { const an = q / 160 * 6.2832; putW(mouth[0] + Math.cos(an) * rr, mouth[1] + Math.sin(an) * rr * 0.24, mz, 2.6 * f, 1.8 * f, 0.9 * f, 0.045 * sc); } }      // (round 4) a flat hot ring thrown out of the mouth
+          v.shots.forEach((sh, i) => {
+            const to = tw(sh.to);
+            if (v.landed) { if (first) { burst(to, 80, 3.8, lerp3(fire, WHITE, 0.4), { size: 1.3, life: 0.6 }); putW(to[0], to[1], to[2], 2, 1.3, 0.7, 0.6 * sc); (st.volHits || (st.volHits = [])).push({ t0: t, p: to.slice() }); if (st.volHits.length > 24) st.volHits.shift(); } return; }
+            const k = clamp(v.k * 1.12 - i * 0.025), bow = (i % 2 ? 1 : -1) * 0.4 * sc; if (k <= 0) return;
+            const at = volleyPath([mouth[0], mouth[1], mz], to, faceC, sc, Math.abs(to[0] - mouth[0]) < 0.4 * sc ? (i % 2 ? 1 : -1) : 0); void bow;      // (look round 3: out to the side first, never across his eyes, nose, mouth)
+            const p = at(k); if (st.dbgVol) st.dbgVol.push({ id: v.id, i, k, s: scr(p), end: scr(to) });
+            const fl = 0.8 + 0.2 * Math.sin(t * 47 + i * 2.3 + v.id);      // (round 4) the head: white-hot core, gold body, a crimson corona that flickers, a small sparkle
+            putW(p[0], p[1], p[2], 12, 10.5, 8, 0.15 * sc); putW(p[0], p[1], p[2], 4.2 * fl, 2.2 * fl, 0.8 * fl, 0.3 * sc); putW(p[0], p[1], p[2], 1.8 * fl, 0.4 * fl, 0.12 * fl, 0.75 * sc);
+            for (let gq = 1; gq <= 5; gq++) { const o2 = gq * 0.04 * sc, b2 = 1.8 * (1 - gq / 6) * (1 - gq / 6) * fl; putW(p[0] + o2, p[1], p[2], b2, 0.85 * b2, 0.6 * b2, 0.035 * sc); putW(p[0] - o2, p[1], p[2], b2, 0.85 * b2, 0.6 * b2, 0.035 * sc); putW(p[0], p[1] + o2, p[2], b2, 0.85 * b2, 0.6 * b2, 0.035 * sc); putW(p[0], p[1] - o2, p[2], b2, 0.85 * b2, 0.6 * b2, 0.035 * sc); }
+            for (let j = 1; j < 60; j++) {                                // its tail: one unbroken hot line that cools into drifting embers
+              const kk = k - j * 0.007; if (kk <= 0) break; const q = at(kk), f = 1 - j / 60, far = 1 - f, jx = (h1(v.id * 3.1 + i * 7.7 + j * 1.3) - 0.5) * 0.3 * sc * far * far, jy = (h1(v.id * 5.3 + i * 2.9 + j * 2.1) - 0.5) * 0.3 * sc * far * far + 0.12 * sc * far * far;
+              putW(q[0] + jx, q[1] + jy, q[2], (1.2 + 6 * f * f) * f, (0.16 + 3.2 * f * f * f) * f, (0.07 + 1.4 * f * f * f) * f, (0.09 + 0.1 * far) * sc);
+              if (j % 2 === 0 && j < 44) { const an = j * 0.55 - t * 30 + i * 1.7, rq = 0.055 * sc * (0.5 + far); putW(q[0] + Math.cos(an) * rq, q[1] + Math.sin(an) * rq, q[2], 2.6 * f, 1.7 * f, 0.6 * f, 0.04 * sc); }      // (round 4) a corkscrew of sparks round the tail
+            }
+          });
+          if (first) { st.volSeen.set(v.id, 1); cue(t, 'bang', 0.9); st.kickV = Math.max(st.kickV, 0.5); }
+        }
+        for (const hit of st.volHits || []) {      // (round 4) each hit: a white flash, a shockwave ring, a ball of fire that cools to crimson
+          const a = t - hit.t0, P = hit.p; if (a < 0 || a > 0.6) continue;
+          if (a < 0.08) { const f = 1 - a / 0.08; putW(P[0], P[1], P[2], 7 * f, 6 * f, 4.4 * f, 0.5 * sc); }
+          const u = a / 0.6, rr = (0.1 + 0.5 * Math.pow(u, 0.5)) * sc, fr = (1 - u) * (1 - u); for (let q = 0; q < 150; q++) { const an = q / 150 * 6.2832; putW(P[0] + Math.cos(an) * rr, P[1] + Math.sin(an) * rr, P[2], 2.4 * fr, 1.5 * fr, 0.6 * fr, 0.04 * sc); }
+          for (let q = 0; q < 7; q++) { const an = q * 0.9 + hit.t0 * 3, o2 = (0.08 + 0.25 * u) * sc; splat(P[0] + Math.cos(an) * o2, P[1] + Math.sin(an) * o2 + 0.15 * sc * u, P[2], (0.35 + 0.3 * u) * sc, 0, 0.75 * (1 - u) * (1 - 0.3 * u), 0); }
+        }
+        // THE CHARGE: energy RUSHING into the mouth from the whole frame: solid streaks of light (a hot core, a soft halo), stretched by
+        // their own speed, faster and longer the closer they are; arcs jump from them to the face; the face is lit from inside; one hot
+        // ring closes in; the core goes from crimson to white-hot; the shake builds
+        const c = hy && hy.charging ? clamp(hy.charge) : 0;
+        if (c > 0) {
+          if (!st.hyOn || Math.floor(t * 4) !== Math.floor((t - dt) * 4)) cue(t, 'whine', 0.6 + 0.8 * c, 0.3);
+          st.hyOn = true; st.kickV = Math.max(st.kickV, 0.18 + 0.95 * c * c);
+          // (look round 5: every streak comes in from BELOW and the sides: far out it runs in low from the side, near the face it curves
+          // under the jaw and up into the mouth from beneath; nothing of the charge is ever above the mouth's line, so never across his
+          // eyes or his cheeks. putC = putW, and the tests' record of where each point went.)
+          const putC = st.dbgChg ? (x, y, z, r, g, b2, wd) => { st.dbgChg.push(scr([x, y, z])); putW(x, y, z, r, g, b2, wd); } : putW;
+          const way = (i, R) => { const aFar = 0.05 + 0.55 * h1(i * 3.71), aNear = 0.95 + 0.5 * h1(i * 5.17), k = Math.pow(clamp((R - 0.7 * sc) / (2.6 * sc)), 0.8), an = aNear + (aFar - aNear) * k; return [(i % 2 ? 1 : -1) * Math.cos(an), -Math.sin(an)]; };
+          const NS = Math.round(56 + 70 * c), heads = [], STEP = 0.02 * sc;
+          for (let i = 0; i < NS; i++) {
+            const h = h1(i * 3.71), h2 = h1(i * 9.13), ph = (t * (0.7 + 1.7 * c) * (0.6 + 0.8 * h) + h2) % 1, R0 = (3.5 + 5.5 * h2) * sc;
+            const e = Math.pow(ph, 2.4), len = Math.min(2.4 * sc, R0 * (0.04 + 0.26 * ph) * (0.6 + 0.8 * c)), q = (0.35 + 0.65 * c) * (0.2 + 0.8 * ph) * (1 - ss(0.9, 0.99, ph));
+            const Rh = R0 * (1 - e), n = Math.max(6, Math.min(110, Math.ceil(len / STEP))), wd = (0.05 + 0.035 * c) * sc;
+            for (let j = 0; j < n; j++) { const f = 1 - j / n, R = Rh + len * j / n, d = way(i, R); putC(mouth[0] + d[0] * R, mouth[1] + d[1] * R, mz, (1.0 + 1.7 * c * f) * q * f, (0.15 + 1.4 * c * c * f * f) * q * f, (0.06 + 1.1 * c * c * f * f) * q * f, wd * (0.6 + 0.4 * f)); if (j % 5 === 0) putC(mouth[0] + d[0] * R, mouth[1] + d[1] * R, mz, 0.11 * q * f, 0.016 * q * f, 0.007 * q * f, wd * 4.5); }
+            if (i % 8 === 0 && ph > 0.25 && ph < 0.9 && Rh < 2.6 * sc) { const d = way(i, Rh); heads.push([mouth[0] + d[0] * Rh, mouth[1] + d[1] * Rh]); }
+          }
+          const tick = Math.floor(t * 22), arcs = Math.round(2 + 7 * c);                  // the arcs: from a streak near the face up into the mouth, new every other frame
+          for (let k = 0; k < arcs && heads.length; k++) {
+            const s0 = tick * 13.7 + k * 5.1, a = heads[Math.floor(h1(s0) * heads.length) % heads.length], b = [mouth[0] + (h1(s0 + 2) - 0.5) * 0.4 * sc, mouth[1] - 0.04 * sc];
+            const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, n = Math.max(20, Math.min(260, Math.ceil(l / (0.011 * sc)))); let o0 = 0, o1 = 0;
+            for (let j = 0; j <= n; j++) { const qq = j / n, seg = Math.floor(qq * 9), fr = qq * 9 - seg; if (j === 0 || fr < 9 / n) { o0 = seg === 0 ? 0 : (h1(s0 + seg * 2.3) - 0.5) * 0.6 * sc * Math.sin(seg / 9 * 3.1416); o1 = seg >= 8 ? 0 : (h1(s0 + (seg + 1) * 2.3) - 0.5) * 0.6 * sc * Math.sin((seg + 1) / 9 * 3.1416); } const off = o0 + (o1 - o0) * fr; putC(a[0] + dx * qq + nx * off, Math.min(a[1] + dy * qq + ny * off, mouth[1] - 0.02 * sc), mz, 2.6, 1.9 + 1.0 * c, 1.4 + 1.3 * c, (0.035 + 0.02 * c) * sc); }
+          }
+          { const ph = (t * (0.8 + 1.4 * c)) % 1, rr = (3.3 - 2.9 * ph * ph) * sc, f = (0.3 + 0.7 * c) * Math.sin(ph * 3.1416); for (let i = 0; i < 300; i++) { const an = Math.PI * (1.06 + 0.88 * i / 299), wob = 1 + 0.02 * Math.sin(an * 11 + t * 40); putC(mouth[0] + Math.cos(an) * rr * wob, mouth[1] + Math.sin(an) * rr * 0.8 * wob, mz, 1.5 * f, (0.3 + 0.55 * c) * f, (0.12 + 0.4 * c) * f, (0.07 + 0.05 * c) * sc); } }      // one hot arc closing in on the mouth from below (round 5: not round the face), an unbroken line
+          const fl = 0.72 + 0.28 * Math.sin(t * (34 + 46 * c)) * Math.sin(t * 13.7);
+          putW(mouth[0], mouth[1], mz, 0.2 * fl * (0.3 + c), 0.04 * fl * (0.3 + c), 0.02 * fl * (0.3 + c), (1.6 + 1.6 * c) * sc);        // the face lit from inside
+          putW(mouth[0], mouth[1], mz, 1.5 * fl * (0.45 + c), (0.22 + 1.4 * c * c) * fl, (0.12 + 1.2 * c * c) * fl, (0.3 + 0.5 * c) * sc);        // the core
+          putW(mouth[0], mouth[1], mz, 2.6 * c * fl, 2.6 * c * fl, 2.4 * c * fl, (0.1 + 0.22 * c) * sc);
+          if (c >= 0.999) { const pu = 0.55 + 0.45 * Math.sin(t * 26), L = (0.5 + 0.2 * pu) * sc; for (let j = -60; j <= 60; j++) { const qq = j / 60, f = (1 - Math.abs(qq)) * pu; putC(mouth[0] + qq * L, mouth[1], mz, 3 * f, 2.8 * f, 2.4 * f, (0.03 + 0.07 * f) * sc); if (j >= 0 && j % 2 === 0) putC(mouth[0], mouth[1] - qq * L * 1.8, mz, 3 * f, 2.8 * f, 2.4 * f, (0.03 + 0.05 * f) * sc); } }      // full: a pulsing "ready" spike (round 5: across the lips and DOWN, never up over the nose)
+        } else st.hyOn = false;
+        // THE BEAM (look round 5, the lead's gate: "straight at the camera"): we look DOWN ITS BARREL. The vanishing point is the mouth:
+        // a white-hot core disc there (it swells when it fires, then holds and throbs; under about a third of the picture's height
+        // across), round it bands of fire (gold, orange, crimson) whose churning edge rushes out from the mouth in EVERY direction
+        // until it is past the frame's edges; shockwave rings come at us (growing ever faster and thicker, fading as they leave the
+        // frame); speed streaks, sparks and embers fly out of the mouth and grow as they come. The lens pass draws all of that over
+        // the scene (LENS_FS, from hyperLens()); on the scene itself is only the light it throws back: the eyes glow through it and a
+        // hot rim of light lies on the brows. When it lets go its back rushes out after its front (it passes us), the core dies to a
+        // smoulder at the mouth and a burnt rim glows round the frame's edges as it cools. At the same moment the 2D layer cracks
+        // CHAT's bar with lightning wherever the bars sit (hud().bolt: where the piece it took was).
+        const sp = mvs.special, ba = sp && sp.name === 'hyper' && sp.age !== null && sp.age !== undefined ? sp.age : -1;
+        st.lens = null;
+        if (ba >= 0 && ba < HY_AFTER) {
+          const pw = clamp(sp.power || 1, 0.15, 1), Wp = GG.W, Hp = GG.H, M = [mouth[0], mouth[1], mz], mS = scr(M);
+          const start = t - ba;
+          if (st.hyStart === undefined || Math.abs(st.hyStart - start) > 0.2) {      // (its first frame: once, however the frames fall)
+            st.hyStart = start;
+            cue(t, 'hyper', 1.3 + 0.9 * pw, 0.9); cue(t, 'boom', 1.2 + pw); st.kickV = Math.max(st.kickV, 2.2); pop(t, 'HYPER BEAM', null, 'stage');
+            const hp1 = B.chat ? B.chat.hp : 1, hp0 = st.chatHp0 === undefined ? hp1 : Math.max(hp1, st.chatHp0), dmg = hp0 - hp1;
+            st.bolt = { t0: t, x01: dmg > 0.002 ? (hp0 + hp1) / 2 : hp1, dmg, power: pw, seed: 1 + Math.floor(rnd() * 99999) };
+          }
+          const L = hyperLens(ba, t, pw, mS[0], mS[1], Wp, Hp);
+          st.hudCore = L.live ? CORE_R * Hp : 0;      // (the white core's most: the HUD keeps the stage words and missile pictures off it; put in the anchors below, once they are made for this frame)
+          st.lens = L; st.beamDbg = { at: t, W: Wp, H: Hp, mouth: [mS[0], mS[1]], E: L.E, Rw: L.Rw, Rf: L.Rf, Rin: L.Rin, f: L.f, ag: L.ag, rings: L.rings.slice(), ringA: L.ringA.slice() };
+          if (L.f > 0.01) for (const e of eyes) {      // the light it throws back: the eyes glow through it, a hot rim of light on each brow
+            const k = L.f * (0.82 + 0.18 * Math.sin(t * 37 + e.p[0] * 9)), z = e.p[2] + 0.15;
+            putW(e.p[0], e.p[1], z, 2.2 * k, 1.8 * k, 1.2 * k, 0.15 * sc); putW(e.p[0], e.p[1], z, 0.7 * k, 0.22 * k, 0.06 * k, 0.55 * sc);
+            for (let j = -14; j <= 14; j++) { const v = j / 14, bb = k * (1 - 0.55 * v * v); putW(e.p[0] + v * 0.32 * sc, e.p[1] + (0.27 - 0.07 * v * v) * sc, z, 2.4 * bb, 1.5 * bb, 0.55 * bb, 0.045 * sc); }
+          }
+          if (L.ag > 0.005) {      // the afterglow at the mouth: it smoulders and drips embers (down, never up over his face)
+            const fl2 = 0.75 + 0.25 * Math.sin(t * 23) * Math.sin(t * 7.3), k = L.ag * fl2 * (1 - 0.5 * L.cool);
+            // (review: every emitter of the stage keeps under the line between his nose and his mouth: the smoulder sits a little low, the embers drop)
+            const cw = X.nose ? 0.5 * (X.nose[1] + mouth[1]) : mouth[1] + 0.25 * sc, sy = Math.min(M[1] - 0.03 * sc, cw - 0.2 * sc), ey = Math.min(M[1] - 0.05 * sc, cw - 0.1 * sc);
+            putW(M[0], sy, M[2], 1.8 * k, 0.55 * k, 0.12 * k, 0.18 * sc); putW(M[0], sy, M[2], 1.4 * k, 0.9 * k, 0.5 * k, 0.08 * sc);
+            if (st.dbgBeam) st.dbgBeam.push({ at: t, kind: 'smoulder', s: scr([M[0], sy + 0.18 * sc, M[2]]), clear: scr([M[0], cw, M[2]]) });
+            if (rnd() < 0.7 * L.ag) { const ex = M[0] + (rnd() - 0.5) * 0.3 * sc; spawn(SPARK, ex, ey, M[2], (rnd() - 0.5) * 0.8, -(0.3 + 0.9 * rnd()), 0.05 + 0.15 * rnd(), 0.5 + 0.6 * rnd(), 0.6 + 0.5 * rnd(), lerp3(fire, WHITE, 0.25), 0); if (st.dbgBeam) st.dbgBeam.push({ at: t, kind: 'ember', s: scr([ex, ey, M[2]]), clear: scr([ex, cw, M[2]]) }); }
+          }
+          st.kickV = Math.max(st.kickV, 1.5 * (1 - clamp(ba / 0.55)) + 0.3 * L.f);      // (and a rumble while it holds)
+        }
+        st.chatHp0 = B.chat ? B.chat.hp : 1;
+      }
       // the scream: rings thrown out of the mouth
       if (mvs.scream && mvs.scream.age !== null && mvs.scream.age !== undefined && mvs.scream.age < 1.0) {
         const a = mvs.scream.age; if (a < dt * 1.5) { cue(t, 'scream', 1.2, 0.9); st.kickV = 1.0; }
@@ -1077,6 +1391,7 @@
         chewing: e && e.wait && !e.word && !e.wantGulp && e.chewT !== null && e.wordT === null && e.gulpT === null ? { a: ss(0.5, 0.9, t - e.chewT), u: t - e.chewT } : null,
         verdict: e && wu >= 0 && e.gulpT === null ? { word: e.word, title: e.title, u: wu, a: ss(0.30, 0.65, wu) * (e.suckT !== null ? 1 - ss(0, 0.25, t - e.suckT) : 1), top: HUD.vbox ? HUD.vbox[0] : null, bottom: HUD.vbox ? HUD.vbox[1] : null } : null,
         colour: st.own, fire: st.fire || GOLD, gifters: HY ? HY.names() : null,
+        bolt: B && st.bolt && t - st.bolt.t0 < 1.6 ? { u: t - st.bolt.t0, x01: st.bolt.x01, dmg: st.bolt.dmg, power: st.bolt.power, seed: st.bolt.seed } : null,      // (look round 3: the hyper beam's hit on CHAT's bar)
       };
     }
     function cuesBetween(a, b) { return st.cues.filter((c) => c.t >= a && c.t < b); }
@@ -1130,7 +1445,7 @@
     for (const o of order.slice(1)) { const dd = Math.min(Math.abs(o.i - order[0].i), 12 - Math.abs(o.i - order[0].i)); if (o.w > order[0].w * 0.08 && dd >= 2) { out.push(lin(bins[o.i])); break; } }
     return out;
   }
-  const api = { create, RANKS, MOVES, FLASH_GAP, WORDS, EAT, TIER, wordBox, eatFlashes, coverColours, coloursOf, warmColours, warmHue };
+  const api = { create, RANKS, MOVES, FLASH_GAP, WORDS, EAT, TIER, wordBox, eatFlashes, coverColours, coloursOf, warmColours, warmHue, hyperLens, tunnelMean, volleyPath, HY: { HOLD: HY_HOLD, END: HY_END, AFTER: HY_AFTER, CORE_R, RING_EVERY } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.VTMaskV8 = api;
 })(typeof globalThis !== 'undefined' ? globalThis : self);

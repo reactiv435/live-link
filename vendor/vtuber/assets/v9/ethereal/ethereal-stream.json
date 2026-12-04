@@ -1,0 +1,14 @@
+{
+ "sphere": {
+  "file": "ethereal-stream-sphere.webp",
+  "frames": 48,
+  "cols": 8,
+  "rows": 6,
+  "w": 320,
+  "h": 320,
+  "ortho": 1.6,
+  "loop": true
+ },
+ "channels": "r = the first colour, g = the second, b = white-hot; sRGB-coded light, black = nothing",
+ "note": "round 9: only the ball of lightning ships; the river, the burst and the mist bakes were dropped (tools/v9/blender_bake_ethereal.py can still make them)"
+}

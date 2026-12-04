@@ -26,6 +26,7 @@
   function ownSound(now) {
     let v = 0;
     try { v = S.mask ? Number(S.mask.stats().sfxLevel) || 0 : 0; } catch (e) { v = 0; }
+    if (MS.scene) { try { v = Math.max(v, Number(MS.scene.level()) || 0); } catch (e) { /* no missile sound then */ } }      // V9 GIFT MISSILES: its launches and booms are this page's own sounds too
     if (v > 0.01) ownSoundUntil = now + 280;
     return now < ownSoundUntil;
   }
@@ -48,9 +49,13 @@
   const active = () => !!(S.a && S.a.on && S.a.mask);
   const BURN = !!(L && L.v9Shows && L.v9Shows('bgburn'));   // V9 INTEGRATION: a change of background burns in behind a scan line while js/logic.js V9_SHOW names 'bgburn'
   const SP = window.VTShowPage || null;                    // V9 show opening (js/v9-show-page.js; not loaded or ?showopen=0 = none of it)
+  const TF = window.VTFaceTfPage || null;                  // V9 transforms between faces (js/v9/face-tf-page.js; not loaded or ?tf=0 = none of it)
   // COUNTDOWN MUSIC (js/v9-countdown-music.js): while his countdown song plays, the Mask hears it from this page (WebAudio), not the loopback
   if (SP && SP.onMusic) SP.onMusic((f) => onAudio({ s: 'pc', own: true, f: [f.bass, f.mid, f.high, f.beat, f.kick, f.hit, f.level, f.bright] }));
+  const TH = window.VTThemePage || null;                   // V9 COLOURS: the colour theme + the beat strobe (js/v9-theme-page.js; not loaded or ?theme=0 = none of it)
   const SG = { status: () => (window.VTSignLayer && window.VTSignLayer.status ? window.VTSignLayer.status() : null) };      // V9 show sign + live overlay (js/v9-sign-layer.js, loaded after this file)
+  // V9 ROLL CALL (js/v9/rollcall-board.js): the board's layer, made on the first roll call event (null until then: nothing on the page)
+  const RC = { layer: null, off: false, get: () => RC.layer || (RC.layer = window.VTRollcall && window.VTRollcall.layer ? window.VTRollcall.layer() : null) };
 
   // ---------------------------------------------------------------- V8: the puppet show (V8-PHASE2.md section A)
   // The show's brain (js/v8-show.js) runs HERE, next to the Mask: this page gets the tracker's raw face, the mic level,
@@ -119,6 +124,7 @@
       } else if (x.do === 'songOff') { V8.airId = ''; try { m.songOff(); } catch (e) { /* nothing on */ } }
       else if (x.do === 'over') { V8.over = { zoom: x.zoom || 0, colour: x.colour || '', until: performance.now() + (x.secs || 20) * 1000, ck: S.applied.colourOwn || '' }; S.applied.place = S.applied.colour = undefined; apply(); }
       else if (x.do === 'flare') { try { m.flare(); } catch (e) { /* no stage */ } }
+      else if (x.do === 'galaxy') galaxyKey(x.name);      // V9 GALAXY: his key (the window's O / D / N, LIVE Link's Ctrl+Alt+9)
     }
   }
   /** once per drawn frame, before the Mask draws: the show steps, the Mask is fed; what changed is told to the window */
@@ -127,7 +133,8 @@
     const b = performance.now();
     if (V8.over && now > V8.over.until) { V8.over = null; S.applied.place = S.applied.colour = undefined; apply(); }
     let st = null;
-    try { st = show.step(m.clock()); const acts = show.takeActs(); if (acts.length) v8Acts(acts, m); } catch (e) { S.error = 'the puppet show: ' + String(e && e.message ? e.message : e).slice(0, 120); }
+    try { show.settings({ viz: look.mode === 'visualizer' });      // (V9: no mouth missiles / hyper beam while the Visualizer hides the face)
+      st = show.step(m.clock()); const acts = show.takeActs(); if (acts.length) v8Acts(acts, m); } catch (e) { S.error = 'the puppet show: ' + String(e && e.message ? e.message : e).slice(0, 120); }
     V8.costMs += (performance.now() - b - V8.costMs) * 0.05;
     if (!st) return;
     V8.status = st;
@@ -136,15 +143,45 @@
     if (key !== V8.key && now - V8.ackAt > 200) { V8.key = key; V8.ackAt = now; ack(); }
   }
   const MOVES8 = ['goo', 'fire', 'melt', 'crack', 'eat'];
+  const FIGHT_DUCK = 0.55;      // V9: how loud the fight's own sounds are while a song plays (1 = as tuned between songs): under the music, never louder
   function ack() { const a = S.a; if (!a || !a.mask || Boot.MANUAL) return; Boot.send({ t: 'avatar-ack', ready: true, on: a.on, character: a.character, mask: window.VTMaskPage.status(), fps: S.fps, w: canvas.width, h: canvas.height, at: Date.now() }); }
+
+  // ---------------------------------------------------------------- V9 BOSS MUSIC (js/v9/boss-music.js, the "Boss music" switch)
+  // His "Mortis Rex" under a boss fight while NO song is on air (the director's status: a fight in its intro or on, song
+  // false, and that "no song" from LIVE Link itself, fresh: songSrc 'link'. Stale or unknown = silent, review fix I2: while it
+  // plays the ear below is deaf, so only LIVE Link can say his song started; it also gives way to this page's countdown song). Asked on every frame (draw) and on a timer (bossMusicTick): the draw loop stops while the Mask is off or the page
+  // is hidden, and it must still fade out then. Hidden = the page itself (visibilitychange) or OBS hiding / taking the
+  // source off air (obsSourceVisibleChanged / obsSourceActiveChanged, OBS's browser-source events). While it can be heard,
+  // and half a second after, the Mask's ear gets nothing (bossHeard): it must never take its own music for his song (that
+  // would make it give way to itself, and with "Fights during music" off it would end the fight).
+  const BM = window.VTBossMusic || null;
+  const BMS = { p: null, until: 0, doc: true, obsVis: true, obsAct: true };
+  const pageShown = () => BMS.doc && BMS.obsVis && BMS.obsAct;
+  function bossMusicTick() {
+    if (!BM) return;
+    try {
+      const w = BM.wants({ on: S.a && S.a.v8 ? S.a.v8.bossMusic : undefined, mask: active(), visible: pageShown(), status: V8.status, music: !!(SP && SP.musicOwns && SP.musicOwns()) });      // (music: his countdown song plays from this page: it gives way)
+      if (!BMS.p) { if (!w.want) return; BMS.p = BM.create(); }      // (nothing loads, no sound card is opened, until a fight wants it)
+      BMS.p.set(w.want, w.why);
+      if (BMS.p.audible()) BMS.until = performance.now() + 500;
+    } catch (e) { /* silent: never an error out of the music */ }
+  }
+  const bossHeard = (now) => now < BMS.until;
+  if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => { BMS.doc = document.visibilityState !== 'hidden'; bossMusicTick(); });      // (a page always has it; the other tracks' tests load this file with a bare document)
+  window.addEventListener('obsSourceVisibleChanged', (e) => { BMS.obsVis = !(e && e.detail && e.detail.visible === false); bossMusicTick(); });
+  window.addEventListener('obsSourceActiveChanged', (e) => { BMS.obsAct = !(e && e.detail && e.detail.active === false); bossMusicTick(); });
+  window.addEventListener('pagehide', () => { try { if (BMS.p) BMS.p.stopNow(); } catch (e) { /* going away */ } });
+  setInterval(bossMusicTick, 250);
 
   // ---------------------------------------------------------------- V9 CAMERA MODE (mask/mask-cam.js, V9-PHASE2-SHOW.md item 1)
   // `camMode` in the avatar message (V9 INTEGRATION: it was `maskCam: true`; `maskCam` is the smart camera's field): his real camera is the picture. The Mask's canvas fades out (this page is see-through
   // under it, so his camera shows), and only the effects are drawn, on a see-through canvas of their own that is NEVER
   // mirrored (it must sit on the camera picture viewers see). Nothing here runs until the message asks for it.
-  // While it is on, the puppet show (V8) rests: events go straight to the effects (its fights on his face come later).
+  // While it is on, the puppet show's moves and votes rest (the Mask is not drawn); its BOSS FIGHT runs, on his real face
+  // (V9-BOSS-FACE.md): js/v9/boss-cam.js draws it on the effects layer, js/v9/boss-hands.js turns his hands into the swat,
+  // the palm blast and the face laser (it needs the gesture reader of branch v9-hands on the page: window.VTHandGestures).
   const camEl = document.getElementById('maskcam');
-  const CAM = { c: null, on: false, op: '', show: 0, ak: '' };
+  const CAM = { c: null, on: false, op: '', show: 0, ak: '', bc: null, bh: null, g: null, hr: null, hrAt: -1e9, gc: null };
   function camApply(a, m) {
     const want = a.camMode === true;
     if (!CAM.c) {
@@ -153,11 +190,17 @@
       camEl.width = canvas.width; camEl.height = canvas.height;
       if (!c.layer(camEl)) return;
       CAM.c = c; CAM.on = false; CAM.ak = ''; CAM.show = a.camShow || 0;
+      // the fight on his real face: its layer hangs on camera mode's; a viewer's picture is used once it has really loaded
+      if (window.VTBossCam) { try { CAM.bc = window.VTBossCam.create({ avatarOf: (v) => { const p = V8.pics.get(v.id); return p && p.state === 'ok' ? p.c : null; } }); CAM.bc.attach(c); } catch (e) { CAM.bc = null; } }
+      CAM.bh = window.VTBossHands ? window.VTBossHands.create() : null; CAM.g = window.VTHandGestures ? window.VTHandGestures.create() : null;
+      // V9 GALAXY: his galaxy and the deck's Hand effect on his real camera (js/v9/galaxy-cam.js): it hangs on camera mode's layer too
+      if (window.VTGalaxyCam) { try { CAM.gc = window.VTGalaxyCam.create({ host: () => (GX.gx && GX.of === S.mask ? GX.gx : null), hands: () => (S.mask && typeof S.mask.handsState === 'function' ? S.mask.handsState() : null) }); CAM.gc.attach(c); } catch (e) { CAM.gc = null; } }
     }
     const c = CAM.c, ak = JSON.stringify(a.camAlign || null);
     if (CAM.ak !== ak) { CAM.ak = ak; c.align(a.camAlign || null); }
     // (camera mode already on when the page comes up: the Mask is never shown first, so there is nothing to fade from)
     // (V9 INTEGRATION, the pair v9-cam x v9-sign, review I2: camera mode switching holds what the Mask's 2D layer shows right now (a vote, the fight, an eat), so the sign does not stay aside for it; off counts them all again)
+    if (want && !CAM.on && SP && SP.rest) { try { SP.rest(canvas); } catch (e) { /* no show layer */ } }      // V9 FREEZE (fix round 2): camera mode comes on: a change of background still waiting is simply made, a burn still up is put away (never a still Mask over his camera)
     if (want !== CAM.on) { CAM.on = want; c.set(want, m.clock() - (want && !S.drawnOnce ? 5 : 0)); if (want && SP && SP.musicStop) SP.musicStop(); if (window.VTSignLayer && window.VTSignLayer.clearTriggers) window.VTSignLayer.clearTriggers(want); }      // (V9 INTEGRATION, the pair v9-cam x countdown music: camera mode on mid-countdown, the Mask and its card fade, so its song fades too, 0.5 s, as when the Mask is switched off)
     const sh = a.camShow || 0;
     if (sh !== CAM.show) { CAM.show = sh; if (want) c.showAlign(m.clock(), 8); }      // the Align button: a thin outline on his tracked face for 8 s
@@ -166,7 +209,7 @@
   function camFade(m) {
     if (!CAM.c) return;
     const k = CAM.c.k(m.clock()), op = k <= 0 ? '' : String(Math.round((1 - k) * 1000) / 1000);
-    if (op !== CAM.op) { CAM.op = op; canvas.style.opacity = op; if (hudEl) hudEl.style.opacity = op; }
+    if (op !== CAM.op || (op !== '' && canvas.style.opacity !== op)) { CAM.op = op; canvas.style.opacity = op; if (hudEl) hudEl.style.opacity = op; }
     const vis = active() && S.drawnOnce ? 'block' : 'none';
     if (camEl.style.display !== vis) camEl.style.display = vis;
   }
@@ -176,7 +219,158 @@
     names(c ? [{ text: c.text, kind: c.kind, age: 1 }] : null);
     if (c) { CAM.lane = true; namesEl.style.top = (c.fy * 100).toFixed(2) + '%'; namesEl.style.transform = 'translateX(' + ((c.fx - 0.5) * 100).toFixed(2) + '%)'; namesEl.firstChild.style.opacity = String(c.a); }
   }
-  function camDrop() { CAM.c = null; CAM.on = false; CAM.op = ''; if (camEl) camEl.style.display = 'none'; if (hudEl) hudEl.style.opacity = ''; }
+  // V9 GALAXY (js/v9/galaxy.js): the host of his galaxy, one per Mask, on its hands layer. The Galaxy card's switches come in the
+  // avatar message (`galaxy`); his keys come as v8-cmd taps (the show's brain hands them on as acts, or straight here without it).
+  const GX = { gx: null, of: null, key: '' };
+  function galaxyApply(a, m) {
+    const g = a.galaxy || null;
+    if (!g || !window.VTGalaxy || typeof m.handsHost !== 'function') { if (GX.gx && g === null && GX.of === m) GX.gx.setOptions({ on: false }); return; }
+    if (GX.of !== m) { GX.gx = null; GX.key = ''; try { GX.gx = window.VTGalaxy.create({}); GX.of = m; if (!m.handsHost(GX.gx)) GX.gx = null; } catch (e) { GX.gx = null; } }
+    const k = [g.on, g.palette, g.chat, g.face].join('|'); if (GX.gx && GX.key !== k) { GX.key = k; GX.gx.setOptions(g); }
+  }
+  // V9 HANDS IN THE SHOW: the deck's Hand effect (`handFx` in the avatar message) = Particle Play between his hands, on the Mask's
+  // hands layer. A cable look (Quantum Flow) brings its own stream on that layer and has it while it is picked; ours comes back after.
+  // While his galaxy is out the layer draws the galaxy instead (js/v9/mask-hands.js), so the two never draw at once.
+  const HF = { on: false, of: null };
+  function handFxApply(a, m) {
+    if (typeof m.handsFx !== 'function') return;
+    if (S.cableLook) { HF.on = false; HF.of = m; return; }
+    const want = a.handFx === true;
+    if (HF.of === m && HF.on === want) return;
+    if (want || HF.of === m) { try { m.handsFx(want, want ? { effect: 'particle-play' } : undefined); } catch (e) { /* no hands layer on this page */ } }
+    HF.on = want; HF.of = m;
+  }
+  // (galaxy fix 1, I4) his galaxy is made on the graphics card AHEAD of his key: after a drawn frame, while the page is idle, one
+  // small step at a time (mask-live handsWarm). Done = looked at again every 2 s (a Mask made anew is a new Mask here; a graphics
+  // context that was lost and came back is found by the look). Galaxy card off = nothing is made.
+  const GW = { busy: false, done: null, at: 0 };
+  function galaxyWarm(m, now) {
+    if (GW.busy || !GX.gx || GX.of !== m || typeof m.handsWarm !== 'function') return;
+    if (GW.done === m && now - GW.at < 2000) return;
+    GW.busy = true;
+    const step = () => { GW.busy = false; if (S.mask !== m) return; let ok = true; try { ok = m.handsWarm() !== false; } catch (e) { ok = true; } GW.at = performance.now(); GW.done = ok ? m : null; };
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(step, { timeout: 250 }); else setTimeout(step, 0);
+  }
+  function galaxyKey(name) { if (GX.gx && S.mask && GX.of === S.mask && active()) { try { GX.gx.key(name, S.mask.clock()); } catch (e) { /* one press lost */ } } }
+  function camDrop() { if (CAM.bc) { try { CAM.bc.detach(); } catch (e) { /* gone */ } } if (CAM.gc) { try { CAM.gc.detach(); } catch (e) { /* gone */ } } CAM.c = null; CAM.bc = CAM.bh = CAM.g = CAM.hr = CAM.gc = null; CAM.on = false; CAM.op = ''; if (camEl) camEl.style.display = 'none'; if (hudEl) hudEl.style.opacity = ''; }
+  /** camera mode, a fight: the hand model's result -> the gesture reader (branch v9-hands) -> the fight's adapter -> the director */
+  function camHands(list, aspect, t) {
+    if (!CAM.on || !CAM.c || !CAM.bh || !CAM.g || !V8.show || !CAM.bc) return;
+    const an = CAM.c.anchor(), bs = V8.show.state.bs; if (!an || !an.to) return;
+    const g = CAM.g.step(t, list, { aspect });
+    const r = CAM.bh.step(t, g, { fight: V8.show.boss && V8.show.boss.phase === 'fight' && !(S.a && S.a.v8 && S.a.v8.handMoves === false), aspect, map: an.to, ph: an.ph, missiles: CAM.bc.missiles(), canBlast: bs ? bs.moves.special.ready.blast : true, canLaser: bs ? bs.moves.special.ready.laser : true });
+    for (const x of r.acts) V8.show.cmd(x.action === 'swat' ? { action: 'swat', id: x.id, dir: [x.dir[0] * an.sx, -x.dir[1]], back: x.back } : x, t);
+    CAM.hr = r; CAM.hrAt = t;
+  }
+  // ---------------------------------------------------------------- V9 GIFT MISSILES (js/v9/missiles.js + js/v9/missile-scene.js, Saturday Show Pack task 3)
+  // Each gift launches missiles from a turret that rises at the bottom-left: they circle his head (behind it too) and hit
+  // it, or the Mask eats / swats one away (about 1 in 5). Made the first time the Mask has drawn, on a page that has the
+  // files (?missiles=0 = never: gifts go to the Mask's own gift effect, as before). "Gift missiles" off, a fight (the
+  // show's `v4` is false), camera mode, or a scene that could not be made: the Mask's own gift effect, unchanged.
+  // The VTuber window sends the switch and the volume as v8-cmd actions ('missiles' {on, vol}); 'missile-defend' {kind}
+  // and VTMaskPage.missileDefend(kind) are the one hook for the boss fight's taps (swat / blast / laser).
+  const mslEl = document.getElementById('maskmsl'), mslTagsEl = document.getElementById('maskmslTags');
+  const MS = { on: true, vol: 0.8, logic: null, scene: null, making: false, failed: '', at: 0, gifts: 0, units: 0, defends: 0, eats: 0, hits: 0, ms: 0, freeze: false, err: '', credits: [], sounds: true,
+    kill: (() => { try { return new URLSearchParams(location.search).get('missiles') === '0'; } catch (e) { return false; } })() };
+  const mslErr = (e) => { MS.err = String(e && e.message ? e.message : e).slice(0, 160); };
+  const mslReady = () => { try { return !!(MS.on && MS.logic && MS.scene && MS.scene.ready() && !CAM.on && S.drawnOnce); } catch (e) { mslErr(e); return false; } };
+  function mslMake(opts) {
+    if (MS.logic || MS.making || MS.failed || MS.kill || !mslEl || !window.VTMissiles || !window.VTMissileScene || !window.BABYLON) return;
+    MS.making = true;
+    MS.sounds = !(S.a && S.a.maskSounds === false);      // the deck's "Gift sounds" switch: the missiles are made with it (review M6)
+    try {
+      const VS = window.VTShow;
+      MS.logic = window.VTMissiles.createMissiles(Object.assign({ maxFlying: 24, maxWaiting: 120, hitRate: 0.8, nameOf: VS && typeof VS.viewerOf === 'function' ? VS.viewerOf : undefined }, opts || {}));
+      const sc = window.VTMissileScene.create(mslEl, { tags: mslTagsEl, base: 'assets/v9/missiles/', volume: MS.vol, sounds: MS.sounds, pic: (v) => { try { pictureOf(v, v.url); return V8.pics.get(v.id) || null; } catch (e) { return null; } } });
+      sc.load().then((ok) => { MS.making = false; if (ok) { MS.scene = sc; try { sc.setSounds(MS.sounds); } catch (e) { mslErr(e); } } else { MS.failed = String(sc.stats().failed || 'the scene could not be made').slice(0, 160); MS.logic = null; } },
+        (e) => { MS.making = false; MS.logic = null; MS.failed = String(e && e.message ? e.message : e).slice(0, 160); });
+    } catch (e) { MS.making = false; MS.logic = null; MS.failed = String(e && e.message ? e.message : e).slice(0, 160); }
+  }
+  /** a gift to the turret when it can take one (true); false = the Mask's own gift effect */
+  function mslGift(e) {
+    if (!e || e.type !== 'gift' || !mslReady()) return false;
+    let n = 0;
+    try { n = MS.logic.gift(e); } catch (er) { mslErr(er); return false; }      // (the Mask's own effect then)
+    if (!(n > 0)) return false;
+    MS.gifts++; MS.units += n;
+    try { mslCredit(e); } catch (er) { mslErr(er); }      // (its own try: the turret has the gift, a gold line that fails never plays it twice)
+    return true;
+  }
+  // The gold "<name> sent <gift>" line is the Mask's, pushed by its own gift effect, which a gift the turret takes skips: the
+  // page keeps the line for those (review I2), by the Mask's own rule: the row of its gift list (the gift's name first, else
+  // its coins), mid gifts and up (never a "chip" row: a rose), 2.5 s, the newest two with the Mask's own names.
+  const mslClean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
+  function mslCredit(e) {
+    const map = S.rows || (window.VTMaskFx && window.VTMaskFx.DEFAULT_GIFT_MAP) || [];
+    const gn = mslClean(e.gift, 40).toLowerCase(), v = Number(e.coins != null ? e.coins : e.value) || 1;
+    const row = (gn && map.find((r) => r && r.gift && String(r.gift).toLowerCase() === gn)) || map.find((r) => r && !r.gift && v <= (r.upTo == null ? Infinity : r.upTo)) || map.filter((r) => r && !r.gift).pop() || null;
+    const nm = mslClean(e.name, 18), gf = mslClean(e.gift, 20);
+    if (!row || row.effect === 'chip' || !nm || !S.mask) return;
+    let t = 0; try { t = Number(S.mask.clock()) || 0; } catch (er) { t = 0; }
+    MS.credits.push({ t0: t, text: gf ? nm + ' sent ' + gf : nm });
+    if (MS.credits.length > 8) MS.credits.splice(0, MS.credits.length - 8);
+  }
+  /** the Mask's names() with the turret's gold lines in (made once per Mask: the page reads names() in one place, the draw) */
+  const mslWrapped = new WeakSet();
+  function mslNames(mk) {
+    if (!mk || typeof mk.names !== 'function' || mslWrapped.has(mk)) return;
+    const own = mk.names;
+    mslWrapped.add(mk);
+    mk.names = function () {
+      const list = own.apply(mk, arguments);
+      if (!MS.credits.length) return list;
+      let t = 0; try { t = Number(mk.clock()) || 0; } catch (e) { return list; }
+      while (MS.credits.length && t - MS.credits[0].t0 >= 2.5) MS.credits.shift();
+      const add = MS.credits.filter((c) => t - c.t0 >= 0).map((c) => ({ text: c.text, kind: 'gift', age: t - c.t0 }));
+      if (!add.length) return list;
+      const all = (Array.isArray(list) ? list.slice() : []).concat(add).sort((a, b) => b.age - a.age);      // (oldest first, as the Mask's own)
+      return all.length > 2 ? all.slice(-2) : all;
+    };
+  }
+  /** his defence: 'eat' (EAT IT) and the boss fight's taps 'swat' | 'blast' | 'laser'. How many missiles it took (0 = none in the air) */
+  function mslDefend(kind) {
+    if (!MS.logic || !MS.scene || CAM.on) return 0;
+    let got = [];
+    try { got = MS.logic.defend(kind); } catch (e) { got = []; }
+    MS.defends += got.length;
+    return got.length;
+  }
+  /** the deck's "Gift sounds" switch (the avatar message's maskSounds) for the missile sounds too: OFF = silent missiles;
+   *  the Missile volume slider applies while it is ON (review M6) */
+  function mslSounds(on) {
+    on = on !== false;
+    if (on === MS.sounds) return;
+    MS.sounds = on;
+    if (MS.scene) { try { MS.scene.setSounds(on); } catch (e) { mslErr(e); } }
+  }
+  /** the window's switch and volume, and the defence hook (true = it was one of these) */
+  function mslCmd(c) {
+    if (c.action === 'missiles') {
+      if (typeof c.on === 'boolean') MS.on = c.on;
+      if (c.on === false && MS.logic) { try { MS.logic.clearQueue(); } catch (e) { mslErr(e); } }      // (off mid-show: what waits is dropped at once, not one more goes up; what is in the air flies on and lands; the next gifts are the Mask's own again)
+      const v = Number(c.vol); if (c.vol !== undefined && Number.isFinite(v)) { MS.vol = Math.min(1, Math.max(0, v)); if (MS.scene) { try { MS.scene.setVolume(MS.vol); } catch (e) { mslErr(e); } } }
+      return true;
+    }
+    if (c.action === 'missile-defend') { if (S.mask && active()) mslDefend(String(c.kind || '')); return true; }
+    return false;
+  }
+  const mslEat = () => { let ok = false; try { ok = !!S.mask && S.mask.puppet('eat', { text: ' ' }) !== false; } catch (e) { ok = false; } if (ok) MS.eats++; return ok; };      // false (a move still cooling, no puppet stage) = the scene swats it away instead
+  const mslHit = (r) => { MS.hits++; try { S.mask.missileHit({ tier: r.tier, n: r.n, face: r.face }); } catch (e) { /* the Mask's flinch is a bonus */ } };
+  /** once per picture, after the Mask has drawn: his head -> the logic -> the drawing. Nothing in the air = nothing done at all. */
+  function mslFrame(now) {
+    const L = MS.logic, sc = MS.scene;
+    const dt = MS.at ? Math.min(100, Math.max(0, now - MS.at)) : 0; MS.at = now;
+    if (!L || !sc || MS.freeze) return;
+    if (CAM.on && L.active()) { L.reset(); try { sc.clear(); } catch (e) { mslErr(e); } }      // camera mode: the Mask's head is not drawn, so nothing circles it
+    let busy = false; try { busy = L.active() || sc.active(); } catch (e) { mslErr(e); }
+    if (!busy) return;
+    const b = performance.now();
+    let h = null; try { h = S.mask.headState({ mirror: !!(S.a && S.a.mirror) }); } catch (e) { h = null; }
+    try { const res = L.step(dt, h, sc.env()); sc.draw(dt, res, { logic: L, head: h, eat: mslEat, hit: mslHit }); } catch (e) { mslErr(e); }
+    MS.ms += (performance.now() - b - MS.ms) * 0.05;
+  }
+  /** the Mask switched off: the missiles go with it. A missile scene that throws (a lost graphics context) never stops the Mask (review M2) */
+  function mslHide() { MS.credits.length = 0; try { if (MS.logic) MS.logic.reset(); } catch (e) { mslErr(e); } try { if (MS.scene) MS.scene.clear(); } catch (e) { mslErr(e); } }
 
   function size() {
     const dpr = window.devicePixelRatio || 1;
@@ -199,7 +393,9 @@
       const sz = size();
       V8.on = wantV8(a);
       S.mask = window.VTMaskLive.create(canvas, { neutral: S.neutral, bsNames: W.BS_NAMES, width: sz.width, height: sz.height, giftMap: S.rows || undefined, giftSounds: a.maskSounds !== false, background: a.maskBg || 'black', eyeLock: a.eyes !== false, v8: V8.on });
+      if (typeof S.mask.bgState === 'function') S.mask.bgState(a.maskBg || 'black');      // SCENE BACKGROUNDS: a saved scene starts warming now (programs, pictures), not in the first frame
       if (window.VTMaskCables) window.VTMaskCables.attach(S.mask);      // V9 cables: the show's hype rank (mask.setHype, mask.hypePlus) reaches the cable looks
+      mslNames(S.mask); MS.credits.length = 0;      // V9 GIFT MISSILES: the gold line for the gifts the turret takes (review I2)
       S.applied = { mode: 'face', bg: a.maskBg || 'black', sounds: a.maskSounds !== false, viz: '', eyes: a.eyes !== false };
       // V8: the show's brain and the 2D layer over the Mask (bars, pictures, the vote: everything that is read)
       V8.show = null; V8.hud = null; V8.status = null; V8.key = '';
@@ -225,6 +421,7 @@
   }
   function drop() {
     const m = S.mask; S.mask = null; camDrop();
+    if (SP && SP.rest) { try { SP.rest(canvas); } catch (e) { /* no show layer */ } }      // V9 FREEZE (a guard): a burn left up goes with the old canvas (before its style is copied)
     V8.show = null; V8.hud = null; V8.status = null; V8.over = null; if (hudEl) hudEl.style.display = 'none';
     if (m) { try { m.destroy(); } catch (e) { /* gone */ } }
     // a canvas that had a graphics context cannot get a new one: a fresh canvas takes its place
@@ -255,7 +452,9 @@
     if (hudEl) hudEl.style.display = active() && S.mask && S.drawnOnce && V8.on ? 'block' : 'none';
     // (COUNTDOWN MUSIC: the Mask turned OFF mid-countdown, its song fades out too, 0.5 s, as when switched away; only on
     // that edge of the avatar message, never on a rebuild: drop() / make() leave S.a as it is)
+    if (S.wasActive && !active() && SP && SP.rest) { try { SP.rest(canvas); } catch (e) { /* no show layer */ } }      // V9 FREEZE (a guard): switched off mid-burn, nothing of the Mask stays over his camera
     const act = active(); if (S.wasActive && !act && SP && SP.musicStop) SP.musicStop(); S.wasActive = act;
+    if (!act) mslHide();                                   // V9 GIFT MISSILES: the Mask switched off, the missiles go with it
     // (COUNTDOWN MUSIC: switched away from the Mask, its countdown song fades out with it, 0.5 s)
     if (!a || !a.mask) { if (!S.unchosenAt) { S.unchosenAt = performance.now(); if (SP && SP.musicStop) SP.musicStop(); } return; }
     S.unchosenAt = 0;
@@ -264,8 +463,9 @@
     if (wantV8(a) !== V8.on && !S.making) { drop(); make(); return; }
     const ap = S.applied;
     if (V8.show) {
-      const v = a.v8 || {}, vk = [v.on, v.chat, v.hands, v.rand, v.bars, v.swap, v.orbit, !!a.mirror].join('|');
-      if (ap.v8 !== vk) { ap.v8 = vk; V8.show.settings(v); try { m.setBars(v.bars || 0); m.setMirror(!!a.mirror); } catch (e) { /* an older mask */ } }
+      const v = a.v8 || {}, vk = [v.on, v.chat, v.hands, v.rand, v.bars, v.swap, v.orbit, !!a.mirror, v.fightSong, v.handMoves, a.camMode === true].join('|');
+      if (ap.v8 !== vk) { ap.v8 = vk; V8.show.settings({ ...v, cam: a.camMode === true });      // (V9: camera mode = the fight is on his real face, the puppet moves and votes rest)
+        try { m.setBars(v.bars || 0); m.setMirror(!!a.mirror); } catch (e) { /* an older mask */ } }
     }
     // V7: he picked something himself while shuffle runs (`pick` went up), or shuffle was switched on / off: everything
     // the message says is shown again (his picks), and shuffle goes on from there
@@ -276,7 +476,7 @@
       ap.mode = ap.bg = ap.viz = ap.colour = undefined;
     }
     if (ap.mode !== a.maskMode) { ap.mode = a.maskMode; m.setMode(a.maskMode); look.mode = a.maskMode; }
-    if (ap.bg !== a.maskBg) { const first = ap.bg === undefined, to = a.maskBg; ap.bg = to; if (SP && BURN && !first && S.drawnOnce) SP.swap(() => m.setBackground(to)); else m.setBackground(to); look.bg = to; }      // (V9 show opening: a change of background burns in behind a scan line, never a cut)
+    if (ap.bg !== a.maskBg) { const first = ap.bg === undefined, to = a.maskBg; ap.bg = to; bgGo(to, !first); look.bg = to; }      // (V9 show opening: a change of background burns in behind a scan line, never a cut)
     // V7: where the face sits and how big (the canvas is flipped as a whole when Mirror is on, so left-right is flipped back)
     // V8: a vote's winner may change his size ("shrink him to an inch", "make him HUGE") or his colour for a while (V8.over)
     const ov = V8.over, oz = ov && ov.zoom ? ov.zoom : 0;
@@ -288,9 +488,10 @@
     if (ov && ov.colour && own !== ov.ck) { ov.colour = ''; }
     ap.colourOwn = own;
     const col = ov && ov.colour ? ov.colour : own, ck = col + '|' + (a.maskColourMusic !== false);
-    if (ap.colour !== ck && typeof m.setColour === 'function') { ap.colour = ck; m.setColour(col || null, a.maskColourMusic !== false); look.colour = 'auto'; }
+    if (ap.colour !== ck && typeof m.setColour === 'function') { ap.colour = ck; if (TH) TH.paint(m, col, a.maskColourMusic !== false, !!(ov && ov.colour)); else m.setColour(col || null, a.maskColourMusic !== false); look.colour = 'auto'; }      // (V9 COLOURS: a picked theme's colour goes over his own; Crimson = his own)
     if (ap.eyes !== (a.eyes !== false) && typeof m.setEyeLock === 'function') { ap.eyes = a.eyes !== false; m.setEyeLock(ap.eyes); }      // eyes on camera (round 5)
     if (ap.sounds !== a.maskSounds) { ap.sounds = a.maskSounds; m.setGiftSounds(a.maskSounds); }
+    mslSounds(a.maskSounds !== false);                     // V9 GIFT MISSILES: "Gift sounds" OFF silences the missiles too (review M6)
     // V9: a style on top of the Mask (no field = classic). Only asked of a mask that has styles; the mask transforms, never cuts.
     // V9 HYPE: the look of the hype-bar ranks (no field = Aura to Nebula, the show's own; 'classic' = the old ladder)
     const hys = a.hypeStyle || 'nebula';
@@ -306,6 +507,8 @@
     const camOn = a.maskCam === 'smart';
     if (!!ap.cam !== camOn && typeof m.smartCam === 'function') { ap.cam = camOn; try { S.cam = m.smartCam(camOn); } catch (e) { S.cam = null; /* a mask without the camera */ } }
     camApply(a, m);                                        // V9 CAMERA MODE (no `camMode` field ever = nothing of it is made)
+    galaxyApply(a, m);                                     // V9 GALAXY (no `galaxy` field ever = nothing of it is made)
+    handFxApply(a, m);                                     // V9 HANDS IN THE SHOW (no `handFx` field ever = the hands layer as before)
     // the Visualizer's style (a newer hook of mask/*, used when it is there). The mask alone is shown: no head round it (his pick).
     if (a.maskViz && ap.viz !== a.maskViz && typeof m.setVisualizer === 'function') { ap.viz = a.maskViz; try { m.setVisualizer(a.maskViz); look.viz = a.maskViz; } catch (e) { /* a name this mask does not have */ } }
     if (a.maskGifts && a.maskGifts !== S.giftsRev) {
@@ -351,12 +554,14 @@
     const now = performance.now();
     if (!m.own && SP && SP.musicOwns && SP.musicOwns()) return;      // COUNTDOWN MUSIC: the song is heard from this page meanwhile
     S.src = m.s === 'pc' || m.s === 'obs' ? m.s : 'voice'; S.srcAt = now;
+    if (TH && S.a && S.a.on && !S.a.mask && Array.isArray(m.f) && m.f.length >= 8) TH.audio(fromList(m.f), now, S.src, 'hero');      // V9 COLOURS: a hero's face gets the strobe too (a page layer)
     if (!Array.isArray(m.f) || m.f.length < 8 || !S.mask || !active()) return;
     // V8: the Mask's own ear for "is a song playing?" (only used while LIVE Link says nothing): the PC's sound level,
-    // never while one of the Mask's own sounds is playing
-    if (V8.show && !ownSound(now)) V8.show.ear(Number(m.f[6]) || 0, S.src, S.mask.clock());
+    // never while one of the Mask's own sounds is playing, nor while its boss music is (V9)
+    if (V8.show && !ownSound(now) && !bossHeard(now)) V8.show.ear(Number(m.f[6]) || 0, S.src, S.mask.clock());
     const f = guard(fromList(m.f), now);
     shuffleStep(f, now);
+    if (TH) TH.audio(f, now, S.src);                       // V9 COLOURS: a kick = one strobe flash (3 a second at most; real music only)
     if (SP) SP.audio(f, S.mask.clock());                   // V9 show opening: the beat its zero and its impact land on
     if (S.src === 'pc') { try { S.mask.audio(f); } catch (e) { /* the next one */ } }
     else { S.target = f; if (f.kick) S.kick = Math.max(S.kick, f.kick); }       // a level 20 times a second: eased in draw()
@@ -373,14 +578,14 @@
     try {
       acts = SH.sh.push(f, now / 1000, {
         kind: 'mask', busy: typeof m.busy === 'function' ? m.busy() : false, mode: look.mode, home: a.maskMode, viz: look.viz, bg: look.bg, colour: look.colour,
-        bgs: bgNames() || L.MASK_BACKGROUNDS, vizs: vizNames() || L.MASK_VISUALIZERS, colours: a.maskColour || Stage.KILL.colour || typeof m.setColour !== 'function' ? null : Beat.AUTO_COLOURS,
+        bgs: shuffleBgs(), vizs: vizNames() || L.MASK_VISUALIZERS, colours: a.maskColour || Stage.KILL.colour || typeof m.setColour !== 'function' ? null : Beat.AUTO_COLOURS, themeLock: !!(TH && TH.locked()),
       });
     } catch (e) { acts = null; }
     if (!acts) return;
     for (const x of acts) {
       try {
-        if (x.set === 'mode') m.setMode(x.value); else if (x.set === 'bg') { const to = x.value; if (SP && BURN && S.drawnOnce) SP.swap(() => m.setBackground(to)); else m.setBackground(to); } else if (x.set === 'viz') m.setVisualizer(x.value);
-        else if (x.set === 'colour') m.setColour(x.value === 'auto' ? null : x.value, true);
+        if (x.set === 'mode') m.setMode(x.value); else if (x.set === 'bg') bgGo(x.value, true); else if (x.set === 'viz') m.setVisualizer(x.value);
+        else if (x.set === 'colour') { if (!(TH && TH.locked())) m.setColour(x.value === 'auto' ? null : x.value, true); else continue; }
         look[x.set] = x.value;
       } catch (e) { /* a look this mask does not have */ }
     }
@@ -398,9 +603,14 @@
 
   Boot.onAny = (m) => {
     if (!m || typeof m !== 'object') return;
+    if (m.t === 'avatar') { RC.off = m.rollcall === false; if (RC.layer) RC.layer.off(RC.off); }   // V9 ROLL CALL: the deck's switch (off = no board, no toast)
     if (m.t === 'avatar') { const a = L.readAvatarMessage(m); if (a) { const was = active(); S.a = a; apply(); if (active() && !was) loop(); } }
     else if (m.t === 'mask-audio') onAudio(m);
     else if (m.t === 'mic') onMic(m);
+    // V9 ROLL CALL: LIVE Link's board events go to the board (a layer over the whole page: the Mask, Ryo or Melanie steps
+    // into its corner; in camera mode the board is glass), never to the Mask's effects or the puppet show
+    else if (m.t === 'mask-event' && m.e && (m.e.type === 'rollcall' || m.e.type === 'linked')) { if (S.a && S.a.on) { try { const b = RC.get(); if (b) b.event(m.e, { cam: CAM.on, off: RC.off }); } catch (e) { /* the board's next event */ } } }
+    else if (m.t === 'v9-theme') { if (TH) { TH.msg(m, performance.now()); look.colour = 'auto'; } }      // V9 COLOURS: the deck's theme / strobe / intensity
     else if (m.t === 'mask-event') {
       if (!S.mask || !active() || !m.e || typeof m.e !== 'object') return;
       S.events++; S.lastEventAt = performance.now();
@@ -408,22 +618,31 @@
       // or a move); `v4` says whether the Mask's older gift effect plays as well (not in a fight)
       let v4 = true;
       if (SP) SP.event(m.e);                               // V9 show opening: taps and gifts charge the countdown card's meter
-      if (V8.show && !CAM.on) { try { v4 = V8.show.event(m.e, S.mask.clock()).v4 !== false; } catch (e) { v4 = true; } }
+      if (GX.gx && GX.of === S.mask) { try { GX.gx.event(m.e, S.mask.clock()); } catch (e) { /* one event lost */ } }      // V9 GALAXY: chat plays with his galaxy (only while it is out and the card lets chat)
+      if (V8.show && m.e.type === 'gift' && typeof V8.show.giftMoves === 'function') { try { V8.show.giftMoves(!mslReady()); } catch (e) { /* its gift moves as before */ } }      // V9 FIX, Dec 4 (final review I-2): a gift the turret will take is the missile's alone, no puppet move as well; Gift missiles off (or not up): as before
+      if (V8.show) { try { v4 = V8.show.event(m.e, S.mask.clock()).v4 !== false; } catch (e) { v4 = true; } }      // (V9 camera mode: outside a fight the effect plays as ever; in a fight a tap is a missile at his real face)
+      if (v4 && mslGift(m.e)) v4 = false;                 // V9 GIFT MISSILES: a gift goes to the turret when it can take it (then not to the Mask's own gift effect)
       if (v4) { try { S.mask.fire(m.e); } catch (e) { /* an event the mask does not know */ } }
     }
     // V8: a button / key on the VTuber window, or one of LIVE Link's global keys. (Release A: EAT IT comes this way too and
     // works with the Puppet show switched off: the show's brain is there whenever the Mask is, and takes 'eat' first.)
-    else if (m.t === 'v8-cmd') { if (V8.show && S.mask && active() && !CAM.on) { try { V8.show.cmd(m, S.mask.clock()); } catch (e) { /* one press lost */ } } }
+    // V9 GIFT MISSILES: its switch / volume / the defence hook come this way; EAT IT with a missile in the air eats the missile (the album's eat waits for the next press)
+    // V9 MELT: the deck's "Melt 30 s" pad (one tap = the 30-second melt; a tap while melted = the early reform). A look that cannot melt: nothing happens.
+    else if (m.t === 'v8-cmd' && m.action === 'melt30') { if (S.mask && active() && typeof S.mask.melt === 'function') { try { S.mask.melt('toggle', 'pad'); } catch (e) { /* one press lost */ } } }
+    else if (m.t === 'v8-cmd' && (mslCmd(m) || (m.action === 'eat' && S.mask && active() && mslDefend('eat') > 0))) { /* taken by the gift missiles */ }
+    else if (m.t === 'v8-cmd') { if (V8.show && S.mask && active()) { try { V8.show.cmd(m, S.mask.clock()); } catch (e) { /* one press lost */ } } else if (m.action === 'tap' && window.VTShow && window.VTShow.GALAXY_MOVES.includes(m.name)) galaxyKey(m.name); }      // (V9 GALAXY: without the show's brain his galaxy key still comes here)      // (in V9 camera mode the director itself lets the fight and its hand moves through and rests the others)
     // V8: LIVE Link's show state (song on air, its cover, the hype rank, his score). Older than 15 s = not believed.
     else if (m.t === 'v8-show') { if (m.s && typeof m.s === 'object' && typeof m.rx === 'number' && Date.now() - m.rx < 15000) { V8.lastShow = { s: m.s, rx: m.rx }; if (SP) SP.show(m.s); if (V8.show && S.mask) V8.show.setShow(m.s, S.mask.clock()); } }
     // V9 SHOW OPENING (js/v9-show-page.js): the countdown card, the transform between his real face and the Mask
     else if (m.t === 'show-cmd') { if (SP && S.mask && active() && L.v9Shows('countdown') && !CAM.on) {      // (V9 INTEGRATION: not in camera mode: the card and the transform need the Mask's own picture, which camera mode does not draw)
       try { SP.cmd(m, S.mask, canvas, { neutral: S.neutral, bsNames: W.BS_NAMES }); } catch (e) { /* one press lost */ } } }
     // V8: the hand model's raw result, for the angel / devil puppets (the tracker sends it only while the switch is on)
-    else if (m.t === 'v8-hands') { if (S.cableLook && S.mask && active() && Array.isArray(m.hands) && typeof S.mask.handsInput === 'function') { try { S.mask.handsInput(m.hands.slice(0, 2), { aspect: m.w && m.h ? m.w / m.h : 0.5625 }); } catch (e) { /* the next one */ } }      // V9 cables: his hands drive the stream
-      if (V8.show && S.mask && active() && Array.isArray(m.hands)) { try { V8.show.hands(m.hands.slice(0, 2), { aspect: m.w && m.h ? m.w / m.h : 0.5625, face: V8.nose }, S.mask.clock()); } catch (e) { /* the next one */ } } }
+    else if (m.t === 'v8-hands') { if ((S.cableLook || (HF.on && HF.of === S.mask) || (GX.gx && GX.of === S.mask && GX.gx.wants())) && S.mask && active() && Array.isArray(m.hands) && typeof S.mask.handsInput === 'function') { try { S.mask.handsInput(m.hands.slice(0, 2), { aspect: m.w && m.h ? m.w / m.h : 0.5625 }); } catch (e) { /* the next one */ } }      // V9 cables: his hands drive the stream
+      if (V8.show && S.mask && active() && Array.isArray(m.hands)) { try { V8.show.hands(m.hands.slice(0, 2), { aspect: m.w && m.h ? m.w / m.h : 0.5625, face: V8.nose }, S.mask.clock()); camHands(m.hands.slice(0, 2), m.w && m.h ? m.w / m.h : 0.5625, S.mask.clock()); } catch (e) { /* the next one */ } } }
     // COUNTDOWN MUSIC: the Mask is OFF (V9 INTEGRATION: or in camera mode, which drops the other show commands): Stop, "Fade music out" and the music switch still reach its song (and never start it)
     if (m.t === 'show-cmd' && SP && (!(S.mask && active()) || CAM.on) && (m.do === 'stop' || m.do === 'music' || m.do === 'musicFade')) { try { if (S.mask) SP.cmd(m, S.mask, canvas, { neutral: S.neutral, bsNames: W.BS_NAMES, maskOff: true }); else if (SP.musicStop && !(m.do === 'music' && m.on === true)) SP.musicStop(); } catch (e) { /* one press lost */ } }
+    // V9 PACK, Dec 3: the boss fight's hand-move keys (J swat, P palm blast, L face laser) knock live gift missiles away too; the press goes on to the show as before
+    if (m.t === 'v8-cmd' && m.action === 'tap' && ['swat', 'blast', 'laser'].includes(m.name) && S.mask && active()) mslDefend(m.name);
   };
 
   // ---------------------------------------------------------------- drawing
@@ -459,12 +678,25 @@
       try { m.audio({ ...c, kick: S.kick, hit: 0 }); } catch (e) { /* the next one */ }
       S.kick = 0;
     }
-    if (!CAM.on) v8Step(now);                                           // V8: the show steps and feeds the Mask before it draws
+    v8Step(now);                                           // V8: the show steps and feeds the Mask before it draws (V9 camera mode: only its boss fight runs)
+    bossMusicTick();                                       // V9: the boss music follows the fight (and his song) at once
+    if (CAM.bc) {                                          // V9: the fight on his real face is drawn by camera mode's layer; under a song its sounds are turned down
+      try { const bs = CAM.on && V8.show ? V8.show.state.bs : null; CAM.bc.state(bs); CAM.bc.setBars(S.a && S.a.v8 ? S.a.v8.bars || 0 : 0); CAM.bc.hands(CAM.hr && m.clock() - CAM.hrAt < 0.5 ? CAM.hr : null); } catch (e) { /* the next frame */ }
+    }
+    try { const st = V8.status; if (typeof m.setDuck === 'function') m.setDuck(st && st.song && st.fight ? FIGHT_DUCK : 1); } catch (e) { /* an older mask */ }
     if (S.applied.cam && S.cam && S.cam.on) camCountdown(now);      // V9 SMART CAMERA: straight on while a countdown runs
     let drew = false;
     if (SP && SP.beforeDraw) { try { SP.beforeDraw(m); } catch (e) { /* his own face then */ } }      // countdown 2.0: the sleeping face goes in (nothing unless it sleeps)
-    try { drew = m.draw() !== false; } catch (e) { S.error = String(e && e.message ? e.message : e).slice(0, 160); }
+    try {      // V9 FIX, Dec 4 (final review M-1): a theme step that throws is skipped this frame; the Mask still draws
+    if (TH) TH.frame(m, now);                              // V9 COLOURS: a theme's 300 ms crossfade steps (nothing when still)
+    } catch (e) { /* the theme's next step */ }
+    try { drew = m.draw() !== false; S.drawRun = 0; S.remakeRun = 0; } catch (e) { if (drawFailed(e)) return; }      // V9 FREEZE (fix round 2): a throw skips this frame only (it was S.error, and the Mask stayed frozen until it was made again)
     if (drew && SP) { try { SP.afterDraw(m, canvas, { mirror: !!(S.a && S.a.mirror) }); } catch (e) { /* the Mask goes on without the show layer */ } }      // V9 show opening (does nothing until a show-cmd came)
+    if (drew && TF) { try { TF.afterMask(m, canvas); } catch (e) { /* a change of face then cuts */ } }      // V9 transforms: the finished picture, while one runs (nothing otherwise)
+    if (BGW.want && drew) bgGo(BGW.want, BGW.burn);      // V9 BACKGROUNDS: a background still getting ready comes in once it can draw
+    try {      // V9 FIX, Dec 4 (final review M-1): Face's World asking or coming in that throws is skipped this frame; the rest of the frame goes on
+    if (drew && !CAM.on && !showBusy() && now - (S.worldAsk || 0) > 3000 && typeof m.worldDue === 'function' && m.worldDue()) { S.worldAsk = now; const go = () => { S.worldAsk = 0; m.worldTake(); }; if (SP && BURN && S.drawnOnce) SP.swap(go); else go(); }      // V9 BACKGROUNDS: Face's World follows a new style in, behind the same burn
+    } catch (e) { /* asked again next time */ }
     if (drew) {
       S.draws++; S.fpsN++;
       if (!S.drawnOnce) { S.drawnOnce = true; S.firstDrawAt = performance.now(); canvas.style.display = active() ? 'block' : 'none'; if (hudEl) hudEl.style.display = active() && V8.on ? 'block' : 'none'; }
@@ -474,16 +706,27 @@
       if (S.a && S.a.pv && S.drawnOnce && active()) { const d = Stage.picture(V8.hud && hudEl ? [{ canvas, mirror: !!S.a.mirror }, { canvas: hudEl, mirror: false }] : [{ canvas, mirror: !!S.a.mirror }], now); if (d) Boot.send({ t: 'avatar-ack', ready: true, on: S.a.on, character: S.a.character, mask: window.VTMaskPage.status(), fps: S.fps, w: canvas.width, h: canvas.height, at: Date.now(), pv: d }); }
       if (S.newFaceAt) { const d = epoch() - S.newFaceAt; S.lat.push(d); if (S.lat.length > 600) S.lat.splice(0, 300); if (S.log && S.log.draws.length < 20000) S.log.draws.push([S.newFaceAt, epoch()]); S.newFaceAt = 0; }
     }
+    if (drew) galaxyWarm(m, now);                          // (galaxy fix 1, I4: between frames, never in one)
+    if (CAM.bc) { try { const cu = CAM.bc.takeCues(); if (cu.length) m.cues(cu); } catch (e) { /* silent */ } }      // V9: the sounds of the fight on his face
     camFade(m);                                            // V9 camera mode: the Mask's canvas fades out / in with the change
+    if (S.drawnOnce) { try { if (!MS.logic) mslMake(); mslFrame(now); } catch (e) { mslErr(e); } }      // V9 GIFT MISSILES (made once the Mask is on screen; nothing in the air = nothing done; never stops the Mask's loop)
     try { if (CAM.on && CAM.c) camNames(CAM.c.callout(m.names(), m.clock())); else { if (CAM.lane) { CAM.lane = false; namesEl.style.top = ''; namesEl.style.transform = ''; } names(m.names()); } } catch (e) { names(null); }      // (V9 camera mode: one name at a time, under his chin)
     if (now - S.fpsAt >= 1000) { const s = (now - S.fpsAt) / 1000; S.fps = Math.round(S.fpsN / s); S.faceHz = Math.round(S.faceN / s); S.fpsN = 0; S.faceN = 0; S.fpsAt = now; }
   }
+  // V9 FREEZE (fix round 2): the Mask threw inside its own draw. That frame is skipped and the next one tries again (said once in the log). Three in a row: the Mask is made again, as when the puppet show is switched (drop + make), at most every 2, 4, 8, 16, 30 s (never a storm of graphics contexts); still throwing after three of those: status() says it cannot draw. A good frame resets it all.
+  function drawFailed(e) {      // (V9 FREEZE, fix round 2) true = the Mask was let go and is being made again
+    const msg = String(e && e.message ? e.message : e).slice(0, 160), now = performance.now(); S.drawErr = msg; S.drawErrs = (S.drawErrs || 0) + 1; S.drawRun = (S.drawRun || 0) + 1;      // (V9 FREEZE, fix round 2)
+    if (S.drawErrs === 1) console.warn('VTuber Mask: the Mask threw while drawing (that frame is skipped, the next one tries again): ' + msg);      // (V9 FREEZE, fix round 2)
+    if (S.drawRun < 3 || now - (S.remakeAt || -1e9) < Math.min(30000, 2000 * 2 ** (S.remakeRun || 0))) return false;      // (V9 FREEZE, fix round 2)
+    S.drawRun = 0; S.remakeRun = (S.remakeRun || 0) + 1; S.remakes = (S.remakes || 0) + 1; S.remakeAt = now; if (S.remakes === 1) console.warn('VTuber Mask: the Mask kept throwing while drawing, it is made again: ' + msg); drop(); if (S.a && S.a.mask) make(); return true; }      // (V9 FREEZE, fix round 2)
   function loop() {
     if (looping) return;
     looping = true; S.fpsAt = performance.now(); S.fpsN = 0; S.faceN = 0;
     const step = () => {
       if (!active()) { looping = false; names(null); return; }
-      draw();
+      // V9 FREEZE (a guard): an error in one frame must not end the drawing (the next frame was never asked for, and
+      // `looping` stayed true, so nothing but a reload could start it again)
+      try { draw(); } catch (e) { S.frameErr = String(e && e.message ? e.message : e).slice(0, 160); if (!(S.frameErrs = (S.frameErrs || 0) + 1, S.frameErrs > 1)) console.warn('VTuber Mask: an error inside a drawn frame (the drawing goes on): ' + S.frameErr); }      // (its own place, never S.error: that one tells his window the Mask cannot be drawn)
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -505,39 +748,74 @@
     if (!Array.isArray(list) || !list.length) list = ['orb', 'tunnel', 'yinyang'];
     return list.filter((n) => typeof n === 'string' && /^[a-z0-9-]{1,24}$/.test(n)).slice(0, 8);
   }
+  // V9 BACKGROUNDS: a change of background, burned in (when the show layer runs and the Mask has drawn) and only once the
+  // new one can draw: one still compiling or decoding its pictures is waited for (draw() asks again each frame, 5 s at
+  // most, then it comes anyway); one that cannot show at all keeps the background that is on (and says so once).
+  const BGW = { want: null, burn: false, at: 0, warned: false };
+  function bgGo(to, burn) {
+    const m = S.mask; if (!m) return;
+    let st = 'ready';
+    try { if (typeof m.bgState === 'function') st = m.bgState(to); } catch (e) { st = 'ready'; }
+    if (st === 'fail') { BGW.want = null; if (!BGW.warned) { BGW.warned = true; console.warn('mask: the background', to, 'cannot show; the one that is on stays'); } return; }
+    if (st === 'wait') { if (BGW.want !== to) { BGW.want = to; BGW.burn = burn; BGW.at = performance.now(); } if (performance.now() - BGW.at < 5000) return; }
+    BGW.want = null;
+    try {      // V9 FIX, Dec 4 (final review M-1): a background that throws as it is set is skipped; the one that is on stays
+    if (SP && BURN && !CAM.on && burn && S.drawnOnce) SP.swap(() => m.setBackground(to)); else m.setBackground(to);      // never over his camera (camera mode: V9 FREEZE fix round 1's rule)
+    } catch (e) { /* the background that is on stays */ }
+  }
+  /** the show layer is busy (a countdown, the card or a face-to-face transform): Face's World waits */
+  function showBusy() { try { const s = SP && SP.status ? SP.status() : null; return !!(s && (s.state !== 'off' || s.running)); } catch (e) { return false; } }
+  /** what the beat shuffle may change the background to: the original seven only, the newer ones are his own picks (Ruling R30) */
+  function shuffleBgs() { const own = bgNames(); return own ? own.filter((n) => L.MASK_BACKGROUNDS.includes(n)) : L.MASK_BACKGROUNDS; }
   /** the backgrounds this mask offers, from its own list (stats().backgrounds); null = an older mask that does not say */
   function bgNames() {
     let list = null;
     try { const st = S.mask ? S.mask.stats() : null; list = st && st.backgrounds; } catch (e) { list = null; }
-    return Array.isArray(list) && list.length ? list.filter((n) => typeof n === 'string' && /^[a-z0-9-]{1,24}$/.test(n)).slice(0, 12) : null;
+    return Array.isArray(list) && list.length ? list.filter((n) => typeof n === 'string' && /^[a-z0-9-]{1,24}$/.test(n)).slice(0, 24) : null;      // (V9 BACKGROUNDS: 15 now; SCENE BACKGROUNDS: 22)
   }
   const q = (list, p) => { if (!list.length) return null; const s = list.slice().sort((x, y) => x - y); return Math.round(s[Math.min(s.length - 1, Math.floor(s.length * p))] * 10) / 10; };
   window.VTMaskPage = {
     /** what the avatar page tells the app about the Mask once a second (inside its avatar-ack) */
     status() {
       let st = null;
+      const guard = (f) => { try { return f(); } catch (e) { return null; } };      // V9 FIX, Dec 4 (final review M-3): one part of the answer that throws is left out, never the whole answer
       try { st = S.mask ? S.mask.stats() : null; } catch (e) { st = null; }
       return {
         ok: !!S.mask && !S.error, error: S.error || (S.mask ? '' : S.making ? 'loading' : ''), drawn: S.drawnOnce, faceHz: S.faceHz, sound: S.src,
+        ...(S.drawErrs || S.frameErrs ? { drawErr: S.drawErr || '', drawErrs: S.drawErrs || 0, remakes: S.remakes || 0, frameErrs: S.frameErrs || 0, ...((S.remakeRun || 0) >= 3 ? { ok: false, error: 'the Mask keeps failing to draw: ' + String(S.drawErr).slice(0, 120) } : null) } : null),      // V9 FREEZE (fix round 2): throws inside a frame, counted; three remakes that did not help = the Mask cannot draw
         mode: st ? st.mode : '', bg: st ? st.background : '', rest: st ? st.neutral : 'none', drawMs: st ? Math.round(st.drawMs * 100) / 100 : 0, coreMs: st ? Math.round(st.coreMs * 100) / 100 : 0,
         w: canvas.width, h: canvas.height, lagMs: q(S.lat, 0.5), events: S.events,
         viz: vizNames(), bgs: bgNames(),
         // V7: what shows right now (shuffle may have changed it), and the shuffle's own state
+        theme: TH ? TH.status() : null,                    // V9 COLOURS: the theme that is on, the strobe and how many flashes it made
         hype: S.mask && typeof S.mask.hypeStyle === 'function' ? S.mask.hypeStyle() : 'classic',      // V9 HYPE: the look that is really drawing (classic when the asked one could not start)
         vizNow: st ? st.visualizer : '', colour: st ? st.colour || '' : '', place: st && st.place ? [st.place.zoom, st.place.x, st.place.y] : null,
         ...(SP ? { show: SP.status() } : null),
+        // V9 GIFT MISSILES: the switch and the volume as this page has them (the window sends them again when they differ), and what it is doing
+        missiles: { on: MS.on, vol: Math.round(MS.vol * 100) / 100, sounds: MS.sounds, ready: !!(MS.scene && MS.scene.ready()), failed: MS.kill ? 'off on this page (?missiles=0)' : MS.failed, flying: MS.logic ? MS.logic.live().length : 0, gifts: MS.gifts, ms: Math.round(MS.ms * 100) / 100 },
+        ...guard(() => ({      // V9 FIX, Dec 4 (final review M-3): the melt's state
+        ...(S.mask && typeof S.mask.meltState === 'function' ? { melt: S.mask.meltState() } : null),      // V9 MELT: is one on, the seconds left, can this look melt (the deck lights or greys its pad)
+        })),
         ...(SG && SG.status && SG.status() ? { sign: SG.status() } : null),      // V9 show sign + live overlay: what the layer is doing (not there while both are off)
+        ...guard(() => ({      // V9 FIX, Dec 4 (final review M-3): the roll call's state
+        ...(RC.layer && RC.layer.status() ? { rollcall: RC.layer.status() } : null),      // V9 roll call: the board is up (the deck greys its button)
+        })),
         ...(SH.sh ? { shuffle: SH.amount, look: { ...look }, changes: SH.changes, bpm: SH.sh.beat && SH.sh.beat.locked ? Math.round(SH.sh.beat.bpm) : 0 } : null),
         // V8: what the puppet show is doing (cooldowns, the fight, the vote, why a button is grey), for the VTuber window
+        ...(GX.gx && GX.of === S.mask ? { galaxy: GX.gx.state() } : null),      // V9 GALAXY: its form, where it is, whether he holds it
         ...(CAM.c ? { cam: { on: CAM.on, ...(st && st.camera ? { k: Math.round(st.camera.k * 100) / 100, ms: Math.round(st.camera.ms * 100) / 100, align: st.camera.align } : null) } } : null),      // V9 camera mode
         ...(V8.show && V8.status ? { v8: { ...V8.status, counts: undefined, ms: Math.round(((V8.costMs || 0) + (V8.hudMs || 0)) * 100) / 100, pics: [V8.picsOk || 0, V8.picsBad || 0] } } : null),
       };
     },
     fps: () => S.fps,
+    /** V9 GIFT MISSILES: the boss fight's taps defend against the gift missiles ('swat' | 'blast' | 'laser' | 'eat'); how many it took */
+    missileDefend: (kind) => (S.mask && active() ? mslDefend(String(kind || '')) : 0),
     /** V9 show sign: what the 2D layer is about to draw (the vote, the fight, the eat, the rank banner), so the sign can step aside; null without the puppet show's stage */
     hud: () => { try { return S.mask && V8.on ? S.mask.hud() : null; } catch (e) { return null; } },
+    /** V9 GIFT MISSILES, for the proof tools only (tools/v9-missiles-check.mjs): its state, and making / stepping it by hand */
+    mslDebug: { MS, make: (o) => mslMake(o), frame: (now) => mslFrame(now), hide: () => mslHide() },
     /** for the proof tools only */
-    debug: { S, q, SH, look, V8, CAM, startLog() { S.log = { faces: [], draws: [], shuffles: [] }; }, takeLog() { const l = S.log; S.log = null; return l; }, get mask() { return S.mask; }, get canvas() { return canvas; } },
+    debug: { S, q, SH, look, V8, CAM, BMS, startLog() { S.log = { faces: [], draws: [], shuffles: [] }; }, takeLog() { const l = S.log; S.log = null; return l; }, get mask() { return S.mask; }, get canvas() { return canvas; } },
   };
   // the Mask answers the app by itself once a second (it does not wait for the heroes' big 3D files)
   setInterval(() => {

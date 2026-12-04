@@ -27,6 +27,9 @@
   /* V9 CAMERA MODE: only the effects, on a see-through canvas over everything; his camera shows through this page */
   #maskcam { position: fixed; inset: 0; width: 100%; height: 100%; display: none; z-index: 4; pointer-events: none; }
   #maskhud { position: fixed; inset: 0; width: 100%; height: 100%; display: none; z-index: 3; pointer-events: none; }
+  /* V9 GIFT MISSILES (js/v9/missile-scene.js): the turret and its missiles over the Mask, the gifters' name tags over them,
+     both under the puppet show's 2D layer (same z, earlier in the page); see-through, never mirrored, hidden between gifts */
+  #maskmsl, #maskmslTags { position: fixed; inset: 0; width: 100%; height: 100%; display: none; z-index: 3; pointer-events: none; }
   #maskNames { position: fixed; left: 0; right: 0; top: 7%; display: none; z-index: 3; text-align: center; pointer-events: none; font: 700 4.2vh/1.25 "Segoe UI", system-ui, sans-serif; letter-spacing: .02em; color: #fff6f0; }
   #maskNames div { margin: 0 6% .6vh; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-shadow: 0 0 1.2vh #e01f3d, 0 0 .4vh #000, 0 .2vh .5vh #000; opacity: 0; }
   #maskNames div.gift { color: #ffe9c4; text-shadow: 0 0 1.4vh #ff7a1a, 0 0 .4vh #000, 0 .2vh .5vh #000; }
@@ -37,6 +40,8 @@
 <div id="bg2"></div>
 <canvas id="stage"></canvas>
 <canvas id="maskc"></canvas>
+<canvas id="maskmsl"></canvas>
+<canvas id="maskmslTags"></canvas>
 <canvas id="maskhud"></canvas>
 <!-- V9 CAMERA MODE: the effects on his real face (mask/mask-cam.js); see-through, never mirrored -->
 <canvas id="maskcam"></canvas>
@@ -54,6 +59,7 @@
 <script src="mask/mask-gl.js"></script>
 <script src="mask/mask-looks.js"></script>
 <script src="mask/mask-mood.js"></script>
+<script src="mask/v9/worlds.js"></script>      <!-- V9 BACKGROUNDS: the newer backgrounds (nothing made until one is picked) -->
 <script src="mask/mask-fx.js"></script>
 <script src="mask/mask-sfx.js"></script>
 <!-- V8: the puppet show: the stage (drawn into the Mask), the 2D layer, the four engines, the show's brain -->
@@ -74,11 +80,24 @@
 <script src="js/v9/cable-wake.js"></script>
 <script src="js/v9/hand-gestures.js"></script>
 <script src="js/v9/mask-hands.js"></script>
+<script src="js/v9/fx-particle-play.js"></script>
 <script src="js/v9/hand-skin.js"></script><script src="js/v9/stream-sprite.js"></script><script src="js/v9/quantum-stream.js"></script>
 <script src="js/v9/fx-quantum-stream.js"></script>
+<!-- V9 GALAXY (js/v9/galaxy.js is its host: nothing of it is drawn until his key calls it up) -->
+<script src="js/v9/galaxy-state.js"></script><script src="js/v9/galaxy-control.js"></script><script src="js/v9/galaxy-music.js"></script>
+<script src="js/v9/fx-galaxy.js"></script>
+<script src="js/v9/galaxy.js"></script>
 <script src="js/v9/smart-camera.js"></script>
 <!-- V9 CAMERA MODE (nothing of it runs until it is switched on) -->
 <script src="mask/mask-cam.js"></script>
+<script src="js/v9/boss-hands.js"></script>
+<script src="js/v9/boss-cam.js"></script>
+<script src="js/v9/galaxy-cam.js"></script>
+<!-- V9 Matrix Link: a second cable look (its own files; nothing of it runs until it is picked) -->
+<script src="js/v9/matrix-link.js"></script><script src="js/v9/matrix-data.js"></script><script src="js/v9/fx-matrix-link.js"></script>
+<script src="js/v9/mask-ethereal.js"></script><script src="js/v9/fx-ethereal-bind.js"></script><!-- V9 ETHEREAL BIND -->
+<script src="js/v9/boss-music.js"></script>
+<script src="mask/mask-melt.js"></script>
 <script src="mask/mask-live.js"></script>
 <script src="js/v9-show-copy.js"></script>
 <script src="js/v9-show-engine.js"></script>
@@ -90,12 +109,23 @@
 <script src="mask/audio-features.js"></script>
 <script src="js/v9-countdown-music.js"></script>
 <script src="js/v9-show-page.js"></script>
+<!-- V9 TRANSFORMS: a change of face (Ryo, Melanie, the Mask's styles) plays a transform instead of a cut (nothing of it runs until the face changes) -->
+<script src="js/v9/face-tf-engine.js"></script>
+<script src="js/v9/face-tf-gl.js"></script>
+<script src="js/v9/face-tf-page.js"></script>
+<!-- V9 roll call: the 90 s board + the "Linked: @handle" toast (nothing of it exists on the page until LIVE Link sends its first event) -->
+<script src="js/v9/rollcall-board.js"></script>
+<script src="js/v9/theme.js"></script><script src="js/v9-theme-page.js"></script>
 <script src="js/mask-page.js"></script>
 <!-- V9 show sign + live overlay: nothing of them exists on the page until the VTuber window switches one on -->
 <script src="js/v9-sign.js"></script>
 <script src="js/v9-sign-layer.js"></script>
 <script src="vendor/babylon.js"></script>
 <script src="vendor/babylon.glTF2FileLoader.min.js"></script>
+<!-- V9 GIFT MISSILES: the logic, then its Babylon drawing (js/mask-page.js makes them once the Mask is on screen) -->
+<script src="js/v9/missiles.js"></script>
+<script src="js/v9/missile-scene.js"></script>
+<script src="js/v9/flash-ledger.js"></script>      <!-- V9 FIX, Dec 4 (I-1): the page's one flash ledger: every full-frame flash (the strobe, the missiles, the stage, Storm) asks it when it is due, so it may load last -->
 <script src="js/face.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/expr.js"></script>

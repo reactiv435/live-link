@@ -1,6 +1,11 @@
 # js/v8: the V8 engine interface (ENGINE writes it, VISUALS renders from it)
 
 Changes after the first commit get a dated line here, newest first.
+- Nov 26 (V9, the fight on his real face, `V9-BOSS-FACE.md`): `VTBoss` takes `params.duringSong` / `boss.setDuringSong(bool)` (a fight may
+  start and go on while a song plays; off = the between-songs rule below, still the engine's own default; the show director turns it ON
+  by default). His hands: `boss.swat(id | null, { dir, back }, t)`, `boss.special('blast', t)`, `boss.special('laser', t, power)`; a new
+  missile state `'swatted'` (kept 0.8 s, with `back` and `dir`), a new event `swatted`, `special` events named `blast` / `laser`,
+  `moves.special.ready` / `cool` carry `blast` and `laser`. Section 2b below. Nothing else in the state shapes changed.
 - Nov 20 (5): a strike's `blocked` values and `VTVotes.scheduler` written down (both were there already).
 - Nov 20 (4): section 1: the shockwave is read from pressed lips, not from the cheek points (`lm` is not used).
 - Nov 20 (3): `tools/v8-sim-state.mjs` writes the demo's state tracks (section 6). Nothing in the state shapes changed.
@@ -195,6 +200,29 @@ const s = boss.step(t, a);             // once per drawn frame; a = the face-tri
 - The dials (all in `VTBoss.create({ params: { ... } })`): `bossScale` / `chatScale` (everything that hurts that side, x), `tilt`
   (> 1 favours CHAT; 1.4 as tuned), `handicap` (0 = skill alone decides ... 1 = a coin flip; 0.8), `rubber` (0.8), `band` (0.6),
   `cap` (180 s), `intro` (6 s). `boss.debug()` shows the live handicap.
+
+### 2b. V9: fights during music, and his hands
+- `boss.setDuringSong(true)` (or `create({ params: { duringSong: true } })`): `start()` is not refused while a song plays and
+  `setSongPlaying(true)` does not end a fight. `false` (the engine's default) is the V8 rule exactly. The fight never starts or ends a song.
+- `boss.swat(id, { dir: [x, y], back }, t) -> id | 0`: one missile in the air (`u >= swat.fromU`; `id = null` = the one closest to
+  landing) becomes `'swatted'`: it leaves along `dir` (FACE space, any length; the hand's own way) and CHAT is hurt by
+  `swat.damage` x its worth, x `swat.back` (2) when `back` (a hard swat: it flies back at chat). Event `swatted { id, viewer, back, pos, damage }`.
+- `boss.special('blast', t)`: the palm blast = the shockwave (the same missiles, the same numbers, `moves.shockwave.age` restarts)
+  on a cooldown of its own (`blast.cooldown`, 8 s). Event `special { name: 'blast', n, damage }`.
+- `boss.special('laser', t, power)`: the charged face laser: up to `beam.max` missiles in the air become `'lasered'`, CHAT is hurt by
+  `(beam.flat + beam.per x their worth) x power` (power 0.3 .. 1 = how full the charge was). Cooldown `beam.cooldown` (12 s).
+  Event `special { name: 'laser', n, damage, power }`.
+- `boss.special('mouth', t, open)` (his note of Nov 26): MOUTH MISSILES. `open` 0..1 = how open his mouth is: `mouth.closed` (3) ..
+  `mouth.open` (6) shots. Each is given one missile in the air; `mouth.flight` (0.4 s) later those still flying become `'shot'` and CHAT is
+  hurt by `mouth.per` x shots + `mouth.kill` x their worth. Cooldown `mouth.cooldown` (2.5 s). State: `s.volleys = [{ id, age, k (0..1 on
+  their way), open, landed, shots: [{ target: id | null, to: [x, y, z] }] }]`. Events `special { name: 'mouth', n, open }`, then
+  `volley-hit { id, n, kills, damage }`.
+- `boss.special('hyper', t, power)`: the HYPER BEAM. Every missile in the air becomes `'beamed'`; CHAT is hurt by `(hyper.flat (0.12) +
+  hyper.per x their worth) x power` (power 0.15 .. 1 = how full the charge was). Cooldown `hyper.cooldown` (20 s). Event `special { name:
+  'hyper', n, damage, power }`. The charge (hold 2 s, let go to fire) is the director's: `s.v9.hyper = { charge, charging, firedAge, power }`.
+- The charge itself, the keys and the switches live in the show director (`js/v8-show.js`: `cmd({ action: 'swat' | 'blast' | 'laser' |
+  'charge' })`, `settings({ fightSong, cam, handMoves })`); the hands are read by `js/v9/boss-hands.js`; camera mode draws the fight
+  with `js/v9/boss-cam.js`. The director adds `s.v9 = { cam, song, charge, charging, src, firedAge, power }` to the state it hands on.
 
 ### Rules VISUALS can rely on
 - The engine never has more than 16 missiles in the air (taps are pooled: a missile carries many taps; `power` says how many).

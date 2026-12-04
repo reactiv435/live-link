@@ -48,6 +48,12 @@
   // every name the Mask's background may have (mask/mask-live.js stats().backgrounds is what the picker shows; a name
   // that is not in this list is never sent on)
   const MASK_BACKGROUNDS = ['black', 'summer', 'ice', 'forge', 'nebula', 'studio', 'street'];
+  // V9 BACKGROUNDS (mask/v9/worlds.js): the newer ones, offered after the seven ('face-world' = the world of the face style
+  // that is on). Taking a name out of this list stops it being offered or sent; a saved one then reads as 'black'.
+  // SCENE BACKGROUNDS: then the seven scenes (natural colours, his picks only: never in the beat shuffle, ruling R30)
+  // (V9 PACK, Dec 4, the owner's call: + Storm Throne, last: selectable, not the opener; the default and every saved one unchanged)
+  const MASK_WORLDS = ['storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne'];
+  const maskBgKnown = (n) => MASK_BACKGROUNDS.includes(n) || MASK_WORLDS.includes(n);
   // every name the Mask's Visualizer style may have (the same list as mask/mask-fx.js VISUALIZERS; a test keeps them
   // equal). A name that is not in it is never kept and never sent on, exactly as with the backgrounds.
   const MASK_VISUALIZERS = ['orb', 'tunnel', 'yinyang', 'ridges', 'blackhole', 'helix'];
@@ -55,7 +61,8 @@
   // never sent: a message without `maskStyle` reads exactly as before V9.
   const MASK_STYLES = ['classic', 'core'];
   // V9 cables: the cable looks (js/v9/mask-cables.js adds them to the Mask's own list). The picker and the message take both lists.
-  const MASK_CABLE_STYLES = ['quantum'];
+  const MASK_CABLE_STYLES = ['quantum', 'matrix'];
+  MASK_CABLE_STYLES.push('ethereal');      // V9 ETHEREAL BIND (js/v9/mask-ethereal.js)
   const MASK_STYLES_ALL = MASK_STYLES.concat(MASK_CABLE_STYLES);
   // V9 INTEGRATION (review/V9-INT-NOTES.md): what of V9 THIS BUILD shows. The one place. The owner's call (Nov 26):
   // everything built goes live on Saturday, so every name is in the list. Taking a name out hides that piece: it is
@@ -65,10 +72,16 @@
   //   'styles'    the Mask style picker (Reactiv Core, Quantum Flow with the stream between his hands)
   //   'bgburn'    a change of background burns in behind a scan line (never a cut)
   //   'nebula'    the Aura to Nebula hype bar          'galaxy'  Galaxy Hands
-  const V9_SHOW = ['countdown', 'nebula', 'smartcam', 'galaxy', 'styles', 'bgburn'];
+  //   'handfx'    the deck's Hand effect: Particle Play (catch and throw particles) between his hands in the show
+  const V9_SHOW = ['countdown', 'nebula', 'smartcam', 'galaxy', 'styles', 'bgburn', 'handfx'];
   const v9Shows = (k) => V9_SHOW.includes(k);
   /** the Mask styles he can pick in this build (classic alone = no picker) */
   const maskStylesOffered = () => (v9Shows('styles') ? MASK_STYLES_ALL : ['classic']);
+  // V9 TRANSFORMS (js/v9/face-tf-*.js): what plays when the face changes (Ryo, Melanie, the Mask's styles). The first is
+  // the default and what an unknown or hidden name reads as. Shipping with only the scan line = FACE_TF ['scan'] (the
+  // picker is then not shown, nothing else changes). `faceTfBeat`: the change lands on the next beat / bar line.
+  const FACE_TF = ['scan', 'embers', 'shatter', 'portal'];
+  const faceTfOffered = () => FACE_TF;
   // V9 HYPE: the look of the hype-bar ranks (mask/mask-hype.js STYLES; a test keeps them equal). The first one, 'nebula'
   // (Aura to Nebula), is the show's own and is never sent: a message without `hypeStyle` = nebula. 'classic' = the V8 ladder.
   const HYPE_STYLES = ['nebula', 'classic', 'aura', 'orbit', 'smoke', 'material', 'stage'];
@@ -330,13 +343,16 @@
       // round 5: eyes on camera (the Mask and the heroes) is ON unless the message says `eyes: false`
       ...(m.eyes === false ? { eyes: false } : null),
       ...(m.sounds === false ? { sounds: false } : null),   // gift sounds off for the heroes (the Mask has maskSounds)
+      // V9 TRANSFORMS: what a change of face plays (not there = the scan line) and whether it lands on the beat (not there = at once)
+      ...(m.faceTf !== FACE_TF[0] && faceTfOffered().includes(m.faceTf) ? { faceTf: m.faceTf } : null),
+      ...(m.faceTfBeat === true ? { faceTfBeat: true } : null),
       // V4: the Mask is a third choice. `character` stays one of the two heroes (older pages only know those); `mask`
       // says the mask is shown instead, with its own mode, background and gift sounds. gifts / rest: the numbers the
       // server gives the gift list and the saved resting face (a change = the avatar page reads them again).
       // (The fields are only there when the Mask is chosen: a message without it reads exactly as before.)
       ...(m.mask === true ? {
         mask: true, maskMode: m.maskMode === 'visualizer' ? 'visualizer' : 'face',
-        maskBg: MASK_BACKGROUNDS.includes(m.maskBg) ? m.maskBg : 'black', maskSounds: m.maskSounds !== false,
+        maskBg: maskBgKnown(m.maskBg) ? m.maskBg : 'black', maskSounds: m.maskSounds !== false,
         maskGifts: num(m.maskGifts, 0, 0, 1e15), maskRest: num(m.maskRest, 0, 0, 1e15),
         maskViz: MASK_VISUALIZERS.includes(m.maskViz) ? m.maskViz : '',   // the Visualizer's style ('' = the mask's own first one)
         ...(m.maskStyle !== 'classic' && maskStylesOffered().includes(m.maskStyle) ? { maskStyle: m.maskStyle } : null),   // V9: a style on top of the Mask (not there = classic)
@@ -349,6 +365,10 @@
         ...(cleanHex(m.maskColour) ? { maskColour: cleanHex(m.maskColour), ...(m.maskColourMusic === false ? { maskColourMusic: false } : null) } : null),
         // V8: the puppet show's switches (only there when the page sends them: a message without `v8` reads exactly as before)
         ...(m.v8 && typeof m.v8 === 'object' && !Array.isArray(m.v8) ? { v8: cleanV8(m.v8) } : null),
+        // V9 GALAXY: the Galaxy card's switches (only there when the page sends them)
+        ...(m.galaxy && typeof m.galaxy === 'object' && !Array.isArray(m.galaxy) && v9Shows('galaxy') ? { galaxy: cleanGalaxy(m.galaxy) } : null),
+        // V9 HANDS IN THE SHOW: the deck's Hand effect switch, Particle Play between his hands (only there while it is on)
+        ...(m.handFx === true && v9Shows('handfx') ? { handFx: true } : null),
         // V9 SHOW SIGN + LIVE OVERLAY (js/v9-sign.js): only there while the feature is on and has something to show (a
         // message without them reads exactly as before; a page that does not load js/v9-sign.js never sees them)
         ...signFields(m),
@@ -371,12 +391,15 @@
   // rand = a random vote every few minutes; bars = where the BOSS + CHAT bars sit, 0 (top) .. 1 (bottom) of the part of
   // the picture TikTok leaves free.
   // orbit = a gifter's picture joins the orbit round the Mask (V9 HYPE; on unless switched off).
-  const V8_DEFAULTS = Object.freeze({ on: true, chat: true, hands: false, rand: false, bars: 0, swap: false, orbit: true });      // swap: "Swap hands" (the angel showed on his left hand)
+  // V9: bossMusic = "Boss music" (a fight with NO song on air plays his "Mortis Rex" under it; js/v9/boss-music.js; independent of fightSong);
+  // V9: fightSong = "Fights during music" (a boss fight may start and go on while a song plays; off = between songs only, as V8);
+  // handMoves = his hands fight too in camera mode (swat, palm blast, face laser).
+  const V8_DEFAULTS = Object.freeze({ on: true, chat: true, hands: false, rand: false, bars: 0, swap: false, orbit: true, fightSong: true, handMoves: true, bossMusic: true });      // swap: "Swap hands" (the angel showed on his left hand)
   const V8_BARS = Object.freeze({ top: 0, middle: 0.5, bottom: 1 });
   function cleanV8(v) {
     const q = v && typeof v === 'object' ? v : {};
     const b = (x, d) => (typeof x === 'boolean' ? x : d);
-    return { on: b(q.on, true), chat: b(q.chat, true), hands: b(q.hands, false), rand: b(q.rand, false), bars: typeof q.bars === 'number' && Number.isFinite(q.bars) ? Math.round(clamp(q.bars, 0, 1) * 100) / 100 : 0, swap: b(q.swap, false), orbit: b(q.orbit, true) };
+    return { on: b(q.on, true), chat: b(q.chat, true), hands: b(q.hands, false), rand: b(q.rand, false), bars: typeof q.bars === 'number' && Number.isFinite(q.bars) ? Math.round(clamp(q.bars, 0, 1) * 100) / 100 : 0, swap: b(q.swap, false), orbit: b(q.orbit, true), fightSong: b(q.fightSong, true), handMoves: b(q.handMoves, true), bossMusic: b(q.bossMusic, true) };
   }
   /**
    * RELEASE A, the line under EAT IT in the VTuber window: what the Mask will do with the song and why, in one line.
@@ -394,10 +417,25 @@
   // THE KEYS (while the VTuber window has the focus). One plain key each, no Ctrl / Alt: nothing a browser or OBS uses
   // when this window is in front (OBS's own hotkeys only fire while OBS has the focus, unless he made them global;
   // none of OBS's defaults is a bare letter). Space stays ON / OFF. He can change every one.
-  const V8_ACTIONS = Object.freeze(['goo', 'fire', 'melt', 'crack', 'eat', 'fight', 'vote']);
-  const V8_KEYS = Object.freeze({ goo: 'KeyG', fire: 'KeyF', melt: 'KeyM', crack: 'KeyC', eat: 'KeyE', fight: 'KeyB', vote: 'KeyV' });
+  // V9: the three hand moves of a fight have keys too (he may not have his hands free): J = swat, P = palm blast, L = face laser.
+  // Out of his mouth (his note of Nov 26): X = mouth missiles, U = the hyper beam (HOLD to charge, let go to fire). (M is Melt's key here.)
+  // (Swat was S and the hyper beam H until Dec 3: the show sign has S and H, shipped first in LIVE Link 2.4.0. J and U sit with P and
+  // L on the right hand, free of the show's keys, the smart camera's K, the deck's hero faces Q W E R T Y 0 and the galaxy's O D N.)
+  // V9 GALAXY: O = the galaxy (call it up / send it away), D = black hole, N = supernova (the keyboard's way when tracking
+  // fails mid-show). G and B were asked for, but G is Goo's and B the boss fight's here: O, D and N are free of every key
+  // of the show, the control deck (Q W E R T Y 0), the show sign (S, H) and the smart camera (K).
+  // (V9 PACK, Dec 3: v9-boss moved swat / the hyper beam to J / U; the galaxy's O, D and N are free of those two as well)
+  const V8_ACTIONS = Object.freeze(['goo', 'fire', 'melt', 'crack', 'eat', 'fight', 'vote', 'swat', 'blast', 'laser', 'mouth', 'hyper', 'galaxy', 'blackhole', 'supernova']);
+  const V8_KEYS = Object.freeze({ goo: 'KeyG', fire: 'KeyF', melt: 'KeyM', crack: 'KeyC', eat: 'KeyE', fight: 'KeyB', vote: 'KeyV', swat: 'KeyJ', blast: 'KeyP', laser: 'KeyL', mouth: 'KeyX', hyper: 'KeyU', galaxy: 'KeyO', blackhole: 'KeyD', supernova: 'KeyN' });
+  const GALAXY_ACTIONS = Object.freeze(['galaxy', 'blackhole', 'supernova']);
   /** a key the show may use: letters, digits, F1 - F12 (never Space, Tab, Enter, Escape, arrows: the page and the browser use those) */
   const keyAllowed = (code) => typeof code === 'string' && /^(?:Key[A-Z]|Digit[0-9]|Numpad[0-9]|F(?:[1-9]|1[0-2]))$/.test(code) && code !== 'F5' && code !== 'F11' && code !== 'F12';
+  // V9 FIX, Dec 4 (final review M-4): S and H are the show sign's keys (the sign and the live overlay, LIVE Link 2.4.0): a
+  // puppet key is never moved onto them (setKey refuses; the window says why). A map kept from before that has one still
+  // loads as it is (cleanKeys keeps his own key; the sign then has its button and LIVE Link's key, as before).
+  const SIGN_KEYS = Object.freeze(['KeyS', 'KeyH']);
+  /** why a key cannot be a puppet key, in the window's words ('' = nothing against it here) */
+  function keyRefusal(code) { return SIGN_KEYS.includes(code) ? 'S and H are the show sign\'s keys (the sign and the live overlay). Pick another letter, a number or F1 - F10. Esc = leave it as it is.' : ''; }
   /** what is printed on a button for a key code: 'KeyG' -> 'G', 'Digit1' -> '1', 'Numpad3' -> 'Num 3', 'F9' -> 'F9' */
   function keyLabel(code) { const m = /^(Key|Digit|Numpad)?(.+)$/.exec(String(code || '')); return !m || !keyAllowed(code) ? '' : m[1] === 'Numpad' ? 'Num ' + m[2] : m[2]; }
   /** any saved map -> a full, valid one: unknown actions dropped, a key that is not allowed or used twice falls back to its default (or to none: '') */
@@ -410,6 +448,7 @@
   /** set one key: -> the new map, or null when the key is not allowed. A key another action had is taken from it (that one is left without a key). */
   function setKey(map, action, code) {
     if (!V8_ACTIONS.includes(action) || !(code === '' || keyAllowed(code))) return null;
+    if (SIGN_KEYS.includes(code)) return null;      // V9 FIX, Dec 4 (final review M-4): never onto the show sign's S or H
     const out = cleanKeys(map);
     if (code) for (const a of V8_ACTIONS) if (out[a] === code) out[a] = '';
     out[action] = code;
@@ -417,6 +456,17 @@
   }
   /** which action a pressed key is (the event's `code`), or '' */
   function keyAction(map, code) { for (const a of V8_ACTIONS) if (map && map[a] && map[a] === code) return a; return ''; }
+
+  // ------------------------------------------------------------------ V9 GALAXY: the Galaxy card's switches (kept between starts)
+  // on = his galaxy key works (nothing is drawn until he presses it); palette = 'particle' (Particle Play, his pick as shown)
+  // | 'crimson' (the brand); chat = chat may play with it; face = what the Mask does while it is out: 'shown' | 'dim' | 'hidden'
+  // (hidden = the galaxy alone, like the Visualizer).
+  const GALAXY_DEFAULTS = Object.freeze({ on: true, palette: 'particle', chat: true, face: 'shown' });
+  const GALAXY_PALETTES = Object.freeze(['particle', 'crimson']), GALAXY_FACES = Object.freeze(['shown', 'dim', 'hidden']);
+  function cleanGalaxy(g) {
+    const q = g && typeof g === 'object' && !Array.isArray(g) ? g : {}, own = (k) => Object.prototype.hasOwnProperty.call(q, k) ? q[k] : undefined;
+    return { on: typeof own('on') === 'boolean' ? own('on') : true, palette: GALAXY_PALETTES.includes(own('palette')) ? own('palette') : 'particle', chat: typeof own('chat') === 'boolean' ? own('chat') : true, face: GALAXY_FACES.includes(own('face')) ? own('face') : 'shown' };
+  }
 
   // ------------------------------------------------------------------ the camera picture: black (phone off) or frozen (phone asleep)
   /**
@@ -461,9 +511,11 @@
   }
 
   return {
-    clamp, seededRandom, CHARACTERS, FACE_KEYS, BACKGROUNDS, MASK_BACKGROUNDS, MASK_VISUALIZERS, MASK_STYLES, MASK_CABLE_STYLES, MASK_STYLES_ALL, CAM_ALIGN_HOME, cleanCamAlign, camAlignSet, HYPE_STYLES, HYPE_ACK_LAG, hypeMismatch, V9_SHOW, v9Shows, maskStylesOffered, PLACE, PLACE_HOME, placeUp, cleanPlace, cleanHex, MASK_SWATCHES, SHUFFLE_LEVELS, hsvToHex, hexToHsv, HANDS_HINT, handsRarelySeen, isCharacter, validFace, moodFace,
+    clamp, seededRandom, CHARACTERS, FACE_KEYS, BACKGROUNDS, MASK_BACKGROUNDS, MASK_WORLDS, maskBgKnown, MASK_VISUALIZERS, MASK_STYLES, MASK_CABLE_STYLES, MASK_STYLES_ALL, CAM_ALIGN_HOME, cleanCamAlign, camAlignSet, HYPE_STYLES, HYPE_ACK_LAG, hypeMismatch, V9_SHOW, v9Shows, maskStylesOffered, FACE_TF, faceTfOffered, PLACE, PLACE_HOME, placeUp, cleanPlace, cleanHex, MASK_SWATCHES, SHUFFLE_LEVELS, hsvToHex, hexToHsv, HANDS_HINT, handsRarelySeen, isCharacter, validFace, moodFace,
     MOUTH_DEFAULTS, MouthGate, BLINK, BlinkClock, TRACKED_BLINK, TrackedBlink, HEAD_LIMIT, headTarget, Damped, pickFace, readAvatarMessage,
     lumaOf, pictureLook, PictureWatch,
     V8_DEFAULTS, V8_BARS, cleanV8, eatLine, V8_ACTIONS, V8_KEYS, keyAllowed, keyLabel, cleanKeys, setKey, keyAction,
+    SIGN_KEYS, keyRefusal,      // V9 FIX, Dec 4 (final review M-4)
+    GALAXY_ACTIONS, GALAXY_DEFAULTS, GALAXY_PALETTES, GALAXY_FACES, cleanGalaxy,
   };
 });

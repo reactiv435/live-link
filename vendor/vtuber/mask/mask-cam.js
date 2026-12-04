@@ -16,7 +16,8 @@
 //   cam.anchor()                              where his face is on the page right now: { x, y, unit (px between his eyes),
 //                                             R, rx, ry (the head's half size, px), top (y above the head) } or null:
 //                                             the hook for what comes later (boss bars above his head, the transforms)
-//   cam.hooks.push((ctx, anchor, t, k) => {}) later layers (boss fight, countdown, transforms) draw after the effects
+//   cam.hooks.push((ctx, anchor, t, k) => {}) later layers (boss fight, countdown, transforms) draw after the effects;
+//                                             this anchor is the whole one: also proj, zones, HC, W, H, sx, to, ph, iris, safe, clearK
 //
 // THE RULE FOR HIS FACE (he reviews music on camera): what lands ON the face is quick (a flash, a ring, sparks that
 // fly off: gone in well under half a second); whatever stays longer sits AROUND the head (the lock-on, auras, rings,
@@ -151,7 +152,12 @@
       const zh = [{ c: [eyes[0][0], eyes[0][1], 0.1], r: 0.40 }, { c: [eyes[1][0], eyes[1][1], 0.1], r: 0.40 }, { c: [mc[0], mc[1], 0.2], r: 0.50 }];      // head space, for steering hits
       const zones = zh.map((z, i) => { const p = proj(z.c); return { x: p[0], y: p[1], rx: unit * (i < 2 ? 0.36 : 0.50), ry: unit * (i < 2 ? 0.26 : 0.27 + 0.30 * open) }; });
       const HC = [0, -0.35, 0.05], c = proj(HC), top = proj([0, 1.45, 0]);
-      return { x: c[0], y: c[1], unit, R, rx: unit * 1.2, ry: unit * 1.55, top: top[1], proj, zones, zh, HC, W, H, sx: M.sx };
+      // (V9 boss fight, js/v9/boss-cam.js: `to` = a point of the tracked picture -> the page, ph = page pixels per picture height, iris = his two
+      // TRACKED iris points on the page (the face model's points 468 and 473; without them the middles of his eyes), and this layer's own steering)
+      const iris = raw && raw.lm.length >= 474 * 3 ? [M.to(raw.lm[468 * 3], raw.lm[468 * 3 + 1]), M.to(raw.lm[473 * 3], raw.lm[473 * 3 + 1])] : eyes.map((e) => proj([e[0], e[1], e[2] || 0.1]));
+      // (his TRACKED mouth: the middle of the inner lips, the face model's points 13 and 14; without them the middle of the lip line)
+      const mouth = raw && raw.lm.length >= 474 * 3 ? M.to((raw.lm[13 * 3] + raw.lm[14 * 3]) / 2, (raw.lm[13 * 3 + 1] + raw.lm[14 * 3 + 1]) / 2) : proj(mc);
+      return { x: c[0], y: c[1], unit, R, rx: unit * 1.2, ry: unit * 1.55, top: top[1], proj, zones, zh, HC, W, H, sx: M.sx, to: M.to, ph: pic.height * M.s, iris, mouth, safe, clearK };
     }
     /** a hit is steered off his eyes and mouth (the same answer for the missile and for its landing) */
     function safe(p) {
@@ -322,7 +328,7 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (k > 0) edgeFlash(fx, k);
         switchRing(t, k);
-        for (const h of hooks) { try { h(ctx, A, t, k); } catch (e) { /* a later layer must never take the effects down */ } }
+        for (const h of hooks) { try { h(ctx, A, t, k); } catch (e) { st.hookError = String(e && e.message ? e.message : e).slice(0, 200); /* a later layer must never take the effects down */ } }
       }
       if (helper) { ctx.globalCompositeOperation = 'source-over'; outline(t); }
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -354,10 +360,10 @@
       showAlign(t, seconds = 8) { alignFrom = t; alignUntil = t + Math.max(0, seconds); },
       face(lm, w, h) { if (!lm || !w || !h) return; if (!raw || raw.lm.length !== lm.length) raw = { lm: new Float32Array(lm.length), w, h }; raw.lm.set(lm); raw.w = w; raw.h = h; },
       frame, hooks,
-      anchor: () => (A ? { x: A.x, y: A.y, unit: A.unit, R: A.R, rx: A.rx, ry: A.ry, top: A.top, zones: A.zones } : null),
+      anchor: () => (A ? { x: A.x, y: A.y, unit: A.unit, R: A.R, rx: A.rx, ry: A.ry, top: A.top, zones: A.zones, to: A.to, ph: A.ph, sx: A.sx, iris: A.iris, mouth: A.mouth } : null),
       /** for tests and tools: where a head-space point is on the page now, the steered hit, what was drawn last frame */
       debug: { trace(v) { trace = !!v; }, project: (p) => (A ? A.proj(p) : null), safe: (p) => (A ? safe(p) : p), ops, clearK },
-      stats: () => ({ on, k: kAt(st.lastT), ms, drawn: sprites, align: { ...al } }),
+      stats: () => ({ on, k: kAt(st.lastT), ms, drawn: sprites, align: { ...al }, ...(st.hookError ? { hookError: st.hookError } : null) }),
     };
   }
   return { create, mapper, cropOf, cleanAlign, FADE, LINGER, DEFAULT_ALIGN };

@@ -482,7 +482,9 @@
       }
       gl.bindVertexArray(null);
     }
-    return { setCore, setStyle, pre, load, stats: () => ({ style: st.want, shown: st.e || 0, ready: st.ready, failed: st.failed, points: st.set ? st.set.n : 0, eyes: st.eyeDbg || null, rings: st.ringT.slice() }), STYLES: STYLES.slice() };
+    /** V9 TRANSFORMS (js/v9/face-tf-page.js): the style that is asked for is shown whole at once (its own slow change skipped; the page's transform covers it) */
+    function snap() { st.k = st.want === 'core' && st.ready ? 1 : 0; }
+    return { setCore, setStyle, pre, load, snap, stats: () => ({ style: st.want, shown: st.e || 0, ready: st.ready, failed: st.failed, points: st.set ? st.set.n : 0, eyes: st.eyeDbg || null, rings: st.ringT.slice() }), STYLES: STYLES.slice() };
   }
   const api = { create, buildCore, fineUV, density, tex, STYLES: STYLES.slice(), GOLD, SKULL };
   if (typeof module === 'object' && module && module.exports) module.exports = api;

@@ -1,7 +1,7 @@
 // V8 MASK: the 2D layer over the mask's canvas. Everything that must be READ on a phone is drawn here, crisp, on a second
 // canvas of the same size stacked on the WebGL one (the mask itself never draws text into its own canvas):
-//   the two health bars (BOSS + CHAT), "Tap to attack!", the pictures riding on the missiles, pop-ups ("ATE @name"),
-//   the top 3, the vote, the song's cover (or a glowing record) being bitten away, the song's name while it is eaten,
+//   the two health bars (BOSS + CHAT) and the hyper beam's lightning hit on CHAT's bar (V.bolt), "Tap to attack!", the pictures riding on the missiles,
+//   pop-ups ("ATE @name"), the top 3, the vote, the song's cover (or a glowing record) being bitten away, the song's name while it is eaten,
 //   "THE VERDICT" over the word of fire the Mask spits (release A), the rank banner.
 //   const hud = VTMaskHud.create(canvas2d, { layout: 'stack' | 'versus' });
 //   hud.draw(mask.hud(), { label })      // once per drawn frame, after mask.draw(); -> true when anything was drawn
@@ -24,18 +24,78 @@
   const barsTop = (v) => Math.round(lerp(256, 1192, clamp(Number(v) || 0)));
   const CRIMSON = [0.91, 0.07, 0.13], CHROME = [0.93, 0.91, 0.88], GOLDC = [1.0, 0.80, 0.42], INK = [0.045, 0.028, 0.022], TOXICC = [0.55, 1.0, 0.25];
 
-  // ---- placeholder profile pictures (demos and tests; never a real viewer): a two-tone disc with the name's first letter
+  /** where CHAT's bar is (1080-wide units, the same scale for x and y): the 2D layer draws it there, the Mask's stage aims its
+   *  glow there, the lightning of the hyper beam cracks it there. stack: under the BOSS bar; versus: right of it. */
+  function chatBar(barsY, layout = 'stack') {
+    const y0 = barsTop(barsY);
+    return layout === 'versus' ? { x: 534, y: y0, w: 380, h: 46, slant: 12 } : { x: 60, y: y0 + 48 + 52, w: SAFE.x1 - SAFE.x0 - 12, h: 34, slant: 12 * 34 / 46 };
+  }
+
+  /** LOOK ROUND 4 (review I2): the box the hit's flare may paint in (1080-wide units, [x0, y0, x1, y1]): CHAT's own rows inside the
+   *  safe zone. stack: from just under the BOSS bar to under the top 3 / the prompt; versus: right of the VS diamond. */
+  function boltClip(R, layout) {
+    const lay = layout || (R.x > 400 ? 'versus' : 'stack');
+    return lay === 'versus' ? [Math.max(SAFE.x0, R.x + 1), Math.max(SAFE.y0, R.y - 44), SAFE.x1, Math.min(SAFE.y1, R.y + R.h + 70)]
+      : [SAFE.x0, Math.max(SAFE.y0, R.y - 48), SAFE.x1, Math.min(SAFE.y1, R.y + R.h + 70)];
+  }
+
+  /** LOOK ROUND 4 (review, face clear): where a stage word (CRACKED, DEMON MODE, HYPER BEAM) goes so that it is OFF his face: the
+   *  biggest free band of the safe zone that is neither the bars (their names over them, the top 3 and the prompt under them) nor his
+   *  face (A.top .. A.bot, and while the beam fires its white core round the mouth, A.core). Sized to fit the band (92 at most, 48 at
+   *  least) with room for its pop (it grows by `pop` round its baseline when it lands). No face known: where it always was.
+   *  barsY 0..1, layout, A = { mouth: y, top: y, bot: y, core: r } in 1080-wide units -> { y (baseline), size, pop, band } */
+  /** LOOK ROUND 6: how much of a viewer's missile (picture and name) shows near the hyper beam's white core (`core` px round the
+   *  mouth; 0 = no beam): 0 inside it (it is being burnt up there), fading in over its edge, 1 away from it. */
+  function coreFade(mouth, core, x, y, r = 0) {
+    if (!core || !mouth) return 1;
+    return ss(core + 0.2 * r, core + r + 60, Math.hypot(x - mouth[0], y - mouth[1]));
+  }
+  function stageWordY(barsY, layout, A) {
+    const bt = barsTop(barsY), mid = bt > 400 && bt < 900;
+    if (!A || !(A.top > 0) || !(A.bot > 0)) return { y: mid ? 470 : 600, size: 92, pop: 0.25, band: null };
+    const yb = layout === 'versus' ? bt + 46 : bt + 134, cut = [[bt - 56, yb + 66], [A.top - 10, A.bot + 10]];
+    if (A.core > 0 && A.mouth > 0) cut.push([A.mouth - A.core - 8, A.mouth + A.core + 8]);
+    let bands = [[SAFE.y0, SAFE.y1]];
+    for (const [c0, c1] of cut) { const next = []; for (const [b0, b1] of bands) { if (c1 <= b0 || c0 >= b1) { next.push([b0, b1]); continue; } if (c0 > b0) next.push([b0, c0]); if (c1 < b1) next.push([c1, b1]); } bands = next; }
+    // look check (Dec 3): with NO free band (his brow past the prompt row, his chin past the safe zone: the beam's first frames)
+    // it used to fall back to the safe zone's top, ON the BOSS bar's title. Now it keeps to the bars' face side: just under
+    // them when they are at the top, just above them otherwise; and a word bigger than its room grows AWAY from the bars
+    // (and the safe zone's edge), so the last sliver of room and no room put it in the same place (no jump).
+    const under = yb + 66, over = bt - 56;
+    const band = bands.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0] || (bt <= 400 ? [under, under] : [over, over]), h = band[1] - band[0];
+    const pop = h >= 0.8 * 56 * 1.25 ? 0.25 : 0.1, size = clamp(h / (0.8 * (1 + pop)), 48, 92), gh = 0.8 * size * (1 + pop);
+    const up = h < gh && (band[1] === over || band[1] === SAFE.y1) && band[0] !== under && band[0] !== SAFE.y0;
+    return { y: (up ? band[1] - gh : band[0] + Math.max(0, h - gh) / 2) + 0.74 * size * (1 + pop), size, pop, band };
+  }
+
+  // ---- placeholder profile pictures (demos and tests; never a real viewer): a warm disc (the house look: crimson, oxblood,
+  // warm near-black, ember; never blue, green or purple) with the name's first letter in CHROME. Every colour here is a hue
+  // from crimson to gold, and every dark one has red >= green >= blue (a test checks both).
+  const PH_PALETTE = Object.freeze([
+    Object.freeze({ a: [200, 16, 46], b: [60, 10, 8], rim: null }),        // crimson -> oxblood
+    Object.freeze({ a: [52, 26, 20], b: [12, 6, 4], rim: [224, 31, 61] }),   // warm dark -> near-black, a crimson rim
+    Object.freeze({ a: [226, 70, 42], b: [122, 16, 14], rim: null }),      // ember -> crimson
+    Object.freeze({ a: [140, 24, 22], b: [30, 10, 8], rim: null }),        // wine -> warm dark
+    Object.freeze({ a: [92, 42, 30], b: [20, 8, 6], rim: [200, 16, 46] }),   // warm brown -> near-black, a crimson rim
+  ]);
+  const CHROME_STOPS = Object.freeze([[0, [255, 255, 255]], [0.45, [214, 208, 202]], [0.55, [150, 142, 136]], [1, [236, 230, 224]]]);
+  const rgb = (c, a = 1) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
   const phCache = new Map();
   function placeholder(name) {
     const key = String(name || '?'); if (phCache.has(key)) return phCache.get(key);
     const doc = root.document; if (!doc) return null;
     const c = doc.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
     let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-    const hue = [18, 32, 44, 350, 8, 200, 150, 280, 60, 320][h % 10], hue2 = (hue + 40 + (h >> 4) % 60) % 360;
-    const g = x.createLinearGradient(0, 0, 128, 128); g.addColorStop(0, 'hsl(' + hue + ',78%,56%)'); g.addColorStop(1, 'hsl(' + hue2 + ',70%,26%)');
+    const P = PH_PALETTE[h % PH_PALETTE.length];
+    const g = x.createRadialGradient(44, 38, 6, 64, 64, 92); g.addColorStop(0, rgb(P.a)); g.addColorStop(1, rgb(P.b));
     x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-    x.fillStyle = 'rgba(255,255,255,0.16)'; x.beginPath(); x.arc(64, 150, 62, 0, 7); x.fill(); x.beginPath(); x.arc(64, 54, 26, 0, 7); x.fill();
-    x.fillStyle = 'rgba(255,255,255,0.95)'; x.font = '700 62px ' + FONT; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(key.replace(/^@/, '').charAt(0).toUpperCase() || '?', 64, 70);
+    x.fillStyle = 'rgba(255,236,224,0.10)'; x.beginPath(); x.arc(64, 150, 62, 0, 7); x.fill();      // a faint warm figure behind the letter
+    if (P.rim) { x.lineWidth = 7; x.strokeStyle = rgb(P.rim, 0.9); x.beginPath(); x.arc(64, 64, 60, 0, 7); x.stroke(); }
+    const L = key.replace(/^@/, '').charAt(0).toUpperCase() || '?', cg = x.createLinearGradient(0, 34, 0, 102);
+    for (const [o, col] of CHROME_STOPS) cg.addColorStop(o, rgb(col));
+    x.font = '800 66px ' + FONT; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.lineWidth = 7; x.strokeStyle = 'rgba(10,5,4,0.85)'; x.strokeText(L, 64, 70);
+    x.fillStyle = cg; x.fillText(L, 64, 70);
     phCache.set(key, c); return c;
   }
 
@@ -92,6 +152,58 @@
       x.restore();
     }
 
+    /** LOOK ROUND 3: the hyper beam's HIT on CHAT's bar, wherever the bars sit: a short strike up into the bar, lightning that
+     *  surges along it both ways, forks off its edges, a flare where it hit, cracks that glow and then go dark, and the damage
+     *  ("-12%") in the gap over the bar. White-hot with a crimson / gold glow (the house look: never blue). b.u = seconds since. */
+    function bolt(b, B) {
+      const u = b.u; if (!(u >= 0) || u > 1.6 || (B.ending && B.ending.winner === 'boss')) return;
+      const k = K(), R = chatBar(st.barsY, lay), X0 = R.x, Y0 = R.y, Wd = R.w, Hd = R.h, sl = R.slant, cy = Y0 + Hd / 2;
+      const along = (q) => X0 + Wd * q + sl * 0.5, ix = along(clamp(b.x01)), seed = (b.seed || 1) % 100000, tick = Math.floor(u * 15);
+      let rs = (seed * 9301 + tick * 49297) >>> 0; const r = () => { rs = (rs * 1664525 + 1013904223) >>> 0; return rs / 4294967296; };
+      let rc = (seed * 7919 + 13) >>> 0; const rk = () => { rc = (rc * 1664525 + 1013904223) >>> 0; return rc / 4294967296; };      // (the cracks: the same every frame)
+      const jag = (pts, amp, depth) => { let out = pts; for (let d = 0; d < depth; d++) { const n = []; for (let i = 0; i < out.length - 1; i++) { const a = out[i], c = out[i + 1], dx = c[0] - a[0], dy = c[1] - a[1], l = Math.hypot(dx, dy) || 1; n.push(a, [(a[0] + c[0]) / 2 - dy / l * (r() - 0.5) * amp, (a[1] + c[1]) / 2 + dx / l * (r() - 0.5) * amp]); } n.push(out[out.length - 1]); out = n; amp *= 0.55; } return out; };
+      const stroke = (pts, wGlow, wCore, a, glow) => {
+        if (a <= 0.01 || pts.length < 2) return;
+        const cx = (v) => clamp(v, SAFE.x0, SAFE.x1) * k, cy2 = (v) => clamp(v, SAFE.y0, SAFE.y1) * k;      // (never out of the safe zone: TikTok's own buttons and lines are there)
+        x.beginPath(); x.moveTo(cx(pts[0][0]), cy2(pts[0][1])); for (let i = 1; i < pts.length; i++) x.lineTo(cx(pts[i][0]), cy2(pts[i][1]));
+        x.strokeStyle = glow; x.globalAlpha = a * 0.55; x.lineWidth = wGlow * k; x.stroke();
+        x.strokeStyle = 'rgba(255,214,150,1)'; x.globalAlpha = a * 0.8; x.lineWidth = wCore * 2.2 * k; x.stroke();
+        x.strokeStyle = 'rgba(255,250,240,1)'; x.globalAlpha = a; x.lineWidth = wCore * k; x.stroke();
+      };
+      x.save(); x.lineCap = 'round'; x.lineJoin = 'round'; x.globalCompositeOperation = 'lighter';
+      // the flare where it hit (a warm white core, crimson round it)
+      const fa = 1 - ss(0.0, 0.42, u);
+      if (fa > 0.01) { const cr = boltClip(R, lay); x.save(); x.beginPath(); x.rect(cr[0] * k, cr[1] * k, (cr[2] - cr[0]) * k, (cr[3] - cr[1]) * k); x.clip(); const rad = (50 + 70 * ss(0, 0.12, u)) * (0.8 + 0.4 * (b.power || 1)), g = x.createRadialGradient(ix * k, cy * k, 0, ix * k, cy * k, rad * k); g.addColorStop(0, 'rgba(255,250,236,' + 0.95 * fa + ')'); g.addColorStop(0.25, 'rgba(255,190,90,' + 0.7 * fa + ')'); g.addColorStop(0.6, 'rgba(232,30,40,' + 0.35 * fa + ')'); g.addColorStop(1, 'rgba(232,30,40,0)'); x.fillStyle = g; x.globalAlpha = 1; x.save(); x.translate(0, cy * k); x.scale(1, 0.45); x.translate(0, -cy * k); x.fillRect((ix - rad) * k, (cy - rad) * k, rad * 2 * k, rad * 2 * k); x.restore(); x.restore(); }      // (squashed: it hugs CHAT's bar; clipped to CHAT's rows: the BOSS bar stays clean)
+      // the strike: up into the bar from under it (never from above: the BOSS bar is there)
+      const sa = 1 - ss(0.07, 0.2, u);
+      if (sa > 0.01) { const y1 = Math.min(Y0 + Hd + 112, SAFE.y1 - 6), pts = jag([[ix + (r() - 0.5) * 60, y1], [ix, cy]], 46, 4); stroke(pts, 16, 3.2, sa, 'rgba(232,40,40,1)'); const m = pts[Math.floor(pts.length * (0.3 + 0.3 * r()))]; stroke(jag([m, [m[0] + (r() < 0.5 ? -1 : 1) * (40 + 40 * r()), m[1] + 20 + 30 * r()]], 22, 3), 9, 1.8, sa * 0.8, 'rgba(232,40,40,1)'); }
+      // the surge: along the bar, both ways from the hit, fast; re-jagged every other frame; forks jump off its edges
+      const reach = ss(0, 0.13, u), aS = 1 - ss(0.3, 0.62, u);
+      if (aS > 0.01 && reach > 0) for (const s of [-1, 1]) {
+        const end = s < 0 ? Math.max(X0 + sl, ix - Wd * reach) : Math.min(X0 + Wd, ix + Wd * reach); if (Math.abs(end - ix) < 4) continue;
+        const pts = jag([[ix, cy], [end, cy + (r() - 0.5) * Hd * 0.5]], Hd * 0.9, 5).map((p) => [p[0], clamp(p[1], Y0 - 6, Y0 + Hd + 6)]);
+        stroke(pts, 14, 2.6, aS, 'rgba(232,40,40,1)');
+        for (let f = 0; f < 3; f++) { const p = pts[Math.floor((0.15 + 0.8 * r()) * (pts.length - 1))], up = r() < 0.5, len = 18 + 26 * r(), q = [p[0] + s * (8 + 22 * r()), up ? Y0 - Math.min(len, 30) : Y0 + Hd + len]; stroke(jag([p, q], 14, 2), 7, 1.4, aS * 0.85, 'rgba(255,120,40,1)'); }
+      }
+      x.globalCompositeOperation = 'source-over';
+      // the cracks: across the bar round the hit and over the piece it took: bright while the bolt is in it, then dark seams that fade
+      const nC = 4 + Math.round(3 * (b.power || 1)), cb = 1 - ss(0.28, 0.55, u), cd = ss(0.3, 0.5, u) * (1 - ss(1.0, 1.55, u));
+      for (let i = 0; i < nC; i++) {
+        const q = clamp(b.x01 + (rk() - 0.5) * Math.max(0.06, (b.dmg || 0) * 1.4 + 0.05)), xx = along(q), top = [xx + sl * 0.5 + (rk() - 0.5) * 10, Y0 + 1], pts = [top];
+        let p = top; const n = 4 + Math.floor(rk() * 3); for (let j = 1; j <= n; j++) { p = [p[0] + (rk() - 0.5) * 16 - sl / n, Y0 + Hd * j / n - (j === n ? 1 : 0)]; pts.push(p); }
+        for (const pp of pts) pp[0] = clamp(pp[0], X0 + 2, X0 + Wd + sl - 2);      // (inside the bar)
+        if (cb > 0.01) { x.globalCompositeOperation = 'lighter'; stroke(pts, 6, 1.4, cb * 0.9, 'rgba(255,170,70,1)'); x.globalCompositeOperation = 'source-over'; }
+        if (cd > 0.01) { x.globalAlpha = cd; x.beginPath(); x.moveTo(pts[0][0] * k, pts[0][1] * k); for (let j = 1; j < pts.length; j++) x.lineTo(pts[j][0] * k, pts[j][1] * k); x.lineWidth = 3 * k; x.strokeStyle = 'rgba(10,5,4,0.85)'; x.stroke(); x.lineWidth = 1 * k; x.strokeStyle = 'rgba(255,120,60,0.55)'; x.stroke(); }
+      }
+      x.restore();
+      // the damage: in the gap over the bar (stack) or under it (versus), at the hit; it pops, rises a little, fades
+      const pct = Math.round((b.dmg || 0) * 100);
+      if (pct >= 1) {
+        const a = ss(0.02, 0.1, u) * (1 - ss(1.1, 1.55, u)), pop = 1 + 0.35 * Math.exp(-u * 10), tx = clamp(ix, SAFE.x0 + 470, SAFE.x1 - 150), ty = (lay === 'versus' ? Y0 + Hd + 44 : Y0 - 14) - 8 * ss(0, 0.6, u);
+        x.save(); x.translate(tx * k, ty * k); x.scale(pop, pop); x.translate(-tx * k, -ty * k); text('-' + pct + '%', tx, ty, { size: 38, align: 'center', a, stroke: 6, col: '#ffd27a', glow: '#ff2a1a' }); x.restore();
+      }
+    }
+
     function bars(B, V) {
       const k = K(), E = B.ending, boss = B.boss, chat = B.chat, t = V.t;
       const bc = V.colour ? srgb(V.colour) : CRIMSON, stage = boss.stage;
@@ -112,7 +224,7 @@
         text('THE MASK', 64, y0 - 14, { size: 34, a, stroke: 5 }); text(pct(boss.shown), 452, y0 - 14, { size: 36, align: 'right', a, stroke: 5 });
         text('CHAT', XR - 4, y0 - 14, { size: 34, align: 'right', a: a * chatA, stroke: 5 }); text(pct(chat.shown), 538, y0 - 14, { size: 36, a: a * chatA, stroke: 5 });
         bar(60, y0, 396, 46, boss.shown, Math.max(boss.shown, boss.hp), bossCol, { from: 'right', hit: boss.hit || 0, heal: boss.heal || 0, marks: [0.5, 0.2], a });
-        drawChat(534, y0, 380, 46, 'left');
+        { const R = chatBar(st.barsY, 'versus'); drawChat(R.x, R.y, R.w, R.h, 'left'); }
         x.save(); x.globalAlpha = a; x.translate(SAFE.cx * k, (y0 + 23) * k); x.rotate(Math.PI / 4); x.fillStyle = 'rgba(12,7,6,0.92)'; x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 2.5 * k; x.fillRect(-27 * k, -27 * k, 54 * k, 54 * k); x.strokeRect(-27 * k, -27 * k, 54 * k, 54 * k); x.restore();
         text('VS', SAFE.cx, y0 + 35, { size: 30, align: 'center', a });
       } else {
@@ -125,7 +237,7 @@
         text('CHAT', 64, y1 - 12, { size: 24, col: hex(GOLDC), track: 6, a: a * chatA, stroke: 4 }); text('THE RAID', 168, y1 - 12, { size: 30, a: a * chatA, stroke: 5 });
         if (chat.tappers) text(chat.tappers + ' tapping', 330, y1 - 13, { w: '600', size: 24, col: 'rgba(255,240,225,0.75)', a: a * chatA, stroke: 4 });
         text(pct(chat.shown), XR - 4, y1 - 10, { size: 34, align: 'right', a: a * chatA, stroke: 5 });
-        drawChat(60, y1, BW - 12, 34, 'left');
+        { const R = chatBar(st.barsY, 'stack'); drawChat(R.x, R.y, R.w, R.h, 'left'); }
       }
       const yb = lay === 'versus' ? y0 + 46 : y0 + 48 + 52 + 34;
       // the live top 3: small pictures under CHAT's bar
@@ -234,19 +346,28 @@ if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), n
       }
       // the pictures riding on the missiles
       for (const m of V.missiles || []) {
+        const a = m.a * coreFade(V.anchors && V.anchors.mouth, V.anchors && V.anchors.core, m.x, m.y, m.r);      // (look round 6: none on the beam's white core)
+        if (a < 0.01) continue;
         mark(); const heavy = m.kind === 'heavy', ring = heavy ? '#ffb347' : m.kind === 'swarm' ? '#fff3dc' : '#ffd27a';
-        disc(avatarOf(m.viewer), mx(m.x), m.y, m.r, ring, heavy ? 7 : 4, m.a);
-        if (heavy && m.viewer) text('@' + m.viewer.name, clamp(mx(m.x) / k, SAFE.x0 + 110, SAFE.x1 - 110), (m.y + m.r) / k + 34, { size: 26, align: 'center', a: m.a, stroke: 5, fit: 220 });
+        disc(avatarOf(m.viewer), mx(m.x), m.y, m.r, ring, heavy ? 7 : 4, a);
+        if (heavy && m.viewer) text('@' + m.viewer.name, clamp(mx(m.x) / k, SAFE.x0 + 110, SAFE.x1 - 110), (m.y + m.r) / k + 34, { size: 26, align: 'center', a, stroke: 5, fit: 220 });
       }
       for (const s of V.strikes || []) { mark(); const sx = clamp(mx(s.x) / k + (st.mirror ? -120 : 120), SAFE.x0 + 70, SAFE.x1 - 70) * k; disc(avatarOf(s.viewer), sx, s.y - 120 * k, 34 * k, '#ffb347', 5, 0.6 + 0.4 * s.k); text('INCOMING', sx / k, (s.y - 120 * k) / k + 68, { size: 24, align: 'center', track: 4, col: '#ffb347', stroke: 5, a: 0.6 + 0.4 * Math.sin(V.t * 12) * s.k }); }
-      if (V.boss) { mark(); bars(V.boss, V); credits(V.boss, V); }
+      if (V.boss) { mark(); bars(V.boss, V); if (V.bolt) bolt(V.bolt, V.boss); credits(V.boss, V); }
       if (V.vote) { mark(); vote(V.vote, V); }
       // pop-ups
       for (const p of V.pops || []) {
         const u = V.t - p.t; if (u < 0 || u > 1.4) continue; mark();
         const a = ss(0, 0.08, u) * (1 - ss(0.9, 1.4, u)), A = V.anchors || {};
         if (p.kind === 'ate') { const m = A.mouth || [W / 2, H / 2]; text(p.text, clamp(mx(m[0]) / k, SAFE.x0 + 260, SAFE.x1 - 260), m[1] / k + 150 + u * -30, { size: 50, align: 'center', a, stroke: 8, col: '#fff', glow: hex(bc), fit: 520 }); }
-        else if (p.kind === 'stage') { const sc = 1 + 0.25 * (1 - ss(0, 0.18, u)), py = barsTop(st.barsY) > 400 && barsTop(st.barsY) < 900 ? 470 : 600; x.save(); x.translate(SAFE.cx * k, py * k); x.scale(sc, sc); x.translate(-SAFE.cx * k, -py * k); text(p.text, SAFE.cx, py, { fit: 700, size: 92, align: 'center', track: 8, a, stroke: 10, col: p.text === 'DEMON MODE' ? '#ff5a2a' : '#ffd27a', glow: '#ff2a00' }); x.restore(); }
+        else if (p.kind === 'stage') {
+          // the HYPER BEAM's name keeps off the face (look round 3): with the bars at the middle it sits above them (as every stage word); otherwise IN the
+          // fire under the mouth (above the bars when they are at the bottom), white with a heavier edge so it reads on the bright fire
+          // look round 4: every stage word goes OFF his face (the biggest free band between the bars, his face and the beam's core)
+          const beamW = p.text === 'HYPER BEAM', P = stageWordY(st.barsY, lay, { mouth: A.mouth ? A.mouth[1] / k : 0, top: A.top / k, bot: A.bot / k, core: (A.core || 0) / k }), py = P.y;
+          const sc = 1 + P.pop * (1 - ss(0, 0.18, u)); x.save(); x.translate(SAFE.cx * k, py * k); x.scale(sc, sc); x.translate(-SAFE.cx * k, -py * k);
+          text(p.text, SAFE.cx, py, { fit: 700, size: P.size, align: 'center', track: 8, a, stroke: (beamW ? 16 : 10) * P.size / 92, col: p.text === 'DEMON MODE' ? '#ff5a2a' : beamW ? '#fff6e8' : '#ffd27a', glow: '#ff2a00' }); x.restore();
+        }
         else if (p.at) text(p.text, clamp(mx(p.at[0]) / k, SAFE.x0 + 120, SAFE.x1 - 120), clamp(p.at[1] / k - 60 - u * 70, SAFE.y0 + 40, SAFE.y1 - 10), { size: p.kind === 'dodge' ? 30 : 32, align: 'center', a, stroke: 6, col: p.kind === 'dodge' ? '#fff' : '#ffd27a', fit: 240 });
       }
       // the score: counts up, lands with a small punch
@@ -288,7 +409,7 @@ if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), n
     }
     return { draw, setLayout(l) { lay = l === 'versus' ? 'versus' : 'stack'; }, state: st };
   }
-  const api = { create, placeholder, SAFE, barsTop };
+  const api = { create, placeholder, SAFE, barsTop, chatBar, boltClip, stageWordY, coreFade, PH_PALETTE, CHROME_STOPS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.VTMaskHud = api;
 })(typeof globalThis !== 'undefined' ? globalThis : self);

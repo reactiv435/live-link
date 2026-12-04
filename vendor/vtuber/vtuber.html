@@ -96,6 +96,14 @@
   #v8Fight:disabled { border-color: var(--line2); background: #120d0b; color: #8f8880; cursor: default; }
   #v8Fight:disabled small { color: var(--warn); }
   #v8Fight.run { background: linear-gradient(180deg, #ff3b57, #b3122c); box-shadow: 0 0 22px #e01f3d77; }
+  /* V9 GALAXY: the Galaxy card (black, crimson, chrome; warm darks) */
+  #gxCall { width: 100%; margin-top: 12px; border: 2px solid var(--crimson2); background: linear-gradient(180deg, #3a1410, #1d0b08); border-radius: 14px; padding: 12px; font-size: 20px; font-weight: 800; letter-spacing: .12em; color: #fff; }
+  #gxCall small { display: block; font-size: 13px; font-weight: 500; letter-spacing: .02em; color: #f3dcd6; margin-top: 4px; min-height: 18px; }
+  #gxCall:disabled { border-color: var(--line2); background: #120d0b; color: #8f8880; cursor: default; }
+  #gxCall:disabled small { color: var(--warn); }
+  #gxCall.run { background: linear-gradient(180deg, #ff3b57, #b3122c); box-shadow: 0 0 22px #e01f3d77; }
+  #gxForms .opt:disabled { opacity: .45; cursor: default; }
+  .amt.gx2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* release A: EAT IT (crimson glass: a translucent crimson pane, a bright top edge, a soft glow) */
   #v8Eat { position: relative; width: 100%; margin-top: 14px; padding: 15px 12px 12px; border-radius: 14px; border: 1px solid #ff6a80aa; color: #fff; overflow: hidden; font-family: "Chakra Petch", Bahnschrift, "Segoe UI", sans-serif; font-size: 24px; font-weight: 700; letter-spacing: .16em; background: linear-gradient(180deg, #ff3b5766 0%, #e01f3d40 46%, #7c102266 100%); box-shadow: inset 0 1px 0 #ffffff59, inset 0 -10px 22px #2a060c99, 0 0 20px #e01f3d55; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); text-shadow: 0 1px 0 #5a0a16; }
   #v8Eat::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 46%; background: linear-gradient(180deg, #ffffff2e, #ffffff00); pointer-events: none; }
@@ -166,6 +174,7 @@
   /* the Mask's pickers: an even grid (7 backgrounds = 4 + 3, 6 styles = 3 + 3), every button the same size */
   #maskBgs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #maskStyles, #hypeStyles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #faceTfs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #hypeStyles .opt.now { outline: 2px dashed #e8e4e0; outline-offset: -3px; }
   #maskVizs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cam { flex: 1 1 45%; display: flex; flex-direction: column; gap: 6px; align-items: center; }
@@ -343,6 +352,13 @@
       <p class="hint" id="v8MovesHint"></p>
       <button id="v8Fight"><span id="v8FightText">BOSS FIGHT</span><small id="v8FightWhy"></small></button>
       <p class="hint" id="v8FightHint"></p>
+      <!-- V9: fights during music, boss music, and his hands in a fight (camera mode) -->
+      <button class="plain switch" id="v8FightSong"><span>Fights during music</span><i></i></button>
+      <p class="hint">On: a boss fight can start and keep going while a song plays. The song is never touched and the fight's sounds stay under it. Off: fights only between songs.</p>
+      <button class="plain switch" id="v8BossMusic"><span>Boss music</span><i></i></button>
+      <p class="hint">On: a boss fight with no song on air plays your track "Mortis Rex" under it (it loops as long as the fight runs). If a song starts, it fades out (the fight goes on only if Fights during music is on). It needs LIVE Link running: it plays only while LIVE Link says no song is on air. Off: the fight plays only its own sounds.</p>
+      <button class="plain switch" id="v8HandMoves"><span>Hand moves in a fight</span><i></i></button>
+      <p class="hint" id="v8HandMovesHint"></p>
       <div class="field">Votes</div>
       <div class="voterow"><select id="v8VoteWhich" aria-label="Which vote"></select><button class="plain" id="v8Vote"></button></div>
       <div id="v8Own" hidden>
@@ -363,7 +379,7 @@
       <div class="field">Where the fight's bars sit</div>
       <div class="amt" id="v8Bars"></div>
       <input type="range" id="v8BarsY" min="0" max="1" step="0.01" aria-label="The bars: up - down">
-      <p class="hint">Top is where your hype bar sits. Slide to put them anywhere between; the Mask moves out of their way.</p>
+      <p class="hint">Top is where your hype bar sits. Slide to put them anywhere between; the Mask moves out of their way. In camera mode: Top = above your head, Bottom = under your chin.</p>
       <details id="v8KeysBox">
         <summary>Change the keys</summary>
         <div id="v8Keys"></div>
@@ -375,6 +391,25 @@
   </div>
 
   <!-- V7: shuffle to the beat (all three) -->
+  <!-- V9 GALAXY: his galaxy, called up by a key and played with his hands (js/v9/galaxy.js on the avatar page) -->
+  <div class="card" id="galaxyCard" hidden>
+    <h2>Galaxy</h2>
+    <button class="plain switch" id="gxOn" style="margin-top:0"><span>Galaxy key</span><i></i></button>
+    <p class="hint" id="gxHint"></p>
+    <button id="gxCall"><span id="gxCallText">GALAXY</span><small id="gxCallWhy"></small></button>
+    <div class="amt gx2" id="gxForms"><button class="opt" id="gxBlackhole">Black hole</button><button class="opt" id="gxSupernova">Supernova</button></div>
+    <div class="field">Colours</div>
+    <div class="amt gx2" id="gxPalette"><button class="opt" data-palette="particle">Particle Play</button><button class="opt" data-palette="crimson">Crimson</button></div>
+    <div class="field">Your Mask while the galaxy is out</div>
+    <div class="amt" id="gxFace"><button class="opt" data-face="shown">Shown</button><button class="opt" data-face="dim">Dimmed</button><button class="opt" data-face="hidden">Hidden</button></div>
+    <button class="plain switch" id="gxChat"><span>Chat can play with it</span><i></i></button>
+    <p class="hint" id="gxNote"></p>
+    <button class="plain" id="gxReset">Back to the standard settings</button>
+    <div class="field">Hand effect</div>
+    <button class="plain switch" id="handFx"><span>Particle Play between your hands</span><i></i></button>
+    <p class="hint" id="handFxHint"></p>
+  </div><!-- /galaxyCard -->
+
   <div class="card" id="shuffleCard">
     <h2>Shuffle to the beat</h2>
     <button class="plain switch" id="shuffle" style="margin-top:0"><span id="shuffleText">Change the look by itself, on the music</span><i></i></button>
@@ -406,11 +441,23 @@
     <div class="field">Mask background</div><div class="row" id="maskBgs"></div>
     <div id="vizBox" hidden><div class="field">Visualizer style</div><div class="row" id="maskVizs"></div></div>
     </div>
+    <!-- V9 TRANSFORMS: what a change of face plays (Ryo, Melanie, the Mask's styles), for all three -->
+    <div id="tfMore">
+    <div class="field">Face change</div><div class="row" id="faceTfs"></div>
+    <button class="plain switch" id="faceTfBeat"><span>Land on the beat</span><i></i></button>
+    <p class="hint" id="faceTfHint">How Ryo, Melanie and the Mask's styles change into each other. On the beat: the change waits for the next beat or bar line of the music (about a second at most); no music = at once.</p>
+    </div>
     <!-- round 5: gifts work on Ryo and Melanie too (missiles), so these are there for all three -->
     <div id="giftsMore">
     <div class="field">Try the effects</div><div class="tries" id="tries"></div>
     <p class="hint" id="tryHint">Each button does what a viewer on TikTok would cause. Nothing is sent to TikTok.</p>
     <button class="plain switch" id="giftSounds"><span>Gift sounds</span><i></i></button>
+    <!-- V9 GIFT MISSILES (the Mask only): a turret at the bottom-left fires every gift at the Mask (js/v9/missile-scene.js on the avatar page) -->
+    <div id="mslCard" hidden>
+    <button class="plain switch" id="mslOn"><span>Gift missiles</span><i></i></button>
+    <div class="field">Missile volume <span id="mslVolVal"></span></div><input type="range" id="mslVol" min="0" max="1" step="0.01" aria-label="Missile volume">
+    <p class="hint" id="mslHint"></p>
+    </div>
     <div class="field">Gifts</div>
     <p class="hint" id="giftsHint">Which effect a gift sets off. A gift named here wins; every other gift goes by its price in coins.</p>
     <div id="gifts"></div>
@@ -440,6 +487,8 @@
 <script src="js/v9-sign.js"></script>
 <script src="js/v9-sign-layer.js"></script>
 <script src="js/v9-sign-card.js"></script>
+<!-- V9 COLOURS: the colour themes table (pure; the deck reads it) -->
+<script src="js/v9/theme.js"></script>
 <script src="js/vtuber.js"></script>
 <!-- V9 CONTROL DECK: the deck drives the controls above (the same messages, settings and keys); "Classic controls" shows them as they are -->
 <script src="js/v9-deck-logic.js"></script>

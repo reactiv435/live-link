@@ -11,6 +11,11 @@
 //   host -> parent : { t: 'state', ... }     on / off, OBS, camera, character, capture path (plain codes for the card)
 //   host -> parent : { t: 'camera-window', hwnd, title } | { t: 'camera-window', none: true }   what the page may capture
 //   host -> parent : { t: 'front' }          something asked for the VTuber window (LIVE Link raises it)
+//   host -> parent : { t: 'request', req: 'rollcall-start' }   V9 ROLL CALL: the host pressed "Roll call" in the VTuber
+//                                            window (one-click.js HOST_REQUESTS: only names on that list are passed on).
+//                                            LIVE Link answers on the event road: { t: 'event', ev } with
+//                                            ev = { v: 2, type: 'rollcall', phase, endsAt, present, count, moved, status }
+//                                            and { v: 2, type: 'linked', name: handle, text: username } (js/mask-wire.js)
 //   host -> parent : { t: 'log', line }      for LIVE Link's log (never viewer names, comments or the OBS password)
 //   host -> parent : { t: 'failed', code }   it could not start: 'STANDALONE' (the desktop-shortcut VTuber is open),
 //                                            'NO_PORT' (every place is taken), 'ERROR'

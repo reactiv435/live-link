@@ -1,0 +1,163 @@
+{
+ "name": "shrine",
+ "overscan": 1.1,
+ "fires": [
+  {
+   "layer": "near",
+   "kind": "lantern",
+   "u": 0.00782,
+   "v": 0.58211,
+   "size": 0.04044,
+   "vFoot": 0.80657
+  },
+  {
+   "layer": "near",
+   "kind": "lantern",
+   "u": 0.93868,
+   "v": 0.58211,
+   "size": 0.04044,
+   "vFoot": 0.80657
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.28315,
+   "v": 0.60076,
+   "size": 0.01054,
+   "vFoot": 0.65928
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.71685,
+   "v": 0.60076,
+   "size": 0.01054,
+   "vFoot": 0.65928
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.31125,
+   "v": 0.55143,
+   "size": 0.00918,
+   "vFoot": 0.60236
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.68875,
+   "v": 0.55143,
+   "size": 0.00918,
+   "vFoot": 0.60236
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.3329,
+   "v": 0.51341,
+   "size": 0.00813,
+   "vFoot": 0.5585
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.6671,
+   "v": 0.51341,
+   "size": 0.00813,
+   "vFoot": 0.5585
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.35009,
+   "v": 0.48322,
+   "size": 0.00729,
+   "vFoot": 0.52367
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.64991,
+   "v": 0.48322,
+   "size": 0.00729,
+   "vFoot": 0.52367
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.36408,
+   "v": 0.45399,
+   "size": 0.00661,
+   "vFoot": 0.49067
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.63592,
+   "v": 0.45399,
+   "size": 0.00661,
+   "vFoot": 0.49067
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.37568,
+   "v": 0.43403,
+   "size": 0.00604,
+   "vFoot": 0.46757
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.62432,
+   "v": 0.43403,
+   "size": 0.00604,
+   "vFoot": 0.46757
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.36216,
+   "v": 0.42548,
+   "size": 0.00614,
+   "vFoot": 0.45955
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.63784,
+   "v": 0.42548,
+   "size": 0.00614,
+   "vFoot": 0.45955
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.33221,
+   "v": 0.36866,
+   "size": 0.00821,
+   "vFoot": 0.44252
+  },
+  {
+   "layer": "mid",
+   "kind": "lantern",
+   "u": 0.66779,
+   "v": 0.36866,
+   "size": 0.00821,
+   "vFoot": 0.44252
+  },
+  {
+   "layer": "mid",
+   "kind": "doors",
+   "u": 0.5,
+   "v": 0.41074,
+   "size": 0.04005,
+   "vFoot": 0.44679
+  }
+ ],
+ "split": [
+  23.95,
+  63.0
+ ],
+ "gain": 1.3950369892759924
+}

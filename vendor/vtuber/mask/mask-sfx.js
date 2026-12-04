@@ -83,6 +83,22 @@
     else if (c.kind === 'scream') { const len = Math.max(0.5, c.dur || 0.9); for (const m of [1, 1.51, 2.02]) osc('sawtooth', 330 * m, 190 * m, len, 0.07 * k, 0.04); nzf('bandpass', 1400, 700, 1.2, len, [[0.05, 0.16 * k], [len, 0.0001]]); }
     else if (c.kind === 'glass') { for (let i = 0; i < 9; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), t = i * 0.035, f = 1700 + 2900 * ((i * 37) % 11) / 11; o.frequency.value = f; g.gain.setValueAtTime(0.0001, at + t); g.gain.linearRampToValueAtTime(0.09 * k, at + t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, at + t + 0.4); o.connect(g); g.connect(out); o.start(at + t); o.stop(at + t + 0.45); } nzf('highpass', 4000, 2500, 0.7, 0.3, [[0.003, 0.22 * k], [0.28, 0.0001, true]]); }
     else if (c.kind === 'laugh') { osc('sawtooth', 210, 150, 0.17, 0.13 * k, 0.02); osc('sine', 105, 80, 0.17, 0.16 * k, 0.02); }
+    else if (c.kind === 'whine') {     // V9: the hyper beam charging, a quarter second of it; `size` 0.6 .. 1.4 = how far the charge is (it gets higher and louder)
+      const len = Math.max(0.15, c.dur || 0.3), p = Math.min(1, Math.max(0, ((c.size || 1) - 0.6) / 0.8)), f0 = 150 * Math.pow(2, 2.4 * p);
+      osc('sawtooth', f0, f0 * 1.19, len, 0.07 * (0.6 + p), len * 0.4); osc('sine', f0 * 2.01, f0 * 2.4, len, 0.06 * (0.6 + p), len * 0.4); osc('square', f0 * 0.5, f0 * 0.59, len, 0.035, len * 0.4);
+      nzf('bandpass', 900 + 2600 * p, 1200 + 3400 * p, 6, len, [[len * 0.5, 0.05 + 0.07 * p], [len, 0.0001]]);
+    }
+    else if (c.kind === 'hyper') {     // V9: the hyper beam: a tearing roar that falls, a sub drop under it, a wide burst of air
+      const len = Math.max(0.5, c.dur || 0.9);
+      for (const m of [1, 1.5, 2.01, 3.02]) osc('sawtooth', 520 * m, 70 * m, len, 0.085 * k / Math.sqrt(m), 0.01);
+      osc('sine', 120, 28, len * 1.2, 0.5 * k, 0.01); osc('square', 260, 45, len * 0.8, 0.08 * k, 0.005);
+      nzf('bandpass', 2600, 300, 0.6, len, [[0.01, 0.34 * k], [len * 0.6, 0.16 * k], [len, 0.0001]]); nzf('highpass', 5000, 2500, 0.7, len * 0.5, [[0.005, 0.12 * k], [len * 0.5, 0.0001, true]]);
+    }
+    else if (c.kind === 'swat') {      // V9: a hand knocks a missile away: a hard dry crack, a short pitched thwack under it, a bright tick on top
+      nzf('highpass', 2400, 1200, 0.9, 0.09, [[0.0015, 0.46 * k], [0.03, 0.12 * k, true], [0.085, 0.0001, true]]);
+      osc('triangle', 640, 150, 0.13, 0.42 * k, 0.002); osc('sine', 300, 70, 0.16, 0.30 * k, 0.003);
+      osc('sine', 2100, 1700, 0.07, 0.10 * k, 0.002);
+    }
     else if (c.kind === 'poof') { nzf('bandpass', 900, 3200, 0.8, 0.3, [[0.02, 0.16 * k], [0.28, 0.0001, true]]); osc('sine', 520, 1040, 0.18, 0.06 * k, 0.01); }
     else return false;
     return true;

@@ -24,9 +24,21 @@ const OUT = path.join(root, 'vendor', 'vtuber');
 const DEV = path.join(root, 'test', 'vtuber-dev');
 const PIN = path.join(OUT, 'VTUBER_PIN.json');
 const NEVER = /(^|\/)(testdata|review|tests|research|tmp|node_modules|chrome-vtuber|chrome-profile)\/|calib-(owner|saved)\.json$|mask-rest\.json$|gifts-owner\.json$|vtuber-obs\.json$|\.(mp4|mov|mkv|webm|wav|mp3|log)$/i;
-// V9: the ONE exception to NEVER, by exact path: the countdown song (the owner's own Suno song, off by default for
-// every host; the VTuber's assets/NOTICE.txt says it is his). Every other .mp3 is still never copied.
-const NEVER_EXCEPT = new Set(['assets/music/countdown-music.mp3']);
+// V9: the exceptions to NEVER, by exact path: the countdown song (the owner's own Suno song, off by default for every
+// host; the VTuber's assets/NOTICE.txt says it is his), and from 2.5.0 the Saturday Show Pack's eight show sounds: the
+// boss fight's music (his Suno track "Mortis Rex") and the gift missiles' seven sound effects, made for the show.
+// Every other .mp3 is still never copied (test/v9-sync-music.test.js).
+const NEVER_EXCEPT = new Set([
+  'assets/music/countdown-music.mp3',
+  'assets/v9/boss/mortis-rex.mp3',
+  'assets/v9/missiles/sfx/spinup.mp3',
+  'assets/v9/missiles/sfx/launch.mp3',
+  'assets/v9/missiles/sfx/boom-1.mp3',
+  'assets/v9/missiles/sfx/boom-2.mp3',
+  'assets/v9/missiles/sfx/boom-3.mp3',
+  'assets/v9/missiles/sfx/boom-4.mp3',
+  'assets/v9/missiles/sfx/boom-5.mp3',
+]);
 const isNever = (f) => NEVER.test(f) && !NEVER_EXCEPT.has(f);
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 

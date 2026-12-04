@@ -76,16 +76,24 @@
   function appGone() {
     goneTimer = null;
     const a = shownFor || initial;
-    if (a && a.on) { const off = { ...a, on: false, face: 'auto', faceHoldMs: 0 }; tell(off); onMessage(off); }
+    if (a && a.on) { const off = { ...a, on: false, face: 'auto', faceHoldMs: 0 }; route(off); }
   }
   /** the Mask's page hears every message first; whatever happens in there, the heroes' path below still runs */
   function tell(m) { if (boot.onAny) { try { boot.onAny(m); } catch (err) { /* the Mask's business */ } } }
+  /** V9 TRANSFORMS (js/v9/face-tf-page.js): a change of face may wait for its transform; every other message goes on at once */
+  function deliver(m) { tell(m); onMessage(m); }
+  function route(m) { if (boot.gate) { try { if (boot.gate(m, deliver)) return; } catch (err) { /* delivered below */ } } deliver(m); }
   const waiting = [];
+  // V9 COLOURS: the newest message of a kind a later file of this page reads; the relay replays it the moment the socket opens,
+  // which can be before that file is in (js/v9-theme-page.js takes the colour theme from here on its first frame)
+  const kept = Object.create(null), KEEP = new Set(['v9-theme']);
   function onMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
+    if (KEEP.has(msg.t)) kept[msg.t] = msg;
     if (msg.t === 'avatar') {
       const a = L.readAvatarMessage(msg);
       if (!a) return;
+      kept.avatar = msg;      // V9 PACK, Dec 3: the newest avatar message as it came (Boot.latest('avatar')): a later file reads it again (js/v9-sign-layer.js: the sign's fields need js/v9-sign.js)
       gotAvatar = true;
       if (!boot.firstStateAt) boot.firstStateAt = performance.now();
       if (!handler) paint(a);          // before avatar.js runs; afterwards it paints through VTBoot.paint itself
@@ -107,9 +115,9 @@
       // The server replays its newest state in the first milliseconds. Nothing at all for a while = a freshly started
       // server that nobody has switched on yet: a remembered ON from before no longer holds.
       clearTimeout(silentTimer);
-      silentTimer = setTimeout(() => { if (!gotAvatar && fromHint) { const off = { ...initial, t: 'avatar', on: false }; tell(off); onMessage(off); } }, SILENT_SERVER_MS);
+      silentTimer = setTimeout(() => { if (!gotAvatar && fromHint) { const off = { ...initial, t: 'avatar', on: false }; route(off); } }, SILENT_SERVER_MS);
     };
-    socket.onmessage = e => { if (typeof e.data !== 'string') { if (boot.onBinary) { try { boot.onBinary(e.data); } catch (err) { /* the Mask's business */ } } return; } let m; try { m = JSON.parse(e.data); } catch (err) { return; } tell(m); onMessage(m); };
+    socket.onmessage = e => { if (typeof e.data !== 'string') { if (boot.onBinary) { try { boot.onBinary(e.data); } catch (err) { /* the Mask's business */ } } return; } let m; try { m = JSON.parse(e.data); } catch (err) { return; } route(m); };
     socket.onclose = () => {
       socket = null; clearTimeout(silentTimer);
       if (ONECLICK && !goneTimer) goneTimer = setTimeout(appGone, GONE_MS);
@@ -121,7 +129,10 @@
   const boot = window.VTBoot = {
     MANUAL, ONECLICK, RUN, initial, fromHint, paintedAt, firstStateAt: 0, coverGoneAt: 0,
     onBinary: null, onAny: null,   // js/mask-page.js: the raw face results, and every message (it runs before the 3D files are in)
+    gate: null, route,             // V9 TRANSFORMS: gate(m, deliver) -> true = it delivers m itself (now or after its transform); route = a message as if it came from the socket (tools)
     paint,
+    /** V9 COLOURS: the newest message of a kept kind ('v9-theme'), or null */
+    latest(t) { return kept[t] || null; },
     /** js/avatar.js: from now on every message goes to `fn` (the newest `avatar` that arrived meanwhile first). */
     take(fn) { handler = fn; for (const m of waiting.splice(0)) fn(m); },
     send(obj) { if (socket && socket.readyState === 1) socket.send(JSON.stringify(ONECLICK ? { ...obj, run: RUN } : obj)); },

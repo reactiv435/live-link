@@ -1,0 +1,26 @@
+{
+ "channels": "cube: r = the glass body, g = the bright edges, b = white-hot; face: r = contours, g = the wireframe, b = circuit traces; glyphs: white on black",
+ "glyphs": {
+  "file": "cables-matrix-glyphs.png",
+  "cols": 8,
+  "rows": 6,
+  "count": 48,
+  "digits": 10,
+  "w": 512,
+  "h": 576
+ },
+ "face": {
+  "file": "cables-matrix-face.png",
+  "w": 1024,
+  "h": 1024
+ },
+ "cube": {
+  "file": "cables-matrix-cube.webp",
+  "frames": 36,
+  "cols": 6,
+  "rows": 6,
+  "w": 256,
+  "h": 256,
+  "loop": true
+ }
+}

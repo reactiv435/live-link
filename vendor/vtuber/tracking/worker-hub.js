@@ -205,7 +205,7 @@ function connectRelay() {
     let m;
     try { m = JSON.parse(text); } catch (e) { return; }
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'avatar' && typeof m.mirror === 'boolean') { const mask = m.mask === true, changed = mask !== ctl.mask || m.mirror !== ctl.mirror; ctl.mirror = m.mirror; ctl.mask = mask; ctl.puppets = mask && m.on === true && !!m.v8 && m.v8.on !== false && m.v8.hands === true; if (changed) pushControl(); }      // (V8: puppets = the angel / devil hand puppets are switched on)
+    if (m.t === 'avatar' && typeof m.mirror === 'boolean') { const mask = m.mask === true, changed = mask !== ctl.mask || m.mirror !== ctl.mirror; ctl.mirror = m.mirror; ctl.mask = mask; ctl.puppets = mask && m.on === true && ((!!m.v8 && m.v8.on !== false && m.v8.hands === true) || m.camMode === true || (!!m.galaxy && m.galaxy.on === true) || m.handFx === true); if (changed) pushControl(); }      // (V8: puppets = the angel / devil hand puppets are switched on; V9: or camera mode (its hand moves), or the galaxy's key is on (his hands play it), or the deck's Hand effect (Particle Play between his hands))
     else if (m.t === 'hands-line') { ctl.line = !!m.on; pushControl(); }
   };
 }

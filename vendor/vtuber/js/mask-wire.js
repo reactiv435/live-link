@@ -90,6 +90,7 @@
   const uidOf = (v) => (typeof v === 'string' && /^[0-9]{1,30}$/.test(v) ? v : typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? String(v) : null);
   /** The event checked and clipped (only the fields the contract names), or null when it is not one. v 1 and v 2. */
   function cleanEvent(e) {
+    if (e && typeof e === 'object' && !Array.isArray(e) && e.v === 2 && (e.type === 'rollcall' || e.type === 'linked')) return cleanRollcall(e);   // V9 roll call (below)
     if (!e || typeof e !== 'object' || Array.isArray(e) || (e.v !== 1 && e.v !== 2) || !EVENT_TYPES.includes(e.type)) return null;
     const out = { type: e.type, name: text(e.name, 40), gift: null, coins: null, count: null, text: null };
     if (e.type === 'gift') {
@@ -99,6 +100,31 @@
     else if (e.type === 'comment') out.text = text(e.text, 150);
     if (e.v === 2) { out.handle = handleOf(e.handle); out.uid = uidOf(e.uid); out.avatar = picUrl(e.avatar, PIC_HOSTS); }   // (a v1 event reads exactly as before)
     return out;
+  }
+  // ---- V9 ROLL CALL (review/V9-ROLLCALL-NOTES.md): two more kinds on the same road, v 2 only, from LIVE Link.
+  //   { v: 2, type: 'rollcall', phase: 'start' | 'update' | 'end' | 'error', endsAt, present: [{ username, handle }], count, moved, status }
+  //       endsAt = ms epoch (this PC's clock) or null; present = the WHOLE board in check-in order (at most 300, the
+  //       newest kept) or null when none was sent; count = how many are present by the site's word; moved = songs
+  //       moved up (on `end`); status = one plain line (<= 120) for the board, '' = clear it, null = none sent.
+  //   { v: 2, type: 'linked', name: <the @handle>, text: <the site username> }   a viewer linked their TikTok just now
+  const ROLLCALL_PHASES = ['start', 'update', 'end', 'error'], ROLLCALL_MAX = 300;
+  function cleanRollcall(e) {
+    if (e.type === 'linked') { const h = handleOf(e.name); return h ? { type: 'linked', name: h, text: text(e.text, 40) } : null; }
+    if (typeof e.phase !== 'string' || !ROLLCALL_PHASES.includes(e.phase)) return null;
+    let present = null;
+    if (Array.isArray(e.present)) {
+      present = [];
+      for (const p of e.present.slice(-ROLLCALL_MAX)) {
+        if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
+        const username = text(p.username, 40), handle = handleOf(p.handle);
+        if (username || handle) present.push({ username, handle });
+      }
+    }
+    return {
+      type: 'rollcall', phase: e.phase, endsAt: int(e.endsAt, 1, 1e14), present,
+      count: typeof e.count === 'number' ? int(e.count, 0, 100000) : present ? present.length : null,
+      moved: int(e.moved, 0, 100000), status: typeof e.status === 'string' ? text(e.status, 120) : null,
+    };
   }
   const HYPE_LABELS = ['', 'WARMING UP', 'HEATING UP', 'ON FIRE', 'WILDFIRE', 'LEGENDARY', 'MYTHIC'];
   // RELEASE A (album eating): two ADDITIVE fields of the same v 2 message. `grade` = his verdict as a word, `finish` =
@@ -127,11 +153,17 @@
     };
   }
   const PUPPET_MOVES = ['goo', 'fire', 'melt', 'crack', 'eat'];
-  /** C4, a key pressed in LIVE Link: { type: 'control', action: 'puppet' | 'fight' | 'vote' | 'eat' | 'sign' | 'overlay', name } or null ('eat' = EAT IT: the Mask eats the song's cover now;
-   *  V9: 'sign' = show / hide the show sign, 'overlay' = show / hide the live overlay: both go to the VTuber window, which owns the two switches) */
+  // V9: the fight's own moves may come as a control too (LIVE Link's global keys; none is bound there yet): a press with no key-up.
+  // 'hyper' then charges to full by itself and fires; 'laser' charges 0.9 s and fires.
+  const FIGHT_MOVES = ['swat', 'blast', 'laser', 'mouth', 'hyper'];
+  // V9 GALAXY: LIVE Link's global key Ctrl+Alt+9 sends { v: 2, type: 'control', action: 'tap', name: 'galaxy', at } (black hole / supernova may come the same way)
+  const GALAXY_MOVES = ['galaxy', 'blackhole', 'supernova'];
+  /** C4, a key pressed in LIVE Link: { type: 'control', action: 'puppet' | 'fight' | 'vote' | 'eat' | 'sign' | 'overlay' | 'tap', name } or null ('eat' = EAT IT: the Mask eats the song's cover now;
+   *  V9: 'sign' = show / hide the show sign, 'overlay' = show / hide the live overlay: both go to the VTuber window, which owns the two switches; 'tap' = the galaxy's keys) */
   function cleanControl(e) {
-    if (!e || typeof e !== 'object' || Array.isArray(e) || e.v !== 2 || e.type !== 'control' || !['puppet', 'fight', 'vote', 'eat', 'sign', 'overlay'].includes(e.action)) return null;
-    if (e.action === 'puppet' && !PUPPET_MOVES.includes(e.name)) return null;
+    if (!e || typeof e !== 'object' || Array.isArray(e) || e.v !== 2 || e.type !== 'control' || !['puppet', 'fight', 'vote', 'eat', 'sign', 'overlay', 'tap'].includes(e.action)) return null;
+    if (e.action === 'puppet' && !PUPPET_MOVES.includes(e.name) && !FIGHT_MOVES.includes(e.name)) return null;
+    if (e.action === 'tap') return GALAXY_MOVES.includes(e.name) ? { type: 'control', action: 'tap', name: e.name } : null;
     return { type: 'control', action: e.action, name: e.action === 'puppet' ? e.name : '' };
   }
   /** any of the three kinds LIVE Link sends, cleaned, or null */
@@ -206,5 +238,5 @@
   /** OBS's meter (a multiplier, 0..1 and above) as a level 0..1: -50 dB and below = 0, -6 dB and above = 1 */
   const meterLevel = (mul) => { const db = 20 * Math.log10(Math.max(1e-6, Number(mul) || 0)); return Math.max(0, Math.min(1, (db + 50) / 44)); };
 
-  return { BS_NAMES, MAGIC, FACE_BYTES: FULL, packFace, unpackFace, EVENT_TYPES, cleanEvent, cleanShow, cleanControl, cleanAny, picUrl, PIC_HOSTS, COVER_HOSTS, HYPE_LABELS, GRADES, PUPPET_MOVES, EFFECTS, EFFECT_LABEL, cleanGiftRows, effectFor, TRY_EVENTS, TRY_LABEL, levelFollower, meterLevel };
+  return { BS_NAMES, MAGIC, FACE_BYTES: FULL, packFace, unpackFace, EVENT_TYPES, cleanEvent, cleanShow, cleanControl, cleanAny, picUrl, PIC_HOSTS, COVER_HOSTS, HYPE_LABELS, GRADES, PUPPET_MOVES, FIGHT_MOVES, GALAXY_MOVES, EFFECTS, EFFECT_LABEL, cleanGiftRows, effectFor, TRY_EVENTS, TRY_LABEL, levelFollower, meterLevel };
 });

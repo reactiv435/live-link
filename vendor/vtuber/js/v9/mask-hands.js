@@ -23,11 +23,21 @@
 // An effect may also give: always() (true = it is there without hands too), handFS (its own hand: a fragment program
 // with FS_HD's inputs), drawHands(X, hands) (it draws the hands itself: a modelled hand), drawBehind(X) / draw(X) (its own
 // drawing behind / in front of the hands).
+// An effect that draws on the graphics card itself (js/v9/fx-galaxy.js) may also give:
+//   drawAfterHands(gl, sU, F)    (V9 INTEGRATION: was `draw`, which the cables' effects use as above) called after the hands and before the ribbons and points, in the Mask's scene, blending on.
+//                      sU = [1 / A, half the frame's height in pixels]. It leaves blending on and the scene bound.
+//   alive(galaxy)      true = it shows with no hand up (the galaxy floats where he left it)
+//   stats()            its own numbers (stats().fx)
+// and its palette may carry, for the hands: style [edge line, flame, drawn bones, inner glow] (each 1 = as drawn for
+// Particle Play) and light [x, y, reach, strength] + lightC (a light in the frame that falls on the hands).
+// For such an effect F also has: F.galaxy (pre()'s env.galaxy, from the host: { state, ctl, music, palette, extras }),
+// F.snap (the gesture reader's step with this frame's events), F.ctl (control()'s step), and
+// F.map = { x(pictureX * asp), y(pictureY), s, asp }: where a place in his camera picture is in the frame.
 (function (root) {
   'use strict';
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const ease = (v, to, dt, r) => v + (to - v) * (1 - Math.exp(-dt * r));
-  const EFFECTS = {};
+  const EFFECTS = {}, ONES = [1, 1, 1, 1], ZEROS = [0, 0, 0, 0];
 
   const VS_PT = `#version 300 es
   layout(location=0) in vec4 aP; layout(location=1) in vec4 aC;
@@ -57,7 +67,7 @@
   void main() { vP = mix(uBox.xy, uBox.zw, aQ); gl_Position = vec4(vP.x * uS.x, vP.y, 0.0, 1.0); }`;
   const FS_HD = `#version 300 es
   precision highp float; in vec2 vP; out vec4 o;
-  uniform vec2 uPt[21]; uniform float uL, uK, uTime, uHot; uniform vec3 uRim, uGlow, uFill;
+  uniform vec2 uPt[21]; uniform float uL, uK, uTime, uHot; uniform vec3 uRim, uGlow, uFill, uLightC; uniform vec4 uStyle, uLight;
   float seg(vec2 p, vec2 a, vec2 b, float ra, float rb) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-9), 0.0, 1.0); return length(pa - ba * h) - mix(ra, rb, h); }
   float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
   float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -83,8 +93,18 @@
     float lick = (0.10 + 1.7 * n * n * n) * exp(-max(q, 0.0) * (11.0 - 4.0 * uHot)) * step(0.0, q);
     float inner = (exp(q * 22.0) * 0.55 + exp(q * 5.0) * 0.10) * (0.4 + n) * step(q, 0.0);
     float detail = (exp(-bone / L * 95.0) * 0.30 + min(crease, 1.0) * 0.55) * step(q, -0.012) * (0.6 + 0.6 * n);
-    vec3 c = uRim * line * (0.75 + 0.6 * n) + uGlow * lick * (0.45 + 0.7 * uHot) + uFill * inner + mix(uGlow, uRim, 0.5) * detail;
-    float fill = (1.0 - smoothstep(-0.015, 0.008, q)) * 0.95;
+    vec3 c = uRim * line * (0.75 + 0.6 * n) * uStyle.x + uGlow * lick * (0.45 + 0.7 * uHot) * uStyle.y + uFill * inner * uStyle.w + mix(uGlow, uRim, 0.5) * detail * uStyle.z;
+    if (uLight.w > 0.0) {
+      // a light in the frame (the galaxy) on a dark, glossy hand: the side of the hand that faces it is lit (its edge
+      // hot, the light running a little way in), the far side stays dark
+      vec2 hc = (uPt[0] + uPt[9]) * 0.5, toL = uLight.xy - hc; float dl = length(uLight.xy - vP);
+      float face = smoothstep(-0.35, 0.9, dot(normalize(vP - hc + 1e-6), normalize(toL + 1e-6))), fall = 1.0 / (1.0 + pow(dl / uLight.z, 2.0) * 5.0);
+      float inside = step(q, 0.0), sheen = 0.35 + 1.3 * n * n;
+      float qi = min(q, 0.0), body = exp(qi * 13.0) * face * sheen * 0.34 + exp(qi * 46.0) * face * 1.7 + exp(qi * 3.0) * 0.03;      // (qi: far outside, exp(q) would overflow)
+      float spec = smoothstep(0.50, 0.78, n) * (0.25 + 0.75 * face) * exp(qi * 4.0);                       // glints, as on polished stone
+      c += uLightC * min(uLight.w, 1.5) * (fall * (inside * (body + spec * 0.16) + face * exp(-max(q, 0.0) * 34.0) * step(0.0, q) * 0.6) + inside * 0.014);
+    }
+    float fill = (1.0 - smoothstep(-0.015, 0.008, q)) * (uLight.w > 0.0 ? 1.0 : 0.95);
     o = vec4(c * uK, fill * uK);
   }`;
 
@@ -152,7 +172,46 @@
     function rnd() { S.seed |= 0; S.seed = (S.seed + 0x6d2b79f5) | 0; let t = Math.imul(S.seed ^ (S.seed >>> 15), 1 | S.seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
     const hs = new Map();          // a hand's points in the frame, by the reader's id
 
-    function setOn(on) { S.on = !!on; if (!S.on) { gest.reset(); S.last = null; } }
+    // ------------------------------------------------------------------ THE GUARD (galaxy fix 1, C1): nothing an effect or the galaxy's host throws
+    // may stop the Mask's frame. Every call into an effect (its making, frame, alive / always, its own hand, its drawing)
+    // and into the host runs under pre() / render() / warm() below, which catch. Whoever threw is SWITCHED OFF and said
+    // once: the galaxy (its host is told, js/v9/galaxy.js fail(): his key does nothing until he switches the Galaxy card
+    // off and on), or the layer's own effect (the plain drawn hand stays, PLAIN). render() also puts the graphics state back.
+    const PLAIN_PAL = { rim: [0.95, 0.88, 0.82], glow: [0.55, 0.07, 0.05], fill: [0.03, 0.02, 0.015] };
+    const PLAIN = { palette: PLAIN_PAL, frame: () => PLAIN_PAL };
+    const dead = new Map(), warned = new Set();      // effect name -> why it was switched off; who has been said
+    function trip(who, e) {
+      const why = String((e && e.message) || e).slice(0, 200);
+      if (who === 'galaxy' || who === 'host') {
+        const H = S.host; S.gxErr = who + ': ' + why; S.gfx = null; S.galaxy = null;
+        let told = false; try { if (H && typeof H.fail === 'function') { H.fail(S.gxErr); told = true; } } catch (e2) { told = false; }
+        if (!told) S.host = null;                    // (a host that cannot be told is taken off)
+        if (S.on && S.name === 'galaxy') { dead.set('galaxy', why); S.base = PLAIN; S.fxName = S.name; }
+      } else if (who === 'layer') { S.on = false; S.host = null; S.off = why; }      // (the framework's own code: the whole layer is off, the Mask as it was)
+      else { dead.set(who, why); if (S.name === who) { S.base = PLAIN; S.fxName = who; } }
+      S.fx = null; S.err = who + ': ' + why;
+      if (!warned.has(who)) { warned.add(who); if (root.console && root.console.warn) root.console.warn('V9 HANDS: ' + (who === 'galaxy' || who === 'host' ? 'the galaxy' : who === 'layer' ? 'the hands layer' : 'the hand effect "' + who + '"') + ' threw and is switched off (the Mask draws on): ' + why); }
+    }
+    /** who is drawing now, for the guard */
+    const whoIs = (fx) => (fx && fx === S.gfx ? 'galaxy' : fx === PLAIN || !fx ? 'layer' : S.fxName || 'layer');
+    const makeFx = (name) => (dead.has(name) ? PLAIN : EFFECTS[name]({ rnd, A, G }));
+    /** the graphics state as the Mask's frame needs it after this layer (only after a throw: a draw cut short may have left anything) */
+    function heal() {
+      try {
+        if (gl.isContextLost && gl.isContextLost()) return;
+        if (gl.getParameter(gl.TRANSFORM_FEEDBACK_ACTIVE) === true) gl.endTransformFeedback();
+        gl.disable(gl.RASTERIZER_DISCARD); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+        gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+        if (typeof G.bindScene === 'function') G.bindScene();      // (back in the Mask's own scene, whatever target the effect had bound)
+      } catch (e) { /* the context has gone: the Mask's own loss path takes it from here */ }
+    }
+    const hostWants = () => { const H = S.host; if (!H) return false; try { return !!H.wants(); } catch (e) { trip('host', e); return false; } };
+
+    function setOn(on) { S.on = !!on; if (S.on) S.off = null; if (!S.on) { gest.reset(); S.last = null; } }
+    /** V9 GALAXY: the galaxy's host (js/v9/galaxy.js) or null. While the host wants his hands they are read even with this
+     *  layer's own effect off; while its galaxy is out (or fading) the galaxy is what is drawn, over the layer's own effect. */
+    function setHost(h) { S.host = h && typeof h.frame === 'function' && typeof h.wants === 'function' ? h : null; warned.delete('galaxy'); warned.delete('host'); S.gxErr = null; return !!S.host; }
     function setEffect(name) { if (!EFFECTS[name]) return false; S.name = name; return true; }
     function setRoom(on) { S.roomOn = !!on; }
     /** his face in the camera picture: lm = the face model's points (x, y, z per point); size = the picture */
@@ -165,9 +224,10 @@
       if (!S.face) S.face = { x, y, w, asp }; else { const f = S.face, a = 0.06; f.x += (x - f.x) * a; f.y += (y - f.y) * a; f.w += (w - f.w) * a; f.asp = asp; }
     }
     function input(hands, o, t) {
-      if (!S.on) return;
+      if (!S.on && !hostWants()) return;
       const opt = o || {}; if (opt.face) S.faceGiven = opt.face;
-      S.last = gest.step(t, hands, { aspect: opt.aspect || 0.5625 }); S.lastAt = t; S.stepAt = t;
+      try { S.last = gest.step(t, hands, { aspect: opt.aspect || 0.5625 }); } catch (e) { trip('layer', e); gest.reset(); S.last = null; return; }
+      S.lastAt = t; S.stepAt = t;
       for (const e of S.last.events) S.evQ.push(e);
     }
 
@@ -177,8 +237,19 @@
     const mapX = (xTrue) => MAP.mx + (xTrue - MAP.fx * MAP.asp) * MAP.s, mapY = (y) => MAP.my - (y - MAP.fy) * MAP.s;
 
     function pre(t, dt, env) {
-      if (!S.on) { S.k = 0; S.room = 0; return null; }
-      if (S.fxName !== S.name) { S.fx = EFFECTS[S.name]({ rnd, A, G }); S.fxName = S.name; }
+      S.who = 'layer';
+      try { return pre0(t, dt, env); } catch (e) { trip(S.who, e); S.k = 0; S.room = 0; return null; }      // (this frame: the Mask as it is; from the next: without what threw)
+    }
+    function pre0(t, dt, env) {
+      const hw = hostWants(), H = S.host;
+      if (!S.on && !hw) { S.k = 0; S.room = 0; return null; }
+      // (from one cable look to another: the old look's effect stays until that look has gone, then the next look's comes; the cables say which: VTCableLink.next)
+      const LK = root.VTCableLink, picked = S.name, hold = !!(S.on && S.base && S.fxName !== S.name && LK && LK.on > 0.001 && LK.next === S.name && LK.look && LK.look.effect === S.fxName); if (hold) S.name = S.fxName;
+      // (an effect is made once per name and used again when it is picked again: its programs and pictures are not made twice)
+      if (S.on && S.fxName !== S.name && !dead.has(S.name) && (S.fxs || (S.fxs = {}))[S.name]) { S.base = S.fxs[S.name]; S.fxName = S.name; }      // (V9 PACK, Dec 3: matrix's lines on galaxy's pre0, S.base; a switched-off effect is never served again)
+      if (S.on && S.fxName !== S.name) { S.who = S.name; S.base = makeFx(S.name); S.fxName = S.name; S.who = 'layer'; }
+      if (S.fxs && S.base !== PLAIN && S.fxs[S.fxName] !== S.base) S.fxs[S.fxName] = S.base;      // (never the stand-in PLAIN)
+      if (hold) S.name = picked;
       const au = (env && env.audio) || {}, kicks = (env && env.kicks) || [], hits = (env && env.hits) || [];
       // the music: a kick is a pulse that decays; "now" = it began since the last frame
       let kick = 0, kickNow = 0, hit = 0, hitNow = 0;
@@ -190,13 +261,45 @@
       // where it was and only fades when it has really gone
       if (S.last && t - S.lastAt > 0.12 && t - S.stepAt > 0.03) { const s2 = gest.step(t, [], { aspect: S.last.aspect }); for (const e of s2.events) S.evQ.push(e); S.last = s2; S.stepAt = t; }
       const snap = S.last || { aspect: 0.5625, hands: [], events: [] };
-      const u = ctl.step(t, dt, { aspect: snap.aspect, hands: snap.hands, events: S.evQ.splice(0) }, AU);
+      const evs = S.evQ.splice(0);
+      const u = ctl.step(t, dt, { aspect: snap.aspect, hands: snap.hands, events: evs }, AU);
       S.k = u.k; S.out = u; S.snap = snap; S.au = AU;
       const anyK = Math.max(u.k, ...snap.hands.map((h) => h.k), 0);
-      S.room = ease(S.room, S.roomOn && anyK > 0.02 ? 1 : 0, dt, 2.2);
-      if (anyK < 0.003 && S.room < 0.003 && !ns && !(S.fx.always && S.fx.always())) return null;      // (an effect may be there without hands: `always`)
+      S.sEv = { aspect: snap.aspect, hands: snap.hands, events: evs };
+      S.who = 'host';
+      S.galaxy = hw ? H.frame(t, dt, S.sEv, u, AU) : (env && env.galaxy) || null;
+      // V9 GALAXY: the host's galaxy is out (or still fading): the galaxy is drawn (the layer's own galaxy when that is its effect)
+      S.who = 'galaxy';
+      const gOut = hw && !!((S.galaxy.state && S.galaxy.state.form !== 'none') || (S.gfx && S.fx === S.gfx && S.gfx.alive(S.galaxy)));
+      S.fx = gOut && !(S.on && S.name === 'galaxy') ? S.gfx || (S.gfx = EFFECTS.galaxy({ rnd, A, G })) : S.on ? S.base : null;
+      S.room = ease(S.room, S.roomOn && S.fx && anyK > 0.02 ? 1 : 0, dt, 2.2);
+      S.who = 'host';
+      const fk = H && hw ? H.faceK() : undefined, faceAway = fk !== undefined && fk < 0.999;
+      S.who = whoIs(S.fx);
+      if (!S.fx) return S.room < 0.003 && !faceAway ? null : { render: none, room: S.room, faceK: fk };      // (the galaxy has gone: the Mask comes back to its place and its face)
+      if (anyK < 0.003 && S.room < 0.003 && !ns && !(S.fx.alive && S.fx.alive(S.galaxy)) && !(S.fx.always && S.fx.always())) return faceAway ? { render: none, room: S.room, faceK: fk } : null;      // (an effect may be there without hands: `alive` / `always`)
       S.t = t; S.dt = dt;
-      return { render, room: S.room };
+      return { render, room: S.room, faceK: fk };
+    }
+    function none() {}
+    /** an effect's own hand program (handFS), made once per source */
+    function ownHand(g, src) { const m = g.owns || (g.owns = new Map()); let o = m.get(src); if (!o) { o = { p: G.program(VS_HD, src), uPt: null }; m.set(src, o); } return o; }
+    /** (galaxy fix 1, I4) AHEAD OF HIS GALAXY KEY: while his Galaxy card is on, everything his key needs is made on the graphics
+     *  card in small steps, one per call, BETWEEN frames (the page calls this while idle), so the frame of his key press
+     *  compiles nothing and makes no buffer. Card off, or no host: nothing is made. -> true = done (or nothing to do) */
+    function warm() {
+      try {
+        if (!hostWants()) return true;
+        if (gl.isContextLost && gl.isContextLost()) return false;
+        if (!progs) { gpu(); return false; }
+        const g = progs;
+        if (!S.gfx) { S.gfx = EFFECTS.galaxy({ rnd, A, G }); return false; }
+        if (typeof S.gfx.warm !== 'function') return true;
+        const hfs = S.gfx.handFS; if (hfs && !(g.owns && g.owns.has(hfs))) { ownHand(g, hfs); return false; }
+        const extra = [{ p: g.pPt, vao: g.a.vao, mode: gl.POINTS, n: 1 }, { p: g.pRb, vao: g.b.vao, mode: gl.TRIANGLES, n: 3 }, { p: g.pHd, vao: g.qv, mode: gl.TRIANGLES, n: 6 }];
+        if (hfs) extra.push({ p: ownHand(g, hfs).p, vao: g.qv, mode: gl.TRIANGLES, n: 6 });
+        return S.gfx.warm({ extra }) !== false;
+      } catch (e) { trip('galaxy', e); return true; }
     }
     /** the Mask makes room: smaller and higher while the hands are up (the same place message the V7 controls use) */
     function place(p) {
@@ -206,7 +309,13 @@
     }
 
     function render(X) {
+      let bad = false;
+      try { if (S.fx) render0(X); } catch (e) { bad = true; trip(whoIs(S.fx), e); } finally { if (bad) heal(); }
+    }
+    function render0(X) {
       const b0 = performance.now(), u = S.out, snap = S.snap, t = S.t, dt = S.dt;
+      // a lost graphics context: nothing is drawn (the effect is still asked, so it knows), and everything is made anew when it is back
+      if (gl.isContextLost && gl.isContextLost()) { progs = null; if (S.fx.drawAfterHands) S.fx.drawAfterHands(gl, [1 / A, G.H * 0.5], { t, dt, hands: [], lost: true }); return; }
       // ---- the Mask's own face in the frame (through its camera and its place)
       const vp = X.vp, sc = X.sc, prj = (x, y, z) => { const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]; return [(vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * A, (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w]; };
       const c0 = prj(X.hx, X.hy - 0.42 * sc, 0.2 * sc), c1 = prj(X.hx + 0.98 * sc, X.hy - 0.42 * sc, 0.2 * sc);
@@ -231,7 +340,7 @@
       const C = { x: mapX(u.x * asp), y: mapY(u.y), r: u.r * sL, mode: u.mode, charge: u.charge, charging: u.charging, heat: u.heat, grab: u.grab, grabbing: u.grabbing, flying: u.flying, vx: u.vx * asp * sL, vy: -u.vy * sL, magnet: u.magnet, dir: u.dir, beam: u.beam.on ? Hon.find((h) => h.id === u.beam.id) || null : null, beamK: u.beamK, blast: u.blast, blastAge: u.blastAge };
       S.mapped = H; S.core = C;
       np = 0; nv = 0;
-      const F = { t, dt, A, k: u.k, c: C, hands: Hon, allHands: H, au: S.au, ev: u.events, point, ribbon, spark, rnd, face: { x: MAP.mx, y: MAP.my, w: MAP.mw } };
+      const F = { t, dt, A, k: u.k, c: C, hands: Hon, allHands: H, au: S.au, ev: u.events, point, ribbon, spark, rnd, face: { x: MAP.mx, y: MAP.my, w: MAP.mw }, galaxy: S.galaxy, snap: S.sEv, ctl: u, map: { x: mapX, y: mapY, s: sL, asp } };
       const pal = S.fx.frame(F) || S.fx.palette;
       sparks(dt, 1);
       // ---- draw: the hands (dark, with their hot edge), then everything that glows on top
@@ -239,19 +348,20 @@
       gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND);
       if (S.fx.drawBehind) S.fx.drawBehind({ gl, G, sU, A, t });                      // an effect's own drawing BEHIND the hands
       // (an effect may bring its own hand: `handFS`, a fragment program with the same inputs)
-      const pHd = S.fx.handFS ? (g.own && g.ownOf === S.fx ? g.own : (g.ownOf = S.fx, g.uPtOwn = null, g.own = G.program(VS_HD, S.fx.handFS))) : g.pHd, own = pHd !== g.pHd;
+      const hfs = S.fx.handFS, ow = hfs ? ownHand(g, hfs) : null, pHd = ow ? ow.p : g.pHd, own = !!ow;      // (fix 1, I4: kept per source, so the galaxy coming over a look's own hand compiles nothing)
       // (round 7) an effect may draw the hands itself (a modelled, skinned hand); when it cannot (its model has not come yet) it says so and the drawn hand stands in
       if (!(S.fx.drawHands && S.fx.drawHands({ gl, G, sU, A, t, dt }, H)) && H.length) {
-        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); pHd.use().u('uS', sU).u('uTime', t).u('uRim', pal.rim).u('uGlow', pal.glow).u('uFill', pal.fill).u('uHot', clamp(0.3 * S.au.high + 0.7 * S.au.kick + u.heat, 0, 1));
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); pHd.use().u('uS', sU).u('uTime', t).u('uRim', pal.rim).u('uGlow', pal.glow).u('uFill', pal.fill).u('uHot', clamp(0.3 * S.au.high + 0.7 * S.au.kick + u.heat, 0, 1)).u('uStyle', pal.style || ONES).u('uLight', pal.light || ZEROS).u('uLightC', pal.lightC || pal.rim);
         gl.bindVertexArray(g.qv);
         for (const h of H) {
           if (!(h.k > 0.01)) continue;
           let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (let j = 0; j < 21; j++) { x0 = Math.min(x0, h.pts[j * 2]); x1 = Math.max(x1, h.pts[j * 2]); y0 = Math.min(y0, h.pts[j * 2 + 1]); y1 = Math.max(y1, h.pts[j * 2 + 1]); }
           const m = h.L * 1.1;
-          pHd.u('uBox', [x0 - m, y0 - m, x1 + m, y1 + m]).u('uL', h.L).u('uK', h.k); gl.uniform2fv(own ? g.uPtOwn || (g.uPtOwn = gl.getUniformLocation(pHd.p, 'uPt')) : g.uPt || (g.uPt = gl.getUniformLocation(g.pHd.p, 'uPt')), h.pts);
+          pHd.u('uBox', [x0 - m, y0 - m, x1 + m, y1 + m]).u('uL', h.L).u('uK', h.k); gl.uniform2fv(own ? ow.uPt || (ow.uPt = gl.getUniformLocation(pHd.p, 'uPt')) : g.uPt || (g.uPt = gl.getUniformLocation(g.pHd.p, 'uPt')), h.pts);
           gl.drawArrays(gl.TRIANGLES, 0, 6);
         }
       }
+      if (S.fx.drawAfterHands) S.fx.drawAfterHands(gl, sU, F);                     // (the galaxy's own drawing, after the hands and before the ribbons and points)
       gl.blendFunc(gl.ONE, gl.ONE);
       if (nv) { g.pRb.use().u('uS', sU); gl.bindVertexArray(g.b.vao); gl.bindBuffer(gl.ARRAY_BUFFER, g.b.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, rb.subarray(0, nv * 8)); gl.drawArrays(gl.TRIANGLES, 0, nv); }
       if (np) { g.pPt.use().u('uS', sU); gl.bindVertexArray(g.a.vao); gl.bindBuffer(gl.ARRAY_BUFFER, g.a.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pt.subarray(0, np * 8)); gl.drawArrays(gl.POINTS, 0, np); }
@@ -269,10 +379,11 @@
         core: S.core ? { ...S.core, beam: !!S.core.beam } : null, control: S.out ? { mode: S.out.mode, charge: S.out.charge, charging: S.out.charging, dir: S.out.dir, magnet: S.out.magnet, grabbing: S.out.grabbing, flying: S.out.flying } : null,
       };
     }
+    function fxStats() { try { return S.fx && S.fx.stats ? S.fx.stats() : null; } catch (e) { return null; } }
     return {
-      setOn, setEffect, setRoom, input, face, pre, place, state,
+      setOn, setEffect, setRoom, input, face, pre, place, state, setHost, warm,
       setGain: (g) => { S.gain = clamp(Number(g) || 0.8, 0.3, 2); },
-      stats: () => ({ fx: S.fx && S.fx.stats ? S.fx.stats() : null, on: S.on, effect: S.name, k: S.k, room: S.room, points: np, ribbonVerts: nv, sparks: ns, drawMs: S.drawMs, mode: S.out ? S.out.mode : 'none', charge: S.out ? S.out.charge : 0, dir: S.out ? S.out.dir : 1, poses: S.last ? S.last.hands.map((h) => h.pose) : [] }),
+      stats: () => ({ fx: fxStats(), err: S.err || null, galaxyErr: S.gxErr || null, dead: Array.from(dead.keys()), on: S.on, effect: S.name, host: !!S.host, k: S.k, room: S.room, points: np, ribbonVerts: nv, sparks: ns, drawMs: S.drawMs, mode: S.out ? S.out.mode : 'none', charge: S.out ? S.out.charge : 0, dir: S.out ? S.out.dir : 1, poses: S.last ? S.last.hands.map((h) => h.pose) : [] }),
       effects: () => Object.keys(EFFECTS),
     };
   }

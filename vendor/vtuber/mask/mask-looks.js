@@ -18,7 +18,9 @@
   // V8 (mask-v8.js; all zero = nothing changes): uDmg = holes that stay (rest space xyz, radius), uV8 = (cracks 0..1, cosmic 0..1, heat 0..1, spare), uV8Fire = the colour of what burns inside
   uniform vec4 uDmg[16]; uniform highp int uNDmg; uniform vec4 uV8; uniform vec3 uV8Fire;
   vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
-  const vec3 CRIM = ${CRIM};
+  // V9 COLOURS: the house crimson is a number the picked colour theme sets (no theme = the constant it always was: CRIM3 below)
+  uniform vec3 uCrim;
+  #define CRIM uCrim
   float band(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) * (1.0 - smoothstep(b - s, b + s, x)); }
   vec3 hash3(vec3 p) { p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6))); return fract(sin(p) * 43758.5453123); }
   float hash1(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -867,6 +869,10 @@
 
   // ------------------------------------------------------------------------------------------------ the void behind
   const BG_FS = COMMON + `
+  // V9 COLOURS: a house-crimson light of the backgrounds in the picked theme's light, as the Mask's own CRIM is (its red
+  // amount times the theme's light). Exact under Crimson (CRIM is then the house crimson: the mix weight is 0); the forge's
+  // lava and the summer sunset are scenery, not house crimson, and keep their own fire.
+  vec3 crimAs(vec3 c) { return mix(c, c.r * CRIM, clamp(distance(CRIM, vec3(1.0, 0.045, 0.03)) * 6.0, 0.0, 1.0)); }
   in vec2 vUv; out vec4 o; uniform vec2 uHead; uniform float uAspect, uHeadR; uniform int uStyle; uniform vec4 uHole;
   float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   // ---- round 4: four more backgrounds. Each is a scene in layers of depth; the slow drift of the lens (uCam) moves the
@@ -930,7 +936,7 @@
   // three depths (the big ones with spikes), and the lit limb of a dark world low in the picture, much nearer.
   vec3 bgNebula(vec2 p, vec2 par) {
     float T = uTime; vec2 q = p - par * 0.92;
-    const vec3 CR = vec3(0.95, 0.045, 0.030), EM = vec3(1.25, 0.22, 0.04), GO = vec3(1.35, 0.78, 0.26), WH = vec3(1.40, 1.20, 0.95);
+    vec3 CR = crimAs(vec3(0.95, 0.045, 0.030)), EM = crimAs(vec3(1.25, 0.22, 0.04)); const vec3 GO = vec3(1.35, 0.78, 0.26), WH = vec3(1.40, 1.20, 0.95);
     vec2 a = q * 1.25 + vec2(T * 0.006, -T * 0.004);
     vec2 wv = vec2(fbm(a * 1.3 + vec2(0.0, T * 0.010)), fbm(a * 1.3 + vec2(5.2, 1.3 - T * 0.008)));
     float d1 = fbm(a * 1.7 + 2.4 * wv), d2 = fbm(a * 3.6 - 1.7 * wv + 9.0), fil = 1.0 - abs(2.0 * fbm(a * 2.6 + 1.6 * wv + 3.0) - 1.0);
@@ -991,11 +997,11 @@
   // STREET: a wet street at night, seen down its length. Neon bars and lamps on both sides run off to the vanishing
   // point, out of focus; the road mirrors them as long streaks broken by the rain; rain falls at two depths.
   vec3 streetLights(vec2 s) {
-    vec3 c = vec3(0.0); float T = uTime;
+    vec3 c = vec3(0.0), LC = crimAs(vec3(1.30, 0.050, 0.035)); float T = uTime;
     for (int i = 0; i < 22; i++) {
       float fi = float(i), side = mod(fi, 2.0) < 0.5 ? -1.0 : 1.0, rn = h21(vec2(fi, 3.0)), rn2 = h21(vec2(fi, 9.0)), z = 0.95 + 0.24 * floor(fi * 0.5) + rn * 0.2;
       vec2 dd = s - vec2((side * (0.56 + 0.10 * rn2) - uCam.x * 0.25) / z, (mod(fi, 4.0) < 2.0 ? 0.12 + 1.0 * fract(rn2 * 5.3 + fi * 0.37) : 1.25 + 1.2 * fract(rn2 * 5.3 + fi * 0.37)) * 0.85 / z); float rb = 0.012 + 0.034 / z, tc = fract(rn * 7.3 + rn2 * 3.1);
-      vec3 lc = tc < 0.45 ? vec3(1.30, 0.050, 0.035) : tc < 0.85 ? vec3(1.35, 0.50, 0.06) : vec3(1.20, 1.00, 0.75);
+      vec3 lc = tc < 0.45 ? LC : tc < 0.85 ? vec3(1.35, 0.50, 0.06) : vec3(1.20, 1.00, 0.75);
       float fk = 0.85 + 0.15 * sin(T * (1.0 + 3.0 * rn) + fi), m;
       if (rn > 0.50) { float dist = length(vec2(max(abs(dd.x) - 0.010 / z, 0.0), max(abs(dd.y) - (0.10 + 0.22 * rn2) / z, 0.0))); m = smoothstep(rb * 0.55, 0.0, dist) * 1.1 + exp(-dist * dist / (rb * rb * 2.0)) * 0.40 + exp(-dist * 9.0) * 0.06; fk *= 0.85 + 0.5 * uBeat; }
       else { float len = length(dd); m = smoothstep(rb, rb * 0.82, len) * (0.5 + 0.5 * smoothstep(rb * 0.45, rb, len)) * 0.55 + exp(-len * 11.0) * 0.05; }
@@ -1007,17 +1013,17 @@
   // different heights against a dull red sky, and their lit windows
   vec3 streetFacade(vec2 s) {
     float side = s.x < 0.0 ? -1.0 : 1.0, z = 0.52 / (abs(s.x) + 1e-3), h = s.y * z, blk = floor(z * 0.9 + side * 3.3), top = 1.5 + 1.9 * h21(vec2(blk, side * 7.0 + 2.0));
-    vec3 sky = vec3(0.085, 0.012, 0.008) * (0.45 + 0.55 * exp(-s.y * 1.2)) * (0.9 + 0.3 * uBass);
+    vec3 sky = crimAs(vec3(0.085, 0.012, 0.008)) * (0.45 + 0.55 * exp(-s.y * 1.2)) * (0.9 + 0.3 * uBass);
     if (h > top || z > 9.0) return sky;
     vec2 g = vec2(z * 9.0, h * 8.5), cell = floor(g), f = fract(g); float rn = h21(cell + side * 17.0 + blk);
     float win = smoothstep(0.16, 0.26, f.x) * smoothstep(0.84, 0.74, f.x) * smoothstep(0.20, 0.30, f.y) * smoothstep(0.80, 0.70, f.y) * step(0.70, rn) * smoothstep(1.05, 1.5, z);
-    vec3 wc = fract(rn * 9.0) < 0.60 ? vec3(1.30, 0.50, 0.07) : fract(rn * 9.0) < 0.90 ? vec3(1.25, 0.06, 0.04) : vec3(1.25, 0.80, 0.40);
+    vec3 wc = fract(rn * 9.0) < 0.60 ? vec3(1.30, 0.50, 0.07) : fract(rn * 9.0) < 0.90 ? crimAs(vec3(1.25, 0.06, 0.04)) : vec3(1.25, 0.80, 0.40);
     return vec3(0.007, 0.0025, 0.002) + sky * 0.10 * exp(-(top - h) * 3.0) + wc * win * 0.20 * exp(-z * 0.14) * (0.75 + 0.25 * sin(uTime * 0.4 + rn * 40.0));
   }
   vec3 bgStreet(vec2 p, vec2 par) {
     float T = uTime, hz = -0.46; vec2 q = p - par; float y = q.y - hz;
     vec2 fq = vec2(q.x * 1.5, y);
-    vec3 fog = (vec3(1.10, 0.16, 0.05) * exp(-dot(fq, fq) * 2.6) * 0.20 + vec3(0.014, 0.004, 0.004)) * (0.85 + 0.4 * uBass);
+    vec3 fog = (crimAs(vec3(1.10, 0.16, 0.05)) * exp(-dot(fq, fq) * 2.6) * 0.20 + vec3(0.014, 0.004, 0.004)) * (0.85 + 0.4 * uBass);
     vec3 col;
     if (y >= 0.0) col = fog + streetFacade(vec2(q.x, y)) + streetLights(vec2(q.x, y));
     else {
@@ -1121,7 +1127,7 @@
     } else {
       // the glow of whatever is molten below, and embers rising out of it
       vec2 q = p - vec2(hd.x, -1.25);
-      col += vec3(1.0, 0.06, 0.03) * (0.012 + 0.03 * uBass + 0.03 * uBeat) * exp(-dot(q * vec2(0.9, 1.5), q * vec2(0.9, 1.5)) * 1.1);
+      col += crimAs(vec3(1.0, 0.06, 0.03)) * (0.012 + 0.03 * uBass + 0.03 * uBeat) * exp(-dot(q * vec2(0.9, 1.5), q * vec2(0.9, 1.5)) * 1.1);
       col += CRIM * (0.002 + 0.005 * uBass) * exp(-r * r * 1.5);
       for (int l = 0; l < 2; l++) {
         float sc = l == 0 ? 9.0 : 15.0, sp = l == 0 ? 0.22 : 0.13;
@@ -1130,7 +1136,7 @@
         if (rnd > 0.80) {
           vec2 c = vec2(0.2 + 0.6 * h21(cell + 3.1) + 0.12 * sin(uTime * 1.3 + rnd * 40.0), 0.2 + 0.6 * h21(cell + 5.7));
           float d = length((f - c) / sc), life = smoothstep(-1.0, 0.1, -p.y) * smoothstep(1.0, -0.2, p.y);
-          col += vec3(2.4, 0.22, 0.08) * exp(-d * d * (l == 0 ? 90000.0 : 200000.0)) * life * (0.5 + 0.5 * sin(uTime * 5.0 + rnd * 90.0)) * (0.5 + 1.2 * uBass);
+          col += crimAs(vec3(2.4, 0.22, 0.08)) * exp(-d * d * (l == 0 ? 90000.0 : 200000.0)) * life * (0.5 + 0.5 * sin(uTime * 5.0 + rnd * 90.0)) * (0.5 + 1.2 * uBass);
         }
       }
     }
@@ -1176,7 +1182,7 @@
     gl.bindVertexArray(null);
 
     // ---- particles (built on first use)
-    let part = null;
+    let part = null, hfxErr = null;
     function buildParticles(count = 150000) {
       // a fixed random series: the same particles every run
       let seed = 1234567;
@@ -1419,13 +1425,15 @@
     // arms, a dashed rim turning the other way, sparks in orbit. They turn with the music (the same sum over the song
     // that turns the black hole's disc), swell on a kick, shut with his blinks, lean with his gaze, and burn hotter as
     // the show's hype climbs (heat = the stage's eyeHeat). k = how much of them is there (the Visualizer's own ease).
-    const VX_CRIM = [1.0, 0.050, 0.030], VX_GOLD = [1.0, 0.50, 0.10], VX_HOT = [1.0, 0.93, 0.80];
+    const VX_CRIM0 = [1.0, 0.050, 0.030], VX_GOLD = [1.0, 0.50, 0.10], VX_HOT = [1.0, 0.93, 0.80];
     const vxh = (x) => { const v = Math.sin(x * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
-    function vortexEyes(k, t, A, mdl, sc, fire, heat) {
+    function vortexEyes(k, t, A, mdl, sc, fire, heat, crim) {
+      // V9 COLOURS: a colour theme's light (crim) burns in both arms, the second paler toward the white-hot core; none = crimson and gold
+      const lit = (w) => { const m = Math.max(crim[0], crim[1], crim[2], 1e-3); return [0, 1, 2].map((i) => crim[i] / m + (VX_HOT[i] - crim[i] / m) * w); }, VX_CRIM = crim ? lit(0) : VX_CRIM0;
       let n = 0;
       const put = (x, y, z, r, g, b, sz) => { if (n >= FXMAX) return; const o = n * 7; fxData[o] = x; fxData[o + 1] = y; fxData[o + 2] = z; fxData[o + 3] = r; fxData[o + 4] = g; fxData[o + 5] = b; fxData[o + 6] = sz; n++; };
       const sm = (a, b, x) => { const q = Math.min(1, Math.max(0, (x - a) / (b - a))); return q * q * (3 - 2 * q); };
-      const kick = VZ.env[0], drop = VZ.env[1], turn = VZ.move[3], gold = fire || VX_GOLD;
+      const kick = VZ.env[0], drop = VZ.env[1], turn = VZ.move[3], gold = crim ? lit(0.42) : fire || VX_GOLD;
       const R = 0.66 * (0.72 + 0.28 * k) * (1 + 0.09 * kick + 0.04 * A.bass + 0.07 * heat), turns = 1.30 + 0.70 * k + 0.22 * kick, DEEP = 0.95, BACK = -1.25;
       const lum = 2.6 * k * (0.62 + 0.30 * A.level + 0.50 * kick + 0.35 * drop + 0.40 * heat);
       // (lead's look note: bigger (1.6x: two at a full 2x do not fit side by side in a 9:16 picture), and their PLACE is damped toward the formation's middle: each eye sits 0.6 of the
@@ -1479,6 +1487,7 @@
       return n;
     }
     const VIEW = { fov: 19.5 * Math.PI / 180, dist: 14, targetY: -0.60, halfH: 2.405 };
+    const LASTV = { vp: null, model: null, R: null, sc: 0, hx: 0, hy: 0, at: -9 };      // V9 GIFT MISSILES: the last picture's camera, for mask.headState() (read only)
     const DMG0 = new Float32Array(64), V80 = [0, 0, 0, 0], V8FIRE0 = [1.0, 0.55, 0.12], HYW0 = [-1, 0, 0, 0];
     function draw(look, S) {
       const { time: t, audio: A } = S;
@@ -1502,6 +1511,7 @@
       const FX = S.fx || null, PAL = S.palette || null, V8U = S.v8 && S.v8.u ? S.v8.u : null, HY = V8U && V8U.hy ? V8U.hy : null;
       const hx = S.head.x, hy = S.head.y, sc = S.head.scale * (FX ? FX.scale * (1 + 0.03 * FX.pulse) : 1);
       const model = M4.trs(S.head.R, sc, [hx, hy, 0]);
+      LASTV.vp = vp; LASTV.model = model; LASTV.R = S.head.R; LASTV.sc = sc; LASTV.hx = hx; LASTV.hy = hy; LASTV.at = t;
       const BGI = Math.max(0, BG_NAMES.indexOf(S.bg)), VIZ = FX ? FX.viz : 0;
       // the visualizer: which formation (and the one it is leaving), and how far the music has carried it
       const FORM = FX && FX.form ? FX.form : [S.viz || 'orb', S.viz || 'orb', 1];
@@ -1515,7 +1525,7 @@
       const common = (p) => p.use().u('uModel', model).u('uViewProj', vp).u('uCam', cam).u('uTime', t).u('uBass', A.bass).u('uMid', A.mid).u('uHigh', A.high).u('uBeat', A.beat).u('uLevel', A.level).u('uEnvRot', envRot).uv('uKick', 2, kickU).uv('uHit', 2, hitU)
         .u('uShade', PAL ? PAL.shade : CRIM3).u('uShade2', PAL ? PAL.shade2 : CRIM3).u('uKeyCol', PAL ? PAL.key : CHROME3).u('uAccent', PAL ? PAL.accent : CHROME3).u('uGain', (PAL ? PAL.gain : 1) * (FX ? 1 - 0.42 * FX.brace : 1) * gainK)
         .u('uLock', FX && FX.lock ? [FX.lock.pos[0], FX.lock.pos[1], FX.lock.pos[2], FX.lock.r] : [0, 0, 0, 9]).u('uLockCol', FX && FX.lock ? [FX.lock.col[0], FX.lock.col[1], FX.lock.col[2], FX.lock.a] : [0, 0, 0, 0])
-        .u('uFlash', flashU).u('uRainbow', FX ? FX.rainbow : 0).u('uPulse', FX ? FX.pulse : 0).u('uShatter', FX ? FX.shatter : 0).u('uRing', FX ? FX.ring : [99, 0]).u('uRingCol', FX ? FX.ringCol : CRIM3)
+        .u('uFlash', flashU).u('uRainbow', FX ? FX.rainbow : 0).u('uPulse', FX ? FX.pulse : 0).u('uShatter', FX ? FX.shatter : 0).u('uRing', FX ? FX.ring : [99, 0]).u('uRingCol', FX ? FX.ringCol : CRIM3).u('uCrim', S.crim || CRIM3)
         .ui('uNImp', FX ? FX.nImp : 0).uv('uTap', 4, FX ? FX.taps : TAP0).u('uStreak', FX ? FX.streak : 0).u('uViz', FX ? FX.viz : 0).ui('uVizFa', VZF[0]).ui('uVizFb', VZF[1]).u('uVizK', VZK).u('uVizEnv', VZ.env).u('uVizMove', VZ.move).u('uVizC1', VC[0]).u('uVizC2', VC[1]).ui('uBg', BGI).uv('uImp', 4, FX ? FX.imp : IMP0).uv('uImpT', 4, FX ? FX.impT : IMPT0).uv('uImpC', 3, FX ? FX.impC : IMPC0)
         .ui('uNDmg', V8U ? V8U.nDmg : 0).uv('uDmg', 4, V8U ? V8U.dmg : DMG0).u('uV8', V8U ? V8U.v8 : V80).u('uV8Fire', V8U ? V8U.fire : V8FIRE0)
         .u('uHyA', HY ? HY.a : V80).u('uHyB', HY ? HY.b : V80).u('uHyA2', HY ? HY.a2 : V80).u('uHyB2', HY ? HY.b2 : V80).u('uHyW', HY ? HY.w : HYW0).u('uHyP', HY ? HY.p : V80).u('uHyC', HY ? HY.c : V8FIRE0).u('uHyC2', HY ? HY.c2 : V8FIRE0);
@@ -1546,13 +1556,14 @@
       const hole = [(vp[0] * bc[0] + vp[4] * bc[1] + vp[8] * bc[2] + vp[12]) / bw, (vp[1] * bc[0] + vp[5] * bc[1] + vp[9] * bc[2] + vp[13]) / bw, 0.50 * (1.0 + 0.05 * A.bass - 0.10 * VZ.env[0]) * ps * proj[5] / bw, Math.max(0, Math.min(1, holeW * 1.6 - 0.6))];
       common(pBg).u('uHead', hs).u('uAspect', G.W / G.H).u('uHeadR', headR).ui('uStyle', bgStyle).u('uHole', hole);
       G.fsTri();
-      if (V9) gainK = V9.fade;
+      if (S.bgx && bgStyle === 1) { try { S.bgx({ t, A, kicks: kickU, cam, head: hs, headR, aspect: G.W / G.H, viz: VIZ, hole }); } catch (e) { gl.disable(gl.BLEND); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); if (!G.bgxWarned) { G.bgxWarned = true; console.warn('V9 BACKGROUNDS: the drawing of a background threw (the Black that frame; the Mask keeps drawing):', e && e.message ? e.message : e); } } }      // V9 BACKGROUNDS (mask/v9/worlds.js; no S.bgx = nothing changes): a newer world, over the Black (hardening, Dec 3: a throw is put back and said once, never a frozen Mask)
+      const FK = S.faceK === undefined ? 1 : S.faceK, FH = FK > 0.01; gainK = (V9 ? V9.fade : 1) * FK;      // V9 GALAXY: the face button (dimmed: lower; hidden: not drawn at all, the Visualizer rule)
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
       const v2 = V2[look] || null;
       const style = v2 ? 2 : look === 'obsidian' ? 1 : look === 'particles' ? 2 : 0;
       const faceProg = v2 ? 'skin' : look === 'particles' ? 'occlude' : look;
       common(progs[faceProg]).u('uRipple', look === 'chrome' ? 0.022 : look === 'obsidian' ? 0.006 : 0).u('uShrink', look === 'particles' || v2 ? 0.03 : 0).u('uSkin', v2 ? v2.skin : 0);
-      const solid = VIZ < 0.04 && !(V8U && V8U.gone);                     // in the visualizer there is no head to hide points behind (V8: nor after the boss has exploded)
+      const solid = VIZ < 0.04 && !(V8U && V8U.gone) && FH;                     // in the visualizer there is no head to hide points behind (V8: nor after the boss has exploded)
       if (solid) { gl.bindVertexArray(faceVao[faceProg]); gl.drawElements(gl.TRIANGLES, M.index.length, gl.UNSIGNED_INT, 0); }
       common(pEye).ui('uStyle', style); gl.bindVertexArray(eyeVao);
       if (solid) for (const e of core.eyes) { pEye.u('uCenter', e.c).u('uRadius', look === 'particles' ? e.r * 0.94 : e.r).u('uGaze', e.gaze); gl.drawElements(gl.TRIANGLES, si.length, gl.UNSIGNED_SHORT, 0); }
@@ -1569,9 +1580,9 @@
         pPart.ui('uMode', 2); gl.bindVertexArray(part.dust.vao);
         pPart.u('uViewProj', vp0).u('uModel', M4.trs([1, 0, 0, 0, 1, 0, 0, 0, 1], 1, [0, 0, 0])); gl.drawArrays(gl.POINTS, 0, part.dust.n);
         pPart.u('uViewProj', vp).u('uModel', model).u('uPx', G.H * 0.017 * ps).u('uDof', G.H * 0.0032 * ps);
-        pPart.ui('uMode', 0); gl.bindVertexArray(part.face.vao); gl.drawArrays(gl.POINTS, 0, part.face.n);
+        if (FH) { pPart.ui('uMode', 0); gl.bindVertexArray(part.face.vao); gl.drawArrays(gl.POINTS, 0, part.face.n);
         pPart.ui('uMode', 1); gl.bindVertexArray(part.eye.vao);
-        for (const e of core.eyes) { pPart.u('uEyeC', e.c).u('uEyeR', e.r).u('uGaze', e.gaze).u('uEyeOpen', e.open); gl.drawArrays(gl.POINTS, 0, part.eye.n); }
+        for (const e of core.eyes) { pPart.u('uEyeC', e.c).u('uEyeR', e.r).u('uGaze', e.gaze).u('uEyeOpen', e.open); gl.drawArrays(gl.POINTS, 0, part.eye.n); } }
         gl.disable(gl.BLEND); gl.depthMask(true);
       }
       if (v2) {
@@ -1581,8 +1592,8 @@
         pt.posTex.set(pd); pt.nrmTex.set(nd);
         gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
         // V9 viz fix: his eyes in the Visualizer, two vortexes, BEFORE the formation's points (the visuals pass in front). Nothing at all with his face on.
-        if (VIZ > 0.25 && S.vizEyes !== false && !(V9 && V9.solo)) {
-          const vk = Math.min(1, (VIZ - 0.25) / 0.70), nV = vortexEyes(vk * vk * (3 - 2 * vk), t, A, model, sc, V8U ? V8U.fire : null, V8U && V8U.eyeHeat ? V8U.eyeHeat : 0);
+        if (VIZ > 0.25 && S.vizEyes !== false && !(V9 && V9.solo) && FH) {
+          const vk = Math.min(1, (VIZ - 0.25) / 0.70), nV = vortexEyes(vk * vk * (3 - 2 * vk), t, A, model, sc, V8U ? V8U.fire : null, V8U && V8U.eyeHeat ? V8U.eyeHeat : 0, S.crim || null);
           gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxData.subarray(0, nV * 7));
           pFx.use().u('uViewProj', vp).u('uPx', G.H * 0.066 * ps); gl.bindVertexArray(fxVao); gl.disable(gl.DEPTH_TEST); gl.drawArrays(gl.POINTS, 0, nV); gl.enable(gl.DEPTH_TEST);
         }
@@ -1591,7 +1602,7 @@
           .u('uKey', v2.key).u('uAmb', v2.amb).u('uRim', v2.rim).u('uLine', v2.line).u('uLineWhite', v2.lineWhite).u('uBurst', v2.burst).u('uKickAmt', v2.kick).u('uSparkle', v2.sparkle).u('uWave', v2.wave);
         pPart2.ui('uMode', 2).u('uViewProj', vp0).u('uModel', M4.trs([1, 0, 0, 0, 1, 0, 0, 0, 1], 1, [0, 0, 0])); gl.bindVertexArray(pt.dust.vao); if (!(V9 && V9.dust === false)) gl.drawArrays(gl.POINTS, 0, pt.dust.n);      // (V9 INTEGRATION: only a style that says dust: false hides the dust; Quantum Flow says nothing and keeps it, as built)
         pPart2.u('uViewProj', vp).u('uModel', model).u('uPx', G.H * v2.px * ps).u('uDof', G.H * v2.dof * ps);
-        if (!(V9 && V9.solo)) {
+        if (!(V9 && V9.solo) && FH) {
         pPart2.ui('uMode', 3); gl.bindVertexArray(pt.tail.vao); gl.drawArrays(gl.POINTS, 0, pt.tail.n);
         pPart2.ui('uMode', 4);
         for (const k of HEADP) { const hs = headSets[k] || (headSets[k] = buildHeadSet(k)); gl.bindVertexArray(hs.vao); gl.drawArrays(gl.POINTS, 0, hs.n); }
@@ -1671,19 +1682,23 @@
           gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxData.subarray(0, n * 7));
           pFx.use().u('uViewProj', vp).u('uPx', G.H * 0.066 * ps); gl.bindVertexArray(fxVao); gl.disable(gl.DEPTH_TEST); gl.drawArrays(gl.POINTS, 0, n); gl.enable(gl.DEPTH_TEST);
         }
-        if (V9 && V9.render) { V9.render({ G, gl, vp, vp0, proj, model, cam, sc, ps, core, time: t, audio: A, kicks: S.kicks, hits: S.hits, palette: PAL, fx: FX, VIEW }); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
+        // V9 MELT (mask-melt.js; S.pts not given = nothing changes): its drips, threads, pool and embers, plain points of light in the picture's own space
+        if (S.pts && S.pts.n > 0 && FH) { const nP = Math.min(FXMAX, S.pts.n); gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, S.pts.data.subarray(0, nP * 7)); pFx.use().u('uViewProj', vp).u('uPx', G.H * 0.066 * ps); gl.bindVertexArray(fxVao); gl.disable(gl.DEPTH_TEST); gl.drawArrays(gl.POINTS, 0, nP); gl.enable(gl.DEPTH_TEST); }
+        if (V9 && V9.render && FH) { V9.render({ G, gl, vp, vp0, proj, model, cam, sc, ps, core, time: t, audio: A, kicks: S.kicks, hits: S.hits, palette: PAL, fx: FX, VIEW }); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
         gl.disable(gl.BLEND); gl.depthMask(true);
         // V8: the stage (goo, fire, sparks, puppets ...) is drawn into the same HDR scene, so it blooms with the face
         if (S.v8 && S.v8.render) S.v8.render({ G, gl, vp, vp0, proj, model, cam, sc, ps, pox, poy, core, time: t, audio: A, kicks: S.kicks, palette: PAL, VIEW });
       }
       // V9 HANDS (mask-hands.js; S.hfx not given = nothing changes): his hands and the visual between them, in front of the face, in the same HDR scene
-      if (S.hfx && S.hfx.render) { S.hfx.render({ G, gl, vp, hx, hy, sc, time: t }); gl.disable(gl.BLEND); gl.depthMask(true); }
+      // (galaxy fix 1, C1) the layer guards itself; an error that still comes out of it must not stop this frame before endScene: said once, the scene bound again
+      if (S.hfx && S.hfx.render) { try { S.hfx.render({ G, gl, vp, hx, hy, sc, time: t }); } catch (e) { if (!hfxErr) { hfxErr = String(e); if (root.console) root.console.warn('V9 HANDS (draw):', e); } try { gl.bindVertexArray(null); G.bindScene(); } catch (e2) { /* a lost context */ } } gl.disable(gl.BLEND); gl.depthMask(true); }
       gl.bindVertexArray(null);
       const post = v2 ? { bloom: v2.bloom, exposure: 1.0, cool: BGI === 2 ? 1 : 0 } : look === 'chrome' ? { bloom: 0.38, exposure: 1.0 } : look === 'particles' ? { bloom: 0.40, exposure: 1.0 } : look === 'obsidian' ? { bloom: 0.42, exposure: 1.0 } : { bloom: 0.1, exposure: 1.0 };
       if (V9 && V9.post) Object.assign(post, V9.post);
+      if (S.bgx && S.bgx.cool && bgStyle === 1) post.cool = 1;      // SCENE BACKGROUNDS: a natural-colour scene (sea, sky, snow) keeps its blue darks
       G.endScene({ ...post, time: S.still ? 0.37 : t, vignette: 0.55, grain: 1.5 / 255 });
     }
-    return { draw, VIEW, VISUALIZERS: VIZ_NAMES.slice(), BACKGROUNDS: BG_NAMES.slice() };
+    return { draw, VIEW, VISUALIZERS: VIZ_NAMES.slice(), BACKGROUNDS: BG_NAMES.slice(), lastView: () => LASTV };
   }
   root.VTMaskLooks = { create };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

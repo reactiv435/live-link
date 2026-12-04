@@ -41,6 +41,14 @@ const GENERIC_NEEDLE = 'Projector - Source:';        // how OBS 32 (English) sta
 const PAGE_GONE_MS = 2000;                            // no sign of the page for this long = the avatar goes off in OBS
 const SHOT_REQUESTS = new Set(['GetVersion', 'GetInputList', 'GetSourceScreenshot', 'GetCurrentProgramScene', 'GetSceneItemId', 'GetSceneItemTransform']);
 const AVATAR_SENDS = new Set(['avatar-ack', 'avatar-hello']);   // all an avatar page in OBS may say on the relay
+// V9 ROLL CALL: what the VTuber window may ask of LIVE Link (the parent), by name. { t: 'host-req', req } on the relay
+// becomes { t: 'request', req } for the parent: only these names, only from the window itself, nothing else it wrote.
+const HOST_REQUESTS = ['rollcall-start'];
+/** the parent message for a relayed `host-req`, or null (not a request, not from the window, a name not on the list) */
+function hostRequest(msg, who) {
+  if (!msg || msg.t !== 'host-req' || !who || who.kind !== 'page' || typeof msg.req !== 'string' || !HOST_REQUESTS.includes(msg.req)) return null;
+  return { t: 'request', req: msg.req };
+}
 // the avatar page in OBS shown but silent: press its "Refresh" after 4 s, give it a new address after 6 s more, then say so
 const WATCH_MS = [4000, 6000, 8000];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -209,6 +217,8 @@ async function startOneClick(opts = {}) {
     link.subscribe(on ? 65536 : 0);
     if (on) meterInputs();
   }
+  // the music is listened to for the Mask, for shuffle to the beat on Ryo / Melanie (V7), and for the strobe on them (V9 COLOURS)
+  const wantMusic = (a) => setMask(a.mask === true || (typeof a.shuffle === 'string' && a.shuffle !== '') || (a.on === true && !!S.strobe));
   /** a viewer event (from LIVE Link, or a "Try the effects" button): on to the avatar page, while the avatar is on air
    *  (the Mask, or Ryo / Melanie: round 5, their gift missiles) */
   function fireEvent(ev) {
@@ -229,6 +239,14 @@ async function startOneClick(opts = {}) {
     // V8 (V8-PHASE2.md C3 / C4): LIVE Link's show state (song on air, cover, hype rank, his grade) and its global keys
     // come through the same two doors. The show state goes to every page of this run (the avatar page draws it, the
     // window greys "Boss fight" while a song is on air) and is kept for a page that loads again; a key only while on air.
+    // V9 ROLL CALL: the board's events (`rollcall`, `linked`) take the viewers' road to the avatar page, on a cap of
+    // their own (a busy chat must never cost the roll call its `end`)
+    if (raw && typeof raw === 'object' && (raw.type === 'rollcall' || raw.type === 'linked')) {
+      try { ev = Wire.cleanEvent(raw); } catch { ev = null; }
+      if (!ev) return 'bad';
+      if (!rateOk(ev.type)) return 'rate';
+      return fireEvent(ev) ? 'ok' : 'off';
+    }
     if (raw && typeof raw === 'object' && (raw.type === 'show' || raw.type === 'control')) {
       try { ev = Wire.cleanAny(raw); } catch { ev = null; }
       if (!ev) return 'bad';
@@ -725,12 +743,16 @@ async function startOneClick(opts = {}) {
     S.watch.stage = 0; S.avatarSilent = false;
   }
   // every relayed `avatar` message from this run's page window decides ON / OFF in OBS
+  let hostReqAt = 0;
   function onRelay(msg, who) {
     if (who && who.kind === 'avatar') { lifeSeen(); return; }
+    // V9 ROLL CALL: the window asks LIVE Link for something (one press = one request: a double click inside a second is one)
+    if (msg.t === 'host-req') { const r = hostRequest(msg, who); if (r && opts.onHost && Date.now() - hostReqAt >= 1000) { hostReqAt = Date.now(); host(r); } return; }
     if (msg.t === 'perf' || msg.t === 'mic') { seen(); return; }
+    if (msg.t === 'v9-theme') { S.strobe = msg.strobe === true && !(Number(msg.intensity) <= 0); if (S.lastAvatar) wantMusic(S.lastAvatar); return; }   // V9 COLOURS: the strobe needs the music on a hero too
     if (msg.t !== 'avatar') return;
     S.lastAvatar = msg;
-    setMask(msg.mask === true || (typeof msg.shuffle === 'string' && msg.shuffle !== ''));   // V7: shuffle to the beat on Ryo / Melanie needs the music too
+    wantMusic(msg);
     const on = msg.on === true;
     if (on !== S.on) queue(() => applyOn(on));
   }
@@ -1069,14 +1091,15 @@ if (require.main === module) {
 /** the Puppet show is on: the Mask is the picked character and the window's `v8` switches are there with `on` not false */
 function puppetOn(avatarMsg) { const a = avatarMsg || {}; return a.mask === true && !!a.v8 && typeof a.v8 === 'object' && a.v8.on !== false; }
 function createRate() {
-  const n = { sec: 0, gift: 0, other: 0, show: 0 };
+  const n = { sec: 0, gift: 0, other: 0, show: 0, roll: 0 };
   return (type, nowMs = Date.now()) => {
     const sec = Math.floor(nowMs / 1000);
-    if (sec !== n.sec) { n.sec = sec; n.gift = 0; n.other = 0; n.show = 0; }
+    if (sec !== n.sec) { n.sec = sec; n.gift = 0; n.other = 0; n.show = 0; n.roll = 0; }
     if (type === 'gift') return ++n.gift <= 20;
     if (type === 'show' || type === 'control') return ++n.show <= 6;
+    if (type === 'rollcall' || type === 'linked') return ++n.roll <= 8;   // V9 roll call: its own cap
     return ++n.other <= 10;
   };
 }
 
-module.exports = { createRate, puppetOn, startOneClick, bootOneClick, bootEmbedded, vtuberAnswers, closeOldServer, findChrome, chromeMajor, EMBED_PORTS, VT_WINDOW, windowSizeFor, primaryWorkArea };
+module.exports = { createRate, hostRequest, HOST_REQUESTS, puppetOn, startOneClick, bootOneClick, bootEmbedded, vtuberAnswers, closeOldServer, findChrome, chromeMajor, EMBED_PORTS, VT_WINDOW, windowSizeFor, primaryWorkArea };

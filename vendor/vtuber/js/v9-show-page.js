@@ -93,8 +93,23 @@
     if (S.state !== 'off' && mask) { try { mask.setStyle(S.style); } catch (e) { /* classic */ } }
     S.state = 'off';
     if (S.gl) S.gl.clear(); if (S.card) S.card.clear();
-    if (S.showEl) S.showEl.style.display = 'none'; if (S.cardEl) { S.cardEl.style.display = 'none'; S.cardEl.style.clipPath = ''; }
+    if (S.showEl) S.showEl.style.display = 'none'; S.up = false; if (S.cardEl) { S.cardEl.style.display = 'none'; S.cardEl.style.clipPath = ''; }
     if (canvas) canvas.style.opacity = '';
+  }
+  /**
+   * V9 FREEZE (a guard): the Mask page puts the show layer away when the Mask is switched off or made again. A change still
+   * waiting is simply made; the rest only in state 'off' and only if something is up: a burn, its sparks, a kept press, a
+   * Transform to his camera still on its way (the Mask then shows). The countdown and his camera once there: not touched.
+   */
+  function rest(canvas) {
+    const fn = S.swap; S.swap = null;
+    if (fn) { try { fn(); } catch (e) { /* a background this Mask does not have */ } }
+    if (S.state !== 'off' || (!S.up && !S.tf.running)) return false;      // (nothing of a burn is up: nothing is touched, camera mode's see-through canvas least of all)
+    S.tf.cancel(); S.queued = false;
+    if (S.gl) { try { S.gl.clear(); } catch (e) { /* gone */ } }
+    if (S.showEl) S.showEl.style.display = 'none'; S.up = false;
+    if (canvas) canvas.style.opacity = '';
+    return true;
   }
   // ---------------------------------------------------------------- countdown 2.0
   /** his resting face for the sleeping one: the saved one, else made from his last tracked frame (as the Mask itself does) */
@@ -238,7 +253,10 @@
       try { fn(); } catch (e) { /* a background this Mask does not have */ }
       if (ok) fire('swap', mask);
     }
-    if (s0 === 'off' && !S.tf.running) {                             // the Mask as always: nothing of this file runs
+    // V9 FREEZE: 'nothing runs' only once the show layer is really gone. A burn ends with sparks still in the air, so the
+    // layer stays up a moment longer: it must go on being drawn until they are out, and is then hidden (S.up). Returning
+    // here while it was still shown left its last picture of the Mask over the live Mask: "the tracking froze".
+    if (s0 === 'off' && !S.tf.running && !S.up) {                             // the Mask as always: nothing of this file runs
       // ... except once, a second or so after the Mask's first picture: the show layer is made and warmed, hidden
       if (!S.gl && !S.warmTried && ++S.idle > 45) { S.warmTried = true; layers(canvas); }
       return false;
@@ -280,7 +298,7 @@
     const useShow = running || S.state === 'card' || (S.gl && S.gl.stats().embers > 0);
     // who shows: while this layer is up it carries the Mask's picture itself; in 'real' nothing covers his camera
     canvas.style.opacity = S.state === 'off' && !running ? '' : '0';
-    S.showEl.style.display = useShow ? 'block' : 'none';
+    S.showEl.style.display = useShow ? 'block' : 'none'; S.up = !!useShow;
     S.cardEl.style.display = S.state === 'card' ? 'block' : 'none';
     if (useShow) {
       const place = S.state === 'card' ? (S.m2 ? CARD2_PLACE : CARD_PLACE) : S.place;
@@ -301,7 +319,7 @@
     return true;
   }
   root.VTShowPage = {
-    cmd, event, audio, face, show, afterDraw, stop, swap, holdsFace, beforeDraw,
+    cmd, event, audio, face, show, afterDraw, stop, rest, swap, holdsFace, beforeDraw,
     // COUNTDOWN MUSIC: the Mask's ear while the song plays (js/mask-page.js), and a made engine for tools (an offline one)
     onMusic(fn) { S.musicSink = typeof fn === 'function' ? fn : null; },
     musicOwns() { try { return !!(S.music && S.music.feeding()); } catch (e) { return false; } },

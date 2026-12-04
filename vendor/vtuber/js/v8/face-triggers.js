@@ -2,6 +2,8 @@
 //
 //   const trig = VTFaceTriggers.create({ bsNames });
 //   const a = trig.step(tSeconds, { bs, mat, lm, mic });
+//   const a = trig.step(tSeconds, input, { moves: false });   // (V9 look round 3) no fight running: it goes on LEARNING his face
+//                                       (where he sits, his resting lids, his voice) but fires nothing and spends no cooldown
 //
 // Six moves from what MediaPipe can really see on his face (measured on his footage, review/V8-ENGINE-NOTES.md):
 //   eat        the jaw wide open and held                       (jawOpen)
@@ -78,8 +80,8 @@
       return o;
     }
 
-    function step(t, input) {
-      const inp = input || {};
+    function step(t, input, opt) {
+      const inp = input || {}, moves = !(opt && opt.moves === false);
       const dt = S.t == null ? 0 : clamp(t - S.t, 0, 0.25);
       S.t = t;
       const ev = [];
@@ -112,12 +114,12 @@
       const E = S.eat, PE = P.eat;
       E.rest = Math.max(0, E.rest - dt);
       if (!E.on) {
-        E.hold = hold(E.hold, face && b.jawOpen >= PE.on && E.rest <= 0);
+        E.hold = hold(E.hold, moves && face && b.jawOpen >= PE.on && E.rest <= 0);
         if (E.hold >= PE.hold) { E.on = true; E.t0 = t; E.hold = 0; ev.push({ type: 'eat-start', t }); }
-      } else if (!face || b.jawOpen < PE.off || t - E.t0 >= PE.max) {
-        E.on = false; E.rest = PE.rest; ev.push({ type: 'eat-end', t });
+      } else if (!moves || !face || b.jawOpen < PE.off || t - E.t0 >= PE.max) {
+        E.on = false; E.rest = moves ? PE.rest : 0; ev.push({ type: 'eat-end', t });
       }
-      const eatCharge = E.on ? 1 : face && E.rest <= 0 ? clamp((b.jawOpen - PE.chargeFrom) / (PE.on - PE.chargeFrom), 0, 1) * (0.6 + 0.4 * clamp(E.hold / PE.hold, 0, 1)) : 0;
+      const eatCharge = E.on ? 1 : moves && face && E.rest <= 0 ? clamp((b.jawOpen - PE.chargeFrom) / (PE.on - PE.chargeFrom), 0, 1) * (0.6 + 0.4 * clamp(E.hold / PE.hold, 0, 1)) : 0;
 
       // ---------------------------------------------------------------- DODGE: a quick turn away from his resting pose
       const D = S.dodge, PD = P.dodge;
@@ -125,7 +127,7 @@
       if (ang) {
         const a = Math.abs(S.yaw);
         if (!D.armed && a < PD.off) D.armed = true;
-        if (D.armed && !D.on && a >= PD.on) {
+        if (moves && D.armed && !D.on && a >= PD.on) {
           // quick = the head came at least `speed` degrees a second over the last moments (a slow drift is not a dodge)
           const h0 = S.yawHist[0]; const span = t - h0[0];
           const sp = span > 0.05 ? Math.abs(ang.yaw - h0[1]) / span : 0;
@@ -135,7 +137,7 @@
 
       // ---------------------------------------------------------------- SHIELD: a pucker, held; it runs on energy
       const H = S.shield, PH = P.shield;
-      const puckered = face && b.mouthPucker >= (H.on ? PH.off : PH.on) && b.jawOpen <= PH.jawMax;
+      const puckered = moves && face && b.mouthPucker >= (H.on ? PH.off : PH.on) && b.jawOpen <= PH.jawMax;
       if (!H.on) {
         H.energy = Math.min(1, H.energy + dt / PH.refill);
         if (H.locked && H.energy >= PH.minEnergy && !puckered) H.locked = false;      // after it ran empty: relax the mouth first
@@ -149,7 +151,7 @@
 
       // ---------------------------------------------------------------- SHOCKWAVE: the puff (lips pressed shut and held)
       const U = S.puff, PU = P.puff;
-      const puffing = face && press >= PU.press && b.jawOpen <= PU.jawMax && smile <= PU.smileMax && b.mouthPucker <= PU.puckerMax;
+      const puffing = moves && face && press >= PU.press && b.jawOpen <= PU.jawMax && smile <= PU.smileMax && b.mouthPucker <= PU.puckerMax;
       const puffReady = t - U.last >= PU.cooldown;
       if (!U.armed && (!face || press < PU.off)) U.armed = true;
       U.hold = hold(U.hold, puffing && puffReady && U.armed);
@@ -168,13 +170,14 @@
       if (L.over && L.heat <= PL.restart) L.over = false;
       if (!L.on) {
         L.heat = Math.max(0, L.heat - dt / PL.coolDown);
-        L.hold = hold(L.hold, calm && !L.over && rise >= PL.rise && Math.min(b.eyeSquintLeft, b.eyeSquintRight) >= PL.floor);
+        L.hold = hold(L.hold, moves && calm && !L.over && rise >= PL.rise && Math.min(b.eyeSquintLeft, b.eyeSquintRight) >= PL.floor);
         if (L.hold >= PL.hold) { L.on = true; L.hold = 0; ev.push({ type: 'laser-on', t }); }
       } else {
         L.heat = Math.min(1, L.heat + dt / PL.heatUp);
         // staying on is easier than starting: a blink of a frame or two does not cut the beam
         L.hold = hold(L.hold, !(face && rise >= PL.off && smile <= PL.smileMax + 0.15));
-        if (L.heat >= 1) { L.on = false; L.over = true; L.hold = 0; ev.push({ type: 'laser-overheat', t }); ev.push({ type: 'laser-off', t }); }
+        if (!moves) { L.on = false; L.hold = 0; ev.push({ type: 'laser-off', t }); }
+        else if (L.heat >= 1) { L.on = false; L.over = true; L.hold = 0; ev.push({ type: 'laser-overheat', t }); ev.push({ type: 'laser-off', t }); }
         else if (L.hold >= 0.12) { L.on = false; L.hold = 0; ev.push({ type: 'laser-off', t }); }
       }
 
@@ -184,7 +187,7 @@
       const loud = mic != null && mic >= PC.mic && mic - Math.min(C.mic0, 1 - PC.rise) >= PC.rise * (C.hold > 0 ? 0.25 : 1);
       const screamReady = t - C.last >= PC.cooldown;
       if (!C.armed && (!face || b.jawOpen < PC.jaw * 0.6)) C.armed = true;
-      C.hold = hold(C.hold, face && loud && b.jawOpen >= PC.jaw && screamReady && C.armed);
+      C.hold = hold(C.hold, moves && face && loud && b.jawOpen >= PC.jaw && screamReady && C.armed);
       let scream = false;
       if (C.hold >= PC.hold) { scream = true; C.hold = 0; C.last = t; C.armed = false; ev.push({ type: 'scream', t }); }
 

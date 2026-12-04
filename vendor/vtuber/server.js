@@ -360,7 +360,7 @@ function start(port = PORT, opts = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   // The newest settings messages are replayed to a page that joins later (an OBS source that reloads mid-show).
   const sticky = new Map();
-  const STICKY = new Set(['avatar', 'hands-line', 'v8-show']);   // (v8-show: LIVE Link's newest show state, for a page that loads again)
+  const STICKY = new Set(['avatar', 'hands-line', 'v8-show', 'v9-theme']);   // (v8-show: LIVE Link's newest show state, for a page that loads again)
   const PRIVATE = new Set(['mask-event']);
   server.on('upgrade', (req, socket, head) => {
     const okPath = (req.url || '').split('?')[0] === '/ws';

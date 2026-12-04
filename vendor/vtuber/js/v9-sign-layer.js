@@ -21,12 +21,22 @@
   const VERT = 'attribute vec2 p; uniform vec4 uCrop; varying vec2 uv; void main() { vec2 q = p * 0.5 + 0.5; uv = vec2(mix(uCrop.x, uCrop.z, q.x), mix(uCrop.y, uCrop.w, 1.0 - q.y)); gl_Position = vec4(p, 0.0, 1.0); }';
   const FRAG = [
     '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif',
-    'varying vec2 uv; uniform sampler2D uT; uniform vec3 uKey; uniform vec2 uKd; uniform float uKm; uniform vec3 uP; uniform vec2 uPx; uniform vec3 uSpill;',
+    'varying vec2 uv; uniform sampler2D uT; uniform vec3 uKey; uniform vec2 uKd; uniform float uKm; uniform vec3 uP; uniform vec2 uPx; uniform vec3 uSpill; uniform vec4 uAcc;',
     'vec2 cc(vec3 c) { float y = dot(c, vec3(0.2126, 0.7152, 0.0722)); return vec2((c.b - y) / 1.8556, (c.r - y) / 1.5748); }',
     // how much of the key colour is in a pixel: 1 = the key itself, 0 = grey / white / black, under 0 = the opposite hue.
     // A colour that only shares a little with the key (gold, yellow next to green) is let off by how far off-hue it is.
     'float green(vec3 c) { vec2 q = cc(c); float g = dot(q, uKd); return (g - 0.5 * length(q - uKd * g)) / uKm; }',
     'float matte(vec3 c) { return clamp((uP.x - green(c)) / uP.y, 0.0, 1.0); }',
+    // V9 COLOURS: the brand crimson in his sign turns to the picked theme's accent (uAcc: rgb = the accent, a = how much; 0 = his
+    // sign as he made it). Only a saturated red that leans to crimson is taken (not orange, gold, pink, skin, white or chrome),
+    // and it keeps how bright it was. (accentPixel below is the same step in plain numbers.)
+    'vec3 accent(vec3 c) {',
+    '  float v = max(c.r, max(c.g, c.b)), d = v - min(c.r, min(c.g, c.b));',
+    '  if (uAcc.a <= 0.0 || d <= 0.00001 || c.r < v) return c;',
+    '  float h = (c.g - c.b) / d;',
+    '  float w = smoothstep(0.55, 0.75, d / v) * (1.0 - smoothstep(0.08, 0.2, h)) * smoothstep(-0.75, -0.5, h);',
+    '  return mix(c, uAcc.rgb * v, w * uAcc.a);',
+    '}',
     'void main() {',
     '  vec4 s = texture2D(uT, uv);',
     '  float a = matte(s.rgb) * 2.0 + matte(texture2D(uT, uv + vec2(uPx.x, 0.0)).rgb) + matte(texture2D(uT, uv - vec2(uPx.x, 0.0)).rgb) + matte(texture2D(uT, uv + vec2(0.0, uPx.y)).rgb) + matte(texture2D(uT, uv - vec2(0.0, uPx.y)).rgb);',
@@ -35,6 +45,7 @@
     '  vec3 c = max(s.rgb - (1.0 - a) * uKey, 0.0);',               // what is left when the green behind a soft edge is taken out (premultiplied)
     '  vec2 q = cc(c); float g = dot(q, uKd); g = max(0.0, g - 0.5 * length(q - uKd * g));',   // the green tint still on it (gold and yellow are let off, as in the matte) ...
     '  c = max(c - uP.z * g * uSpill, 0.0);',                       // ... taken off without changing how bright it is
+    '  c = accent(c);',
     '  c = min(c, vec3(a));',                                       // (never more light than there is picture: no glow is left where the green was)
     '  gl_FragColor = vec4(c * s.a, a * s.a);',
     '}'].join('\n');
@@ -60,6 +71,13 @@
     r = r.map((v, i) => Math.min(a, Math.max(0, v - K.spill * g * K.sp[i])));
     return { a, rgb: r };
   }
+  /** V9 COLOURS: the shader's accent step for one colour [r, g, b] 0..1 (acc = the theme's accent, k = how much, 0..1) */
+  function accentPixel(c, acc, k) {
+    const v = Math.max(c[0], c[1], c[2]), d = v - Math.min(c[0], c[1], c[2]), ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+    if (!(k > 0) || d <= 0.00001 || c[0] < v) return c.slice();
+    const h = (c[1] - c[2]) / d, w = ss(0.55, 0.75, d / v) * (1 - ss(0.08, 0.2, h)) * ss(-0.75, -0.5, h) * Math.min(1, k);
+    return c.map((x, i) => x + (acc[i] * v - x) * w);
+  }
   /**
    * createKeyer(canvas) -> { draw(source, w, h, opts), read(), lose(), ok }. One texture, one small program.
    *   draw: source = a video / picture / video frame (or null: draw the last one again), w x h = its size,
@@ -77,7 +95,7 @@
     gl.attachShader(pr, sh(gl.VERTEX_SHADER, VERT)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(pr);
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('sign shader: ' + String(gl.getProgramInfoLog(pr)).slice(0, 200));
     gl.useProgram(pr);
-    const U = {}; for (const n of ['uT', 'uCrop', 'uKey', 'uKd', 'uKm', 'uP', 'uPx', 'uSpill']) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ['uT', 'uCrop', 'uKey', 'uKd', 'uKm', 'uP', 'uPx', 'uSpill', 'uAcc']) U[n] = gl.getUniformLocation(pr, n);
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -85,7 +103,7 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.uniform1i(U.uT, 0); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
-    let have = false, mips = false, lost = false, kk = '', upW = 0, upH = 0, bad = false;
+    let have = false, mips = false, lost = false, kk = '', upW = 0, upH = 0, bad = false, accent = '', accentWas = null;
     const maxTex = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 4096;
     const fits = (w, h) => w > 0 && h > 0 && w <= maxTex && h <= maxTex;
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
@@ -112,6 +130,7 @@
         gl.uniform3f(U.uKey, K.key[0], K.key[1], K.key[2]); gl.uniform2f(U.uKd, K.kd[0], K.kd[1]); gl.uniform1f(U.uKm, K.km);
         gl.uniform3f(U.uP, K.T, K.S, K.spill); gl.uniform3f(U.uSpill, K.sp[0], K.sp[1], K.sp[2]);
       }
+      if (accent !== accentWas) { accentWas = accent; const A = accent ? hexRgb(accent) : null; gl.uniform4f(U.uAcc, A ? A[0] : 0, A ? A[1] : 0, A ? A[2] : 0, A ? 1 : 0); }      // V9 COLOURS: the theme's accent ('' = none)
       const c = o.crop || [0, 0, 1, 1];
       gl.uniform4f(U.uCrop, c[0], c[1], c[2], c[3]); gl.uniform2f(U.uPx, 1 / Math.max(1, w), 1 / Math.max(1, h));
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -120,7 +139,7 @@
     }
     function read() { const d = new Uint8Array(canvas.width * canvas.height * 4); gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, d); return d; }
     function lose() { try { const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (e) { /* gone */ } }
-    return { draw, read, lose, fits, maxTex, get ok() { return !lost; }, get bad() { return bad; }, webgl2: two };
+    return { draw, read, lose, fits, maxTex, setAccent(hex) { accent = /^#[0-9a-f]{6}$/i.test(String(hex || '')) ? String(hex).toLowerCase() : ''; }, get ok() { return !lost; }, get bad() { return bad; }, webgl2: two };
   }
 
   // ------------------------------------------------------------------ a sign file as a picture source
@@ -211,7 +230,7 @@
     };
   }
 
-  const api = root.VTSignLayer = { createKeyer, openSource, keyNumbers, keyPixel, fileUrl, videoProblem, VERT, FRAG };
+  const api = root.VTSignLayer = { createKeyer, openSource, keyNumbers, keyPixel, accentPixel, fileUrl, videoProblem, VERT, FRAG };
 
   // ------------------------------------------------------------------ the layer on the avatar page
   const Boot = root.VTBoot, L = root.VTLogic;
@@ -220,7 +239,7 @@
   const G = {
     a: null, sign: null, overlay: null, raf: 0, n: 0, tr: null, raw: null, gate: VS.createTriggerGate(), lastT: 0, lost: 0, retryAt: 0, goodAt: 0, namesTop: '',
     slotS: VS.createTopSlot(), slotH: VS.createTopSlot(),
-    st: { sign: { state: 'off', why: '', error: '' }, overlay: { state: 'off', why: '' } }, ms: 0, msLog: null,
+    st: { sign: { state: 'off', why: '', error: '' }, overlay: { state: 'off', why: '' } }, ms: 0, msLog: null, accent: '',
   };
   const scale = () => (root.innerWidth || VS.FRAME.w) / VS.FRAME.w;
   const hudEl = () => doc.getElementById('maskhud');
@@ -343,7 +362,8 @@
         const k = r.k;
         if (k > 0.002) {
           if (s.paused) { s.paused = false; s.src.play(); }
-          const frame = s.src.take(), ck = sg.key + '|' + sg.strength + '|' + sg.soft + '|' + sg.spill + '|' + (sg.crop ? sg.crop.join(',') : '');
+          const frame = s.src.take(), ck = sg.key + '|' + sg.strength + '|' + sg.soft + '|' + sg.spill + '|' + (sg.crop ? sg.crop.join(',') : '') + '|' + G.accent;
+          if (s.key.setAccent) s.key.setAccent(G.accent);
           if (ck !== s.cfgKey) { s.cfgKey = ck; s.drawn = false; }                    // a slider moved: a still picture is keyed again too
           if (frame || !s.drawn) {
             if (s.key.draw(frame, s.src.w, s.src.h, sg)) { s.drawn = true; if (G.lost && !G.goodAt) G.goodAt = b; if (G.lost && b - G.goodAt > 30000) { G.lost = 0; G.goodAt = 0; } }
@@ -389,7 +409,13 @@
    * whole segment): it calls clearTriggers() when camera mode turns on and clearTriggers(false) when it turns off.
    */
   api.clearTriggers = (on) => { look(); G.gate.clear(G.raw, on); G.tr = G.gate.pass(G.raw); };
+  /** V9 COLOURS: the accent the brand crimson in his sign turns to ('#rrggbb'; null = the sign as he made it). A still picture is keyed again. */
+  api.setAccent = (hex) => { G.accent = /^#[0-9a-f]{6}$/i.test(String(hex || '')) ? String(hex).toLowerCase() : ''; return true; };
   api.debug = G;
   G.a = Boot.shown || Boot.initial || null;
+  // V9 PACK, Dec 3: the relay replays the newest avatar message the moment the page's socket opens. Read by js/avatar-boot.js
+  // before js/v9-sign.js was in, it lost the sign's fields (Boot.shown has none) and the sign stayed off until the window's next
+  // avatar change (an OBS source that loads again). The boot keeps that message as it came: it is read again here, now that VTSign is in
+  try { const m = typeof Boot.latest === 'function' ? Boot.latest('avatar') : null, a = m ? L.readAvatarMessage(m) : null; if (a) G.a = a; } catch (e) { /* as before: Boot.shown */ }
   if (G.a) apply();
 })(typeof globalThis !== 'undefined' ? globalThis : self);

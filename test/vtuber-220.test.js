@@ -59,9 +59,11 @@ test('2.2.0 vendor/vtuber is exactly the pinned VTuber commit, complete, and hol
   for (const must of ['livelink-host.js', 'one-click.js', 'server.js', 'vtuber.html', 'avatar.html', 'js/vtuber.js', 'js/avatar.js', 'mask/mask-core.js', 'vendor/ws/index.js', 'vendor/babylon.js',
     'assets/models/ryo-arena.glb', 'assets/models/melanie-arena.glb', 'tracking/tracker.html', 'tracking/vendor/models/face_landmarker.task', 'tracking/vendor/tasks-vision/wasm/vision_wasm_internal.wasm',
     'sound-loopback.ps1', 'win-windows.ps1']) assert.ok(files.includes(must), 'missing: ' + must);
-  for (const f of [...files, ...Object.keys(pin.dev)]) assert.ok(!sync.isNever(f), 'must never be copied: ' + f);   // (V9: the countdown song is the one exception, test/v9-sync-music.test.js)
+  for (const f of [...files, ...Object.keys(pin.dev)]) assert.ok(!sync.isNever(f), 'must never be copied: ' + f);   // (V9: the countdown song and, from 2.5.0, the eight show sounds are the exceptions, test/v9-sync-music.test.js)
   assert.ok(!files.some((f) => /^(tools|tests|review|research)\//.test(f)), 'no tools, tests or review media in the app');
-  assert.ok(pin.bytes > 30e6 && pin.bytes < 75e6, 'size ' + Math.round(pin.bytes / 1e6) + ' MB');
+  // 2.5.0: the Saturday Show Pack is ~85 MB (missile turret 5.8, worlds 3.6, boss music 3.0); the VTuber's own release
+  // check caps its runtime at 95 MB (tests/v6-embed.test.js), and so does this one
+  assert.ok(pin.bytes > 30e6 && pin.bytes < 95e6, 'size ' + Math.round(pin.bytes / 1e6) + ' MB');
   // it ships inside the app as plain files (the local server streams them; PowerShell runs the two helper scripts)
   const pkg = require('../package.json');
   assert.ok(pkg.build.extraResources.some((r) => r.from === 'vendor/vtuber' && r.to === 'vtuber'));

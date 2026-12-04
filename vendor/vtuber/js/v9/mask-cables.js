@@ -287,6 +287,8 @@
     o = vec4(vC.rgb * a, 1.0);
   }`;
 
+  const SRC = { HEAD, SOLID_VS, CAB_VS, CAB_FS };
+
   function loadPixels(url) {
     return new Promise((res, rej) => {
       const im = new Image();
@@ -306,6 +308,14 @@
     const gl = G.gl, M4 = root.VTMaskGL.M4;
     const st = { hy: -1, flowT: 0, flare: 0, flares: FLARES, pulseAt: 0, nDrip: 0, dripAcc: 0, litN: 0, want: 'classic', look: 'quantum', k: 0, need: 0, e: 0, ready: false, failed: '', loading: null, core: null, set: null, lastT: null, dt: 1 / 30, iris: [null, null], gemK: 0, surge: 0, taps: 0, seen: {}, hype: -1, fxNow: null, v8u: null };
     let assets = given, prog = null, rig = null, gpu = null;
+    st.next = null; st.hot = {};      // (next: the cable look that comes when the one on has gone; hot: the looks with hooks.warm made ready)
+    // (review I-1: a look's hook is called in a try. One that throws is switched off for the session, said once, and the shared
+    //  part is drawn instead (the shared gear, the shared cable glass, no glow of its own): a look's bug never freezes the Mask)
+    const HK_OFF = st.hkOff = {}, HK_FAIL = {};
+    function guard(name, part, fn) {
+      const key = name + '.' + part; if (HK_OFF[key]) return undefined;
+      try { return fn(); } catch (e) { HK_OFF[key] = true; if (typeof console !== 'undefined' && console.warn) console.warn('cable look ' + key + ' failed: switched off, the shared part is drawn instead (' + String(e && e.message ? e.message : e).slice(0, 200) + ')'); return HK_FAIL; }
+    }
     const kickU = new Float32Array(16), IMP0 = new Float32Array(40), IMPC0 = new Float32Array(30);
     const eyeData = new Float32Array(2 * 16 * 3 * 4), mouthData = new Float32Array(20 * 3 * 5), glowData = new Float32Array(360 * 8), drips = new Float32Array(200 * 8);
     const rnd = mulberry(0xcab1e5);
@@ -352,10 +362,12 @@
       const glowBuf = G.buffer(glowData, true), glowVao = gl.createVertexArray(); gl.bindVertexArray(glowVao); G.attrib(P.glow, 'aP', glowBuf, 4, { stride: 32, offset: 0 }); G.attrib(P.glow, 'aC', glowBuf, 4, { stride: 32, offset: 16 });
       // the bokeh behind: droplets out of focus, far away, faint
       const NB = 34, bd = new Float32Array(NB * 8), look = LOOKS[st.look];
-      for (let i = 0; i < NB; i++) { const c = rnd() < 0.5 ? look.a : look.b, l = 0.014 + 0.040 * rnd() * rnd(); bd.set([(rnd() - 0.5) * 9.5, -0.6 + (rnd() - 0.5) * 13, -3.5 - 5 * rnd(), 0.7 + 1.9 * rnd() * rnd(), c[0] * l, c[1] * l, c[2] * l, 2], i * 8); }
+      const BS = new Uint8Array(NB), BL = new Float64Array(NB);      // (which of the look's two colours each droplet wears, and how bright: so another look can re-colour them)
+      for (let i = 0; i < NB; i++) { const c = (BS[i] = rnd() < 0.5 ? 0 : 1) ? look.b : look.a, l = (BL[i] = 0.014 + 0.040 * rnd() * rnd()); bd.set([(rnd() - 0.5) * 9.5, -0.6 + (rnd() - 0.5) * 13, -3.5 - 5 * rnd(), 0.7 + 1.9 * rnd() * rnd(), c[0] * l, c[1] * l, c[2] * l, 2], i * 8); }
       const bokehVao = gl.createVertexArray(); gl.bindVertexArray(bokehVao); const bb = G.buffer(bd); G.attrib(P.glow, 'aP', bb, 4, { stride: 32, offset: 0 }); G.attrib(P.glow, 'aC', bb, 4, { stride: 32, offset: 16 });
       gl.bindVertexArray(null);
       gpu = { gearVao, gearN: gear.i32.length, ranges: gear.meta.ranges, skullVao, skullN: si.length, cabVao, cabN: ci.length, mouthBuf, mouthVao, eyeBuf, eyeVao, glowBuf, glowVao, bokehVao, bokehN: NB, formTex: pixTex(assets.form), lineTex: pixTex(assets.lines), normTex: pixTex(assets.normal || { w: 1, h: 1, d: new Uint8Array([128, 128, 128, 255]) }), detail: assets.normal ? 1 : 0, rigTex: G.dataTex(rig.nodes + 4, rig.count), rigData: new Float32Array((rig.nodes + 4) * rig.count * 4), aUv: P.solid.a('aUv'), aMat: P.solid.a('aMat') };
+      gpu.bokeh = { bd, BS, BL, buf: bb, look: st.look };      // (baked with the look shown first; render re-colours them when another look is on)
       return gpu;
     }
     /** what depends on his face mesh (again after a new resting face) */
@@ -379,11 +391,26 @@
       } catch (e) { st.failed = String(e && e.message ? e.message : e); }
     }
     function setCore(core) { st.core = core; st.set = null; st.ready = false; st.iris = [null, null]; if (assets && st.want !== 'classic') build(); }      // (nothing is made while the look is not asked for)
-    function setStyle(name) { if (name !== 'classic' && !LOOKS[name]) return false; st.want = name; if (name !== 'classic') { st.look = name; load(); } return true; }
+    // (from one cable look to another, one leaves before the other comes: the next one waits in st.next until st.k is 0)
+    function setStyle(name) { if (name !== 'classic' && !Object.prototype.hasOwnProperty.call(LOOKS, name)) return false; st.want = name; if (name !== 'classic') { if (name !== st.look && st.k > 0) st.next = name; else { st.look = name; st.next = null; } load(); warmUp(name); } else st.next = null; return true; }
+    /** a look with hooks.warm(W) is made ready the moment it is picked, before it shows (its files, programs, pictures, meshes):
+     *  W = { gl, G, P, src, look, set, core }; it answers true when it is ready, anything else = not yet (asked again each frame
+     *  until then, while the Mask shows what it showed). A look without hooks.warm is ready at once. */
+    function warmUp(name) {
+      const L = LOOKS[name], H = L && L.hooks;
+      if (!H || !H.warm || st.hot[name]) return true;
+      let ok = guard(name, 'warm', () => H.warm({ gl, G, P: programs(), src: SRC, look: L, set: st.set, core: st.core }) === true);
+      if (ok === HK_FAIL || HK_OFF[name + '.warm']) ok = true;      // (a look that throws here shows with what it has: its hooks fall back part by part)
+      if (ok) st.hot[name] = true;
+      return ok;
+    }
 
     /** once per frame. null = this look is not on (and not on its way out). */
     function pre(t, dt, { palette, fx, v8u }) {
-      const target = st.want !== 'classic' && st.ready ? 1 : 0;
+      if (st.next && st.k <= 0) { st.look = st.next; st.next = null; }      // (the look that was on has gone: the next one comes in)
+      const hot = !!st.hot[st.look] || !(LOOKS[st.look].hooks && LOOKS[st.look].hooks.warm);      // (made ready at the pick or in an earlier frame: never shown in the frame that made it)
+      if (st.want !== 'classic') warmUp(st.next || st.look);
+      const target = st.want !== 'classic' && st.ready && !st.next && hot ? 1 : 0;
       if (target === 0 && st.k <= 0) { st.lastT = null; st.e = 0; if (root.VTCableLink) root.VTCableLink.on = 0; return null; }
       st.k = clamp01(st.k + Math.max(-dt / 1.5, Math.min(dt / 2.0, target - st.k)));
       const v8need = v8u && (v8u.gone || v8u.nDmg > 0 || v8u.v8[0] > 0.02 || v8u.v8[1] > 0.02) ? 1 : 0;
@@ -392,9 +419,10 @@
       const e = sstep(0, 1, st.k) * (1 - need), tone = sstep(0.0, 0.6, st.k), L = LOOKS[st.look].tone;
       st.e = e; st.fxNow = fx || null; st.v8u = v8u || null;
       { const link = root.VTCableLink || (root.VTCableLink = { inbox: [] }); link.on = e * (WAKE ? st.pw || 0 : 1); link.t = t; link.look = LOOKS[st.look]; link.charge = CHARGE; }      // the stream between his hands reads this (js/v9/fx-quantum-stream.js)
+      root.VTCableLink.next = st.next ? LOOKS[st.next].effect || null : null;      // (on the way from one cable look to another: the hand effect of the next one; the hands layer keeps the old effect until this look has gone)
       const pal = palette ? { ...palette, shade: lerp3(palette.shade, L.shade, tone), shade2: lerp3(palette.shade2, L.shade2, tone), key: lerp3(palette.key, L.key, tone), accent: lerp3(palette.accent, L.accent, tone) } : { ...L, gain: 1 };
       const bump = 4 * e * (1 - e), fx2 = fx ? { ...fx, shatter: Math.max(fx.shatter, 0.55 * bump) } : fx;
-      const hook = { fade: 1 - sstep(0.0, 0.55, e), solo: e >= 0.999, back: 1 + 0.52 * sstep(0, 1, st.k), post: { bloom: 0.55 + (0.15 - 0.55) * e, cool: e > 0.02 ? 1 : 0 }, render: (ctx) => render({ ...ctx, solo: e >= 0.999 }, e, t) };
+      const hook = { fade: 1 - sstep(0.0, 0.55, e), solo: e >= 0.999, back: 1 + 0.52 * sstep(0, 1, st.k), post: { bloom: 0.55 + ((LOOKS[st.look].bloom === undefined ? 0.15 : LOOKS[st.look].bloom) - 0.55) * e, cool: e > 0.02 ? 1 : 0 }, render: (ctx) => render({ ...ctx, solo: e >= 0.999 }, e, t) };
       return { palette: pal, fx: fx2, hook };
     }
 
@@ -448,6 +476,15 @@
       for (let i = 0; i < 8; i++) { const k = ctx.kicks[i] || [99, 0]; kickU[i * 2] = k[0]; kickU[i * 2 + 1] = k[1]; }
       const dim = WAKE ? clamp01(WAKE.lum === undefined ? 1 : Number(WAKE.lum)) : 1;      // (countdown 2.0: the Mask dark asleep, lit by the fill)
       const com = (p, m) => p.use().u('uModel', m || model).u('uViewProj', vp).u('uCam', cam).u('uTime', t).u('uBass', A.bass).u('uHigh', A.high).u('uBeat', A.beat).u('uLevel', A.level).u('uGain', gain * dim).u('uDim', dim).u('uColA', colA).u('uColB', look.b).u('uHype', hyU).u('uFlowT', st.flowT).u('uForm', form).u('uCharge', charge).u('uSurge', Math.min(1.2, surge));
+      // (a look may bring its own parts: look.hooks { gear(X), cable(X) -> a program, backdrop, glow(X) }; a look without hooks draws exactly as before)
+      // THE HOOK API (R25; Matrix Link and Ethereal Bind use it). Call order in a frame: gear(X) with P.solid in use and the shared
+      //   gear's VAO bound (answer false = nothing drawn, the shared gear stands in; rebind X.gpu.gearVao after your own), then
+      //   cable(X) (a program whose aCab sits where P.cab has it, or null), then glow(X) last, added on top (blend ONE/ONE, depth
+      //   tested, not written: leave it so). backdrop: true = no bokeh behind. warm(W) is called at the PICK (W = { gl, G, P, src,
+      //   look, set, core }; true = ready). X = { gl, G, P: the shared programs, gpu: their buffers, set, core: his face,
+      //   rig, com(p, m): use p with the shared uniforms, ctx: the frame (audio, kicks, model, vp), t, dt, e: how much shows,
+      //   form, grow, charge, gain, hype, look, src: SRC, dim: countdown 2.0's sleep }. Treat all of it as read-only.
+      const HK = look.hooks || null, X = HK ? { gl, G, P, gpu: Gp, set: S, core, rig, com, ctx, t, dt, e, form, grow, charge, gain, hype: hyU, look, src: SRC, dim } : null;      // (dim: countdown 2.0's sleep, 0..1)
       // the rig -> one small data texture: the ropes' points, then per cable its colour, glow, width, surge and its packets of light
       const RD = Gp.rigData, W = rig.nodes + 4; let nLit = 0;
       for (let c = 0; c < rig.count; c++) {
@@ -461,9 +498,10 @@
       // ---- 1. what is solid (it hides what is behind it): the cranium, his face, the gear, the bust, the cables' cores
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
       const under = (0.30 + 0.55 * A.bass + 0.5 * A.beat + 0.8 * surge) * charge;
-      com(P.solid).u('uGem', look.gem).u('uRingC', look.ring).u('uMetal', look.metal).u('uGemK', st.gemK + 0.25 * warm).u('uUnder', under).u('uDetail', 1.15 * Gp.detail).ui('uFormTex', 0).ui('uLineTex', 1).ui('uNormTex', 2);
-      G.bindTex(0, Gp.formTex); G.bindTex(1, Gp.lineTex); G.bindTex(2, Gp.normTex);
-      gl.vertexAttrib2f(Gp.aUv, 0, 0); gl.vertexAttrib2f(Gp.aMat, 4, 1);
+      const solid = () => { com(P.solid).u('uGem', look.gem).u('uRingC', look.ring).u('uMetal', look.metal).u('uGemK', st.gemK + 0.25 * warm).u('uUnder', under).u('uDetail', 1.15 * Gp.detail).ui('uFormTex', 0).ui('uLineTex', 1).ui('uNormTex', 2);
+        G.bindTex(0, Gp.formTex); G.bindTex(1, Gp.lineTex); G.bindTex(2, Gp.normTex);
+        gl.vertexAttrib2f(Gp.aUv, 0, 0); gl.vertexAttrib2f(Gp.aMat, 4, 1); };
+      solid();
       P.solid.ui('uKind', 1); gl.bindVertexArray(Gp.skullVao); gl.drawElements(gl.TRIANGLES, Gp.skullN, gl.UNSIGNED_SHORT, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, S.bPos); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.pos); gl.bindBuffer(gl.ARRAY_BUFFER, S.bNrm); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.nrm);
       P.solid.ui('uKind', 0); gl.bindVertexArray(S.faceVao); gl.drawElements(gl.TRIANGLES, S.faceN, gl.UNSIGNED_INT, 0);
@@ -477,20 +515,26 @@
       }
       P.solid.ui('uKind', 2); gl.bindVertexArray(Gp.gearVao);
       const bustR = Gp.ranges.bust || [0, 0], headN = bustR[0];                          // (the bust is the last material)
-      gl.drawElements(gl.TRIANGLES, headN, gl.UNSIGNED_INT, 0);
+      let ownGear = HK && HK.gear ? guard(st.look, 'gear', () => HK.gear(X) !== false) : false;      // (a look's own gear answers false when it has nothing to draw, not come yet or failed: the shared gear stands in)
+      if (ownGear === HK_FAIL) { ownGear = false; gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); solid(); P.solid.ui('uKind', 2); gl.bindVertexArray(Gp.gearVao); }      // (it threw: the solid pass as it was)
+      ownGear = ownGear === true;
+      if (!ownGear) gl.drawElements(gl.TRIANGLES, headN, gl.UNSIGNED_INT, 0);
       // the bust keeps calm: it follows where the head is, and a third of its turn
       const s0 = Math.hypot(model[0], model[1], model[2]) || 1, Rb = [0, 0, 0, 0, 0, 0, 0, 0, 0];
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) Rb[r * 3 + c] = (r === c ? 0.68 : 0) + 0.32 * model[c * 4 + r] / s0;
       { let l = Math.hypot(Rb[0], Rb[3], Rb[6]) || 1; Rb[0] /= l; Rb[3] /= l; Rb[6] /= l; const d = Rb[0] * Rb[1] + Rb[3] * Rb[4] + Rb[6] * Rb[7]; Rb[1] -= d * Rb[0]; Rb[4] -= d * Rb[3]; Rb[7] -= d * Rb[6]; l = Math.hypot(Rb[1], Rb[4], Rb[7]) || 1; Rb[1] /= l; Rb[4] /= l; Rb[7] /= l; Rb[2] = Rb[3] * Rb[7] - Rb[6] * Rb[4]; Rb[5] = Rb[6] * Rb[1] - Rb[0] * Rb[7]; Rb[8] = Rb[0] * Rb[4] - Rb[3] * Rb[1]; }
       if (bustR[1]) { P.solid.u('uModel', M4.trs(Rb, s0, [model[12], model[13], model[14]])); gl.drawElements(gl.TRIANGLES, bustR[1], gl.UNSIGNED_INT, bustR[0] * 4); }
       // the cables' cores
-      com(P.cab).u('uGain', gain).u('uDim', dim).ui('uRig', 0).ui('uNodes', rig.nodes).u('uSc', s0).u('uForm', grow > 0.999 ? 2 : grow).ui('uPass', 0).u('uRad', 1);
+      const pOwn = HK && HK.cable ? guard(st.look, 'cable', () => HK.cable(X)) : null, Pc = pOwn && pOwn !== HK_FAIL ? pOwn : P.cab;
+      if (pOwn === HK_FAIL) { gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); }
+      com(Pc).u('uGain', gain).u('uDim', dim).ui('uRig', 0).ui('uNodes', rig.nodes).u('uSc', s0).u('uForm', grow > 0.999 ? 2 : grow).ui('uPass', 0).u('uRad', 1);
       G.bindTex(0, Gp.rigTex.tex); gl.bindVertexArray(Gp.cabVao); gl.drawElements(gl.TRIANGLES, Gp.cabN, gl.UNSIGNED_INT, 0);
       // ---- 2. what glows (added on top; hidden by what is solid)
       gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-      P.cab.ui('uPass', 1).u('uRad', 2.1); gl.drawElements(gl.TRIANGLES, Gp.cabN, gl.UNSIGNED_INT, 0);
+      Pc.ui('uPass', 1).u('uRad', 2.1); gl.drawElements(gl.TRIANGLES, Gp.cabN, gl.UNSIGNED_INT, 0);
       // the bokeh, far behind
-      P.glow.use().u('uViewProj', vp0 || vp).u('uPx', G.H * 0.12 * e); gl.bindVertexArray(Gp.bokehVao); gl.drawArrays(gl.POINTS, 0, Gp.bokehN);
+      if (Gp.bokeh && Gp.bokeh.look !== st.look && !(HK && HK.backdrop)) { const B = Gp.bokeh; for (let i = 0; i < Gp.bokehN; i++) { const c = B.BS[i] ? look.b : look.a, l = B.BL[i]; B.bd[i * 8 + 4] = c[0] * l; B.bd[i * 8 + 5] = c[1] * l; B.bd[i * 8 + 6] = c[2] * l; } gl.bindBuffer(gl.ARRAY_BUFFER, B.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, B.bd); B.look = st.look; }      // (its own colours, whichever look was shown first)
+      if (!(HK && HK.backdrop)) { P.glow.use().u('uViewProj', vp0 || vp).u('uPx', G.H * 0.12 * e); gl.bindVertexArray(Gp.bokehVao); gl.drawArrays(gl.POINTS, 0, Gp.bokehN); }
       // the specks
       const pd = S.posData, nd = S.nrmData, Pp = core.pos, Nn = core.nrm;
       for (let i = 0; i < nF; i++) { pd[i * 4] = Pp[i * 3]; pd[i * 4 + 1] = Pp[i * 3 + 1]; pd[i * 4 + 2] = Pp[i * 3 + 2]; nd[i * 4] = Nn[i * 3]; nd[i * 4 + 1] = Nn[i * 3 + 1]; nd[i * 4 + 2] = Nn[i * 3 + 2]; }
@@ -511,7 +555,7 @@
         for (const v of ring) { const x = co[v * 3], y = co[v * 3 + 1]; cx += x / 16; cy += y / 16; cz += co[v * 3 + 2] / 16; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
         const z = cz - 0.012, o = ei * 16 * 12;
         // (drawn a little larger than his real opening, round its middle: the look's eyes are wide almonds; it still closes with a blink)
-        const EX = 1.36, EY = 1.70 * (WAKE ? 0.08 + 0.92 * (1 - clamp01(Number(WAKE.shut) || 0)) : 1), ex = (v) => cx + (co[v * 3] - cx) * EX, ey = (v) => cy + (co[v * 3 + 1] - cy) * EY;
+        const EX = look.eyeX || 1.36, EY = (look.eyeY || 1.70) * (WAKE ? 0.08 + 0.92 * (1 - clamp01(Number(WAKE.shut) || 0)) : 1), ET = (look.eyeTilt || 0) * Math.sign(cx), ex = (v) => cx + (co[v * 3] - cx) * EX, ey = (v) => cy + (co[v * 3 + 1] - cy) * EY + (co[v * 3] - cx) * EX * ET;
         for (let k = 0; k < 16; k++) { const a = ring[k], b = ring[(k + 1) % 16]; eyeData.set([cx, cy, z, 1, ex(a), ey(a), co[a * 3 + 2] - 0.012, 0, ex(b), ey(b), co[b * 3 + 2] - 0.012, 0], o + k * 12); }
         // the white-hot heart sits where he looks, held INSIDE the corners of the lids, eased so it never trembles (the Reactiv Core eye work)
         const rI = 0.15, hw = Math.max(0, (x1 - x0) / 2 - rI * 0.92), hh = 0.30 * (y1 - y0) / 2, mx = (x0 + x1) / 2, GAZE = 0.20;
@@ -550,8 +594,8 @@
       }
       // the gem's and the rings' own glow
       const meta = assets.gear.meta;
-      if (form > 0.6 && meta.gem) { const g = meta.gem; glow(mw([g.at[0] + g.n[0] * 0.10, g.at[1] + g.n[1] * 0.10, g.at[2] + g.n[2] * 0.10]), 9 + 8 * st.gemK, lerp3(look.gem, [1.7, 0.95, 0.3], 0.8 * gold), (0.30 + 0.25 * A.beat + 1.6 * st.gemK + 0.9 * heat) * charge, st.gemK > 0.25 || heat > 0.5 ? 1 : 0); }
-      if (form > 0.6) for (const r of meta.rings || []) glow(mw([r.at[0] + r.axis[0] * 0.06, r.at[1], r.at[2]]), 16, look.ring, (0.10 + 0.10 * A.beat + 0.5 * surge) * charge);
+      if (form > 0.6 && meta.gem && !ownGear) { const g = meta.gem; glow(mw([g.at[0] + g.n[0] * 0.10, g.at[1] + g.n[1] * 0.10, g.at[2] + g.n[2] * 0.10]), 9 + 8 * st.gemK, lerp3(look.gem, [1.7, 0.95, 0.3], 0.8 * gold), (0.30 + 0.25 * A.beat + 1.6 * st.gemK + 0.9 * heat) * charge, st.gemK > 0.25 || heat > 0.5 ? 1 : 0); }
+      if (form > 0.6 && !ownGear) for (const r of meta.rings || []) glow(mw([r.at[0] + r.axis[0] * 0.06, r.at[1], r.at[2]]), 16, look.ring, (0.10 + 0.10 * A.beat + 0.5 * surge) * charge);
       if (ng > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, Gp.glowBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, glowData.subarray(0, ng * 8));
         P.glow.use().u('uViewProj', vp).u('uPx', G.H * 0.066 * ps); gl.bindVertexArray(Gp.glowVao);
@@ -559,9 +603,11 @@
         if (nEye) { gl.disable(gl.DEPTH_TEST); gl.drawArrays(gl.POINTS, 0, nEye); gl.enable(gl.DEPTH_TEST); }
         if (ng > nEye) gl.drawArrays(gl.POINTS, nEye, ng - nEye);
       }
+      if (HK && HK.glow && guard(st.look, 'glow', () => HK.glow(X)) === HK_FAIL) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
       gl.bindVertexArray(null);
     }
-    return { setCore, setStyle, pre, load, has: (n) => !!LOOKS[n], rig: () => rig, stats: () => ({ style: st.want, shown: st.e || 0, ready: st.ready, failed: st.failed, points: st.set ? st.set.n : 0, cables: rig ? rig.count : 0, charge: CHARGE, hype: st.hy, lit: st.litN, drips: st.nDrip, ring: st.cosmic || 0, cosmic: st.cosmic || 0, gold: st.gold || 0, surge: st.surge, eyes: st.eyeDbg || null, effect: LOOKS[st.look].effect }) };
+    const snap = () => { st.k = st.want !== 'classic' && st.ready ? 1 : 0; };      // V9 TRANSFORMS: shown whole at once (as mask-v9.js snap)
+    return { setCore, setStyle, pre, load, snap, has: (n) => Object.prototype.hasOwnProperty.call(LOOKS, n), rig: () => rig, stats: () => ({ style: st.want, shown: st.e || 0, ready: st.ready, failed: st.failed, hooksOff: Object.keys(HK_OFF), points: st.set ? st.set.n : 0, cables: rig ? rig.count : 0, charge: CHARGE, hype: st.hy, lit: st.litN, drips: st.nDrip, ring: st.cosmic || 0, cosmic: st.cosmic || 0, gold: st.gold || 0, surge: st.surge, eyes: st.eyeDbg || null, effect: LOOKS[st.look].effect }) };
   }
 
   /** mask-v9.js's object with the cable looks added: Classic and Reactiv Core go through to it untouched */
@@ -580,6 +626,7 @@
         const c = cab.pre(t, dt, env); if (c) return c; return base.pre(t, dt, env);
       },
       load: () => (which === 'cab' ? cab.load() : base.load()),
+      snap() { base.snap(); cab.snap(); },      // V9 TRANSFORMS: the leaving style is gone and the new one whole, at once
       // (while a cable look is still on its way out, the numbers are its own)
       stats: () => { if (which === 'cab') return cab.stats(); const c = cab.stats(); return c.shown > 0 ? { ...c, style: base.stats().style } : base.stats(); },
       cables: cab, STYLES: STYLES.slice(),
@@ -588,7 +635,7 @@
   const STYLES = Base.STYLES.concat(Object.keys(LOOKS));
   const api = Object.assign({}, Base, { create, STYLES, base: Base });
   root.VTMaskV9 = api;
-  root.VTMaskCables = { LOOKS, createCables, parseGear,
+  root.VTMaskCables = { LOOKS, createCables, parseGear, SRC, STYLES,
     /** an extra MYTHIC: one flare (n = 0 only reads how many there were) */
     flare: (n) => { if (n !== 0) FLARES++; return FLARES; },
     /** the avatar page's Mask: what the show tells it about the hype (mask.setHype(rank -1..5), mask.hypePlus()) reaches the cable looks too */

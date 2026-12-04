@@ -68,10 +68,29 @@
   const MASK = {
     label: 'the Mask', tile: 'Mask',
     bg: { black: 'Black', summer: 'Summer', ice: 'Ice', forge: 'Forge', nebula: 'Nebula', studio: 'Studio', street: 'Street' },
+    // V9 BACKGROUNDS (mask/v9/worlds.js): the newer ones, their names and their buttons' small pictures
+    worldBg: { storm: 'Storm', 'neon-city': 'Neon City', aurora: 'Aurora', matrix: 'Matrix', circuit: 'Circuit', shrine: 'Shrine', hall: 'Ember Hall', 'face-world': "Face's World",
+      heaven: 'Heaven', hell: 'Hell', ocean: 'Open Ocean', hurricane: 'Hurricane', twister: 'Twister', beach: 'Sunset Beach', arctic: 'Arctic', 'storm-throne': 'Storm Throne' },      // SCENE BACKGROUNDS (+ Storm Throne, V9 PACK Dec 4: selectable, not the opener)
+    worldSwatch: {
+      storm: 'linear-gradient(180deg, #1a0605, #5a0d08 55%, #0a0303 75%, #050202)', 'neon-city': 'linear-gradient(90deg, #0000 0 70%, #c81818 70% 73%, #0000 73%), linear-gradient(180deg, #050202, #3a0c06 58%, #f09a1c 60%, #0a0303 62%)',
+      aurora: 'linear-gradient(180deg, #050202, #7a1208 30%, #e0a030 38%, #120504 52%, #050202 80%, #2a0d06)', matrix: 'repeating-linear-gradient(90deg, #2a0303 0 3px, #090202 3px 9px), linear-gradient(180deg, #000, #3a0505)',
+      circuit: 'repeating-linear-gradient(0deg, #0000 0 7px, #6a0d0a 7px 8px), repeating-linear-gradient(90deg, #0a0303 0 9px, #8a1510 9px 10px)', shrine: 'linear-gradient(180deg, #2a0805, #c8401a 48%, #f0b040 52%, #3a0d06 56%, #0a0303)',
+      hall: 'radial-gradient(90% 70% at 50% 100%, #f0901c, #5a1208 40%, #0a0303 75%)', 'face-world': 'radial-gradient(circle at 50% 45%, #0000 0 30%, #e8e2dc 31% 33%, #0000 34%), linear-gradient(135deg, #3a0f0f, #050202)',
+      // SCENE BACKGROUNDS: natural colours (his ruling for these seven); Heaven gold-white, Hell crimson and orange
+      heaven: 'radial-gradient(70% 45% at 50% 0%, #fff6dc, #f2c879 40%, #0000 70%), linear-gradient(180deg, #e8b35a, #f6e2b8 60%, #fff4e0)',
+      hell: 'linear-gradient(90deg, #ff7a1a 0 6%, #0000 14% 86%, #ff7a1a 94%), linear-gradient(180deg, #1a0403, #5a0a05 55%, #ff5a10 72%, #3a0603)',
+      ocean: 'radial-gradient(8% 5% at 72% 16%, #e8ecf4, #0000 70%), linear-gradient(180deg, #050a1e, #241c3a 45%, #c8603a 58%, #0a1a24 60%, #041016)',
+      hurricane: 'radial-gradient(60% 40% at 30% 0%, #6a7078, #0000 70%), repeating-linear-gradient(160deg, #0000 0 6px, #b8c0c855 6px 7px), linear-gradient(180deg, #2a3036, #14181c 60%, #0a0e10)',
+      twister: 'linear-gradient(100deg, #0000 0 60%, #3a3a36 64%, #0000 70%), linear-gradient(180deg, #141814, #2a342a 50%, #e8d89a 62%, #1a1c14 66%, #0e100a)',
+      beach: 'radial-gradient(10% 6% at 80% 52%, #fff0b0, #f08a30 60%, #0000 100%), linear-gradient(180deg, #2a2a5a, #c85a5a 40%, #f0a040 55%, #1a4a5a 58%, #e8c890 82%, #c8a070)',
+      arctic: 'linear-gradient(180deg, #02040e, #0a3a2a 20%, #3ae08a 26%, #0a1a3a 40%, #8ab8d8 58%, #e8f4fa 70%, #c8dce8)',
+      'storm-throne': 'linear-gradient(112deg, #0000 0 47%, #fff4e0 49%, #ff7a1a 50.5%, #0000 53%), linear-gradient(180deg, #050202, #2a0806 40%, #8a1208 72%, #1a0403 86%, #0a0303)',
+    },
     // V9: the styles on top of the Mask (the first is the Mask as it always was)
     hype: { nebula: 'Aura to Nebula', classic: 'Classic', aura: 'Aura', orbit: 'Orbits', smoke: 'Smoke', material: 'Molten', stage: 'Stage' },
     hypeSwatch: { nebula: 'radial-gradient(circle at 50% 45%, #ffd27a 0%, #ff6a1a 24%, #8a1208 56%, #120806 100%)', classic: 'linear-gradient(135deg, #3a0f17, #120d0b)' },
-    style: { classic: 'Classic', core: 'Reactiv Core' }, cableStyle: { quantum: 'Quantum Flow' }, cableSwatch: { quantum: 'radial-gradient(circle at 50% 42%, #f3e6ff 0%, #8a3dff 20%, #2a0d55 46%, #c98a1c 78%, #0a0610 100%)' }, styleSwatch: { classic: 'linear-gradient(135deg, #3a0f17, #120d0b)', core: 'radial-gradient(circle at 50% 45%, #fff3d0 0%, #ffb23a 22%, #c8560a 52%, #1a0c05 100%)' },
+    style: { classic: 'Classic', core: 'Reactiv Core' }, cableStyle: { quantum: 'Quantum Flow', matrix: 'Matrix Link' }, cableSwatch: { matrix: 'radial-gradient(circle at 50% 42%, #eafff0 0%, #2dff7a 18%, #0a5a2a 46%, #0bb89a 78%, #020805 100%)', quantum: 'radial-gradient(circle at 50% 42%, #f3e6ff 0%, #8a3dff 20%, #2a0d55 46%, #c98a1c 78%, #0a0610 100%)' }, styleSwatch: { classic: 'linear-gradient(135deg, #3a0f17, #120d0b)', core: 'radial-gradient(circle at 50% 45%, #fff3d0 0%, #ffb23a 22%, #c8560a 52%, #1a0c05 100%)' },
+    // (V9 ETHEREAL BIND: its name and its swatch are added right after this object, see MASK.cableStyle.ethereal)
     // the small picture on each background's button (Ice is the one place a cold colour is allowed: his own exception)
     bgSwatch: {
       black: '#000', summer: 'linear-gradient(180deg, #5a1a0c, #d9641c 70%, #f2b23a)', ice: 'linear-gradient(180deg, #0b1a22, #6fb6c9 75%, #e8f6fa)',
@@ -91,6 +110,8 @@
     restSaved: ' The Mask uses it too.',
     restCalmest: ' The Mask took the calmest moment of it for now.',
   };
+  // V9 ETHEREAL BIND (a cable look, js/v9/mask-ethereal.js): its name on the button and its swatch
+  MASK.cableStyle.ethereal = 'Ethereal Bind'; MASK.cableSwatch.ethereal = 'radial-gradient(circle at 50% 42%, #ffffff 0%, #b9c4ff 16%, #4a3cff 40%, #1b1450 66%, #05040c 100%)';
   // V7: move and size, the Mask's colour, shuffle to the beat (every sentence a first-time host reads)
   const PLACE = {
     title: (who) => 'Where ' + who + ' sits in the picture',
@@ -139,14 +160,19 @@
   // mask: the Mask is the chosen character (character keeps the hero picked last); maskBg / maskSounds: its background and gift sounds
   // V7: place = where each of the three sits and how big (each keeps its own); maskColour '' = Auto, else '#rrggbb';
   // maskColourMusic = the music still moves a picked colour; shuffle / shuffleAmount = shuffle to the beat
-  const settings = { character: 'ryo', bg: 'preset:courtyard', mirror: false, handsLine: false, sens: 6, gate: 0.06, zoom: 1, offsetY: 0, deviceId: '', mask: false, maskBg: 'black', maskSounds: true, maskViz: '', maskStyle: 'classic', maskCam: false, hypeStyle: 'nebula', eyes: true,
+  const settings = { character: 'ryo', bg: 'preset:courtyard', mirror: false, handsLine: false, sens: 6, gate: 0.06, zoom: 1, offsetY: 0, deviceId: '', mask: false, maskBg: 'black', maskSounds: true, maskViz: '', maskStyle: 'classic', maskCam: false, hypeStyle: 'nebula', eyes: true, faceTf: 'scan', faceTfBeat: false,
     place: { ryo: { zoom: 1, x: 0, y: 0 }, melanie: { zoom: 1, x: 0, y: 0 }, mask: { zoom: 1, x: 0, y: 0 } }, maskColour: '', maskColourMusic: true, shuffle: false, shuffleAmount: 'normal', wheelOpen: false,
     // V8: the puppet show's switches (kept between starts), its keys, and which vote the Vote button starts
     v8: { ...L.V8_DEFAULTS }, v8Keys: { ...L.V8_KEYS }, v8Vote: 'random',
+    // V9 GALAXY: the Galaxy card (on = his galaxy key works; the colours; chat may play with it; the face button). Its keys are in v8Keys.
+    galaxy: { ...L.GALAXY_DEFAULTS },
+    // V9 GIFT MISSILES (the Mask only): every gift fired at the Mask from a turret, on by default, and how loud its launches and booms are
+    msl: true, mslVol: 0.8,
     // COUNTDOWN MUSIC: his song under the countdown, OFF by default for every host (it is his own song, not theirs to play on their LIVE; he turns it on once and the card saves it), and its volume (the song is -14.4 LUFS: 0.6 sits under a voice)
     cdMusic: false, cdVol: 0.6,
     // V9: the show sign and the live overlay (js/v9-sign-card.js; both off until he switches them on)
     sign: {}, overlay: {} };
+  settings.rollcall = true;      // V9 ROLL CALL: the board and the "Linked" toasts on stream (the deck's SETTINGS > Gifts > Roll call; LIVE Link links codes either way)
   // the kill switches of this round, as on the avatar page: ?place=0 ?colour=0 ?shuffle=0 (the control is not shown and nothing of it is sent)
   // V8: ?v8=0 = no puppet show at all (the card is not shown, nothing of it is sent: the avatar page then draws the V7 Mask, untouched)
   const QS = new URLSearchParams(location.search), KILL = { place: QS.get('place') === '0', colour: QS.get('colour') === '0', shuffle: QS.get('shuffle') === '0', v8: QS.get('v8') === '0' || !window.VTShow };
@@ -166,14 +192,18 @@
   if (!L.isCharacter(settings.character)) settings.character = 'ryo';
   if (!L.BACKGROUNDS.includes(settings.bg)) settings.bg = 'preset:courtyard';
   settings.handsLine = settings.handsLine === true;
-  if (!L.MASK_BACKGROUNDS.includes(settings.maskBg)) settings.maskBg = 'black';
+  if (!L.maskBgKnown(settings.maskBg)) settings.maskBg = 'black';
   if (!L.MASK_VISUALIZERS.includes(settings.maskViz)) settings.maskViz = '';
   if (!L.maskStylesOffered().includes(settings.maskStyle)) settings.maskStyle = 'classic';      // (V9 INTEGRATION: a style this build hides reads as classic)
   settings.maskCam = settings.maskCam === true && L.v9Shows('smartcam');      // V9 SMART CAMERA: off unless he switched it on
   if (!L.HYPE_STYLES.includes(settings.hypeStyle)) settings.hypeStyle = 'nebula';
+  if (!L.faceTfOffered().includes(settings.faceTf)) settings.faceTf = L.faceTfOffered()[0]; settings.faceTfBeat = settings.faceTfBeat === true;      // V9 TRANSFORMS: an unknown or hidden one reads as the scan line
   settings.camMode = settings.camMode === true; settings.camAlign = L.cleanCamAlign(settings.camAlign);      // V9 camera mode: whatever was saved, made valid
   settings.cdVol = Number.isFinite(settings.cdVol) ? Math.min(1, Math.max(0, settings.cdVol)) : 0.6;      // COUNTDOWN MUSIC
+  settings.msl = settings.msl !== false; settings.mslVol = Number.isFinite(settings.mslVol) ? Math.min(1, Math.max(0, settings.mslVol)) : 0.8;      // V9 GIFT MISSILES
   settings.v8 = L.cleanV8(settings.v8); settings.v8Keys = L.cleanKeys(settings.v8Keys);      // V8: whatever was saved, made valid
+  settings.galaxy = L.cleanGalaxy(settings.galaxy);      // V9 GALAXY: whatever was saved, made valid
+  settings.handFx = settings.handFx === true && L.v9Shows('handfx');      // V9 HANDS IN THE SHOW: Particle Play between his hands, off unless he switched it on
   if (typeof settings.v8Vote !== 'string' || settings.v8Vote.length > 12) settings.v8Vote = 'random';
   // V9 SHOW SIGN + LIVE OVERLAY: the two cards live in js/v9-sign-card.js (not loaded = none of it: nothing is sent, nothing is shown)
   const EXT = window.VTSignCard || null;
@@ -219,6 +249,9 @@
     if (atCard()) m.pv = true;                            // the small picture: only while he is at the card (fix round S2), never all show
     if (!settings.eyes) m.eyes = false;                   // eyes on camera (round 5): on unless switched off under More
     if (!settings.mask && !settings.maskSounds) m.sounds = false;   // gift sounds for the heroes' missiles: the same switch as the Mask's
+    if (settings.faceTf !== L.faceTfOffered()[0]) m.faceTf = settings.faceTf;      // V9 TRANSFORMS: what a change of face plays (no field = the scan line)
+    if (settings.faceTfBeat) m.faceTfBeat = true;      // ... and on the beat (no field = at once)
+    if (settings.rollcall === false) m.rollcall = false;  // V9 ROLL CALL switched off on the deck: no board, no "Linked" toast (no field = on, as before)
     if (settings.mask) {                                  // the Mask instead of a hero: its mode, background, gift sounds, and the stamps of its two files
       const sm = st.srv && st.srv.mask;
       Object.assign(m, { mask: true, maskMode: live.mode, maskBg: settings.maskBg, maskSounds: settings.maskSounds, maskViz: settings.maskViz, maskGifts: sm ? sm.gifts : 0, maskRest: sm ? sm.rest : 0 });
@@ -228,6 +261,8 @@
       if (settings.camMode) { m.camMode = true; if (L.camAlignSet(settings.camAlign)) m.camAlign = L.cleanCamAlign(settings.camAlign); if (live.camShow) m.camShow = live.camShow; }      // V9 CAMERA MODE (no field = the Mask as before)
       if (settings.maskColour && !KILL.colour) { m.maskColour = settings.maskColour; if (!settings.maskColourMusic) m.maskColourMusic = false; }
       if (!KILL.v8) m.v8 = { ...settings.v8 };            // V8: the puppet show's switches (no field = the avatar page draws the V7 Mask)
+      if (L.v9Shows('galaxy')) m.galaxy = { ...settings.galaxy };      // V9 GALAXY: the Galaxy card (nothing of it is drawn until his key calls it up)
+      if (settings.handFx) m.handFx = true;              // V9 HANDS IN THE SHOW: Particle Play between his hands (no field = off, as before)
       if (EXT) EXT.fields(m, settings, live);             // V9: the show sign and the live overlay (no field = neither is on)
     }
     return m;
@@ -269,7 +304,7 @@
         // with the Mask chosen only an answer about the Mask counts (and the other way round)
         if (settings.mask ? !!(m.mask && m.mask.drawn) : !m.mask) st.ackAt = performance.now();   // the Mask: only once it is really on screen
         if (Number.isFinite(m.fps)) st.ackFps = m.fps;      // V9 DECK: the avatar page's frames a second (the deck's status bar)
-        if (m.mask && typeof m.mask === 'object') { st.maskAck = m.mask; st.maskAckAt = performance.now(); }
+        if (m.mask && typeof m.mask === 'object') { st.maskAck = m.mask; st.maskAckAt = performance.now(); mslReconcile(); }      // (V9 GIFT MISSILES: the page's switch and volume made his again when they differ)
         else { st.heroAck = m; st.heroAckAt = performance.now(); }
         // V7: the small picture of what OBS shows (a tiny JPEG made by the avatar page on this PC)
         if (typeof m.pv === 'string' && m.pv.length < 80000 && m.pv.startsWith('data:image/jpeg;base64,')) { const im = new Image(), of = who(); st.pvCount = (st.pvCount || 0) + 1; im.onload = () => { st.pvImg = im; st.pvAt = performance.now(); st.pvWho = of; }; im.src = m.pv; }
@@ -284,6 +319,7 @@
         // or the server switching OFF.
         if (!adopted || !panel.active) {
           settings.character = a.character; settings.bg = a.bg; settings.mirror = a.mirror; settings.eyes = a.eyes !== false;
+          settings.faceTf = a.faceTf || L.faceTfOffered()[0]; settings.faceTfBeat = a.faceTfBeat === true;      // V9 TRANSFORMS
           settings.mask = a.mask === true;
           if (!KILL.place) settings.place[who()] = L.cleanPlace({ zoom: a.zoom, x: a.offsetX || 0, y: a.offsetY }, settings.mask ? 'mask' : 'hero');   // (?place=0 never saves "home" over his place)
           settings.shuffle = !!a.shuffle; if (a.shuffle) settings.shuffleAmount = a.shuffle;
@@ -311,7 +347,7 @@
   // (V7: `picked()` = while shuffle runs, a look he chooses himself is shown at once; shuffle goes on from there)
   const picked = () => { if (shuffleOn()) { live.pick++; st.pickAt = performance.now(); } };
   function setMode(mode) { if (!settings.mask) return; claim(); live.mode = mode === 'visualizer' ? 'visualizer' : 'face'; picked(); sendAvatar(); render(); }
-  function setMaskBg(bg) { if (!L.MASK_BACKGROUNDS.includes(bg)) return; claim(); settings.maskBg = bg; picked(); save(); sendAvatar(); render(); }
+  function setMaskBg(bg) { if (!L.maskBgKnown(bg)) return; claim(); settings.maskBg = bg; picked(); save(); sendAvatar(); render(); }
   /** V9: the Mask's style (Classic, Reactiv Core ...). The avatar page transforms into it; it is his own pick and shuffle never changes it. */
   function setMaskStyle(s) { if (!L.maskStylesOffered().includes(s)) return; claim(); settings.maskStyle = s; save(); sendAvatar(); render(); }
   let stylesShown = false;
@@ -329,6 +365,34 @@
     // V9 INTEGRATION: one style (classic alone) = nothing to pick: the row and its heading are not shown
     const none = box.children.length < 2; box.style.display = none ? 'none' : ''; if (box.previousElementSibling) box.previousElementSibling.style.display = none ? 'none' : '';
     for (const b of box.children) b.classList.toggle('sel', b.dataset.style === settings.maskStyle);
+  }
+  /** V9 TRANSFORMS: what a change of face plays (his own pick; shuffle never changes it), and whether it lands on the beat */
+  const FACE_TF_LABEL = { scan: 'Scan line', embers: 'Embers', shatter: 'Shatter', portal: 'Portal' };
+  const FACE_TF_SWATCH = {
+    scan: 'linear-gradient(180deg, #120d0b 0%, #1d0c0b 44%, #b0142a 48.5%, #fff0e8 50%, #b0142a 51.5%, #3a0f17 56%, #120d0b 100%)',
+    embers: 'radial-gradient(circle at 30% 60%, #ffb23a 0 3%, transparent 4%), radial-gradient(circle at 62% 38%, #ff5a2a 0 2.5%, transparent 3.5%), radial-gradient(circle at 75% 70%, #ffd27a 0 2%, transparent 3%), radial-gradient(circle at 50% 80%, #6e0d1d 0%, #120d0b 70%)',
+    shatter: 'linear-gradient(118deg, #241311 0 30%, #ff3b57 30.5% 31.5%, #2e1714 32% 58%, #ffb23a 58.5% 59.3%, #1a0f0d 60% 100%)',
+    portal: 'radial-gradient(circle at 50% 50%, #3a0f17 0 22%, #fff0e8 25%, #ff2a44 28%, #6e0d1d 36%, #120d0b 62%)',
+  };
+  function setFaceTf(k) { if (!L.faceTfOffered().includes(k)) return; claim(); settings.faceTf = k; save(); sendAvatar(); render(); }
+  function setFaceTfBeat(v) { claim(); settings.faceTfBeat = !!v; save(); sendAvatar(); render(); }
+  let faceTfShown = false;
+  function renderFaceTf() {
+    const box = $('faceTfs'); if (!box) return;
+    if (!faceTfShown) {
+      faceTfShown = true;
+      for (const k of L.faceTfOffered()) {
+        const b = document.createElement('button');
+        b.className = 'opt'; b.dataset.tf = k; b.textContent = FACE_TF_LABEL[k] || k; b.style.background = FACE_TF_SWATCH[k] || '#120d0b';
+        b.addEventListener('click', () => { setFaceTf(k); b.blur(); });
+        box.appendChild(b);
+      }
+      const sw = $('faceTfBeat'); if (sw) sw.addEventListener('click', () => { setFaceTfBeat(!settings.faceTfBeat); sw.blur(); });
+    }
+    // one transform (the scan line alone) = nothing to pick: the row and its heading are not shown, the beat switch stays
+    const none = box.children.length < 2; box.style.display = none ? 'none' : ''; if (box.previousElementSibling) box.previousElementSibling.style.display = none ? 'none' : '';
+    for (const b of box.children) b.classList.toggle('sel', b.dataset.tf === settings.faceTf);
+    const sw = $('faceTfBeat'); if (sw) sw.classList.toggle('sel', settings.faceTfBeat);
   }
   /** V9 HYPE: the look of the hype-bar ranks (Aura to Nebula is the show's own; Classic = the old ladder). His own pick; shuffle never changes it. */
   function setHypeStyle(s) { if (!L.HYPE_STYLES.includes(s)) return; claim(); settings.hypeStyle = s; hypeSentAt = performance.now(); save(); sendAvatar(); render(); }
@@ -402,7 +466,7 @@
     const fresh = (at) => performance.now() - (at || -1e9) < 3500, held = performance.now() - (st.pickAt || -1e9) < 1500;   // right after his own pick: his pick
     const out = { mode: live.mode, maskBg: settings.maskBg, viz: settings.maskViz, bg: settings.bg, bpm: 0, running: false };
     if (!shuffleOn() || !live.on) return out;
-    if (settings.mask) { const k = st.maskAck; if (k && k.shuffle && fresh(st.maskAckAt)) { out.running = true; out.bpm = k.bpm || 0; if (k.look && !held) { out.mode = k.look.mode === 'visualizer' ? 'visualizer' : 'face'; if (L.MASK_BACKGROUNDS.includes(k.look.bg)) out.maskBg = k.look.bg; if (L.MASK_VISUALIZERS.includes(k.look.viz)) out.viz = k.look.viz; } } }
+    if (settings.mask) { const k = st.maskAck; if (k && k.shuffle && fresh(st.maskAckAt)) { out.running = true; out.bpm = k.bpm || 0; if (k.look && !held) { out.mode = k.look.mode === 'visualizer' ? 'visualizer' : 'face'; if (L.maskBgKnown(k.look.bg)) out.maskBg = k.look.bg; if (L.MASK_VISUALIZERS.includes(k.look.viz)) out.viz = k.look.viz; } } }
     else { const k = st.heroAck; if (k && k.shuffle && fresh(st.heroAckAt)) { out.running = true; out.bpm = k.bpm || 0; if (k.look && !held && L.BACKGROUNDS.includes(k.look.bg)) out.bg = k.look.bg; } }
     return out;
   }
@@ -411,15 +475,16 @@
   // (stats().backgrounds, by the avatar page in OBS), that one. Only names this page knows how to send are shown.
   let bgsShown = '';
   function renderMaskBgs() {
-    const told = st.maskAck && Array.isArray(st.maskAck.bgs) ? st.maskAck.bgs.filter((n) => L.MASK_BACKGROUNDS.includes(n)) : null;
+    const told = st.maskAck && Array.isArray(st.maskAck.bgs) ? st.maskAck.bgs.filter((n) => L.maskBgKnown(n)) : null;
     const list = told && told.length ? told : bgsShown ? bgsShown.split('|') : L.MASK_BACKGROUNDS.slice(), box = $('maskBgs');
-    if (!list.includes(settings.maskBg) && L.MASK_BACKGROUNDS.includes(settings.maskBg)) list.push(settings.maskBg);      // his saved pick is always there
+    if (!(told && told.length) && !bgsShown) list.push(...L.MASK_WORLDS);      // (V9 BACKGROUNDS: before the Mask has told its own list, the newer ones too)
+    if (!list.includes(settings.maskBg) && L.maskBgKnown(settings.maskBg)) list.push(settings.maskBg);      // his saved pick is always there
     if (list.join('|') !== bgsShown) {
       bgsShown = list.join('|'); box.textContent = '';
       for (const bg of list) {
         const b = document.createElement('button');
-        b.className = 'opt'; b.dataset.bg = bg; b.textContent = MASK.bg[bg] || (bg.charAt(0).toUpperCase() + bg.slice(1).replace(/-/g, ' '));
-        b.style.background = MASK.bgSwatch[bg] || '#120d0b';
+        b.className = 'opt'; b.dataset.bg = bg; b.textContent = MASK.bg[bg] || MASK.worldBg[bg] || (bg.charAt(0).toUpperCase() + bg.slice(1).replace(/-/g, ' '));
+        b.style.background = MASK.bgSwatch[bg] || MASK.worldSwatch[bg] || '#120d0b';
         b.addEventListener('click', () => { setMaskBg(bg); b.blur(); });
         box.appendChild(b);
       }
@@ -932,7 +997,7 @@
     // the Mask's own controls show only while the Mask is chosen (the heroes' framing only while a hero is)
     $('maskMain').hidden = !settings.mask; $('maskMore').hidden = !settings.mask; $('heroMore').hidden = settings.mask;
     const now = shown(), viz = now.mode === 'visualizer';
-    renderPlace(); renderColour(); renderShuffle(now); renderV8();
+    renderPlace(); renderColour(); renderShuffle(now); renderV8(); renderGalaxy();
     if (EXT) EXT.render();                                // V9: the show sign and live overlay cards
     $('mode').classList.toggle('viz', viz);
     $('modeText').textContent = viz ? MODE.toFace : MODE.toViz; $('modeHint').textContent = viz ? MODE.toFaceHint : MODE.toVizHint;
@@ -940,7 +1005,8 @@
     $('sound').textContent = !settings.mask || !snd ? '' : snd.src === 'pc' ? SOUND.pc : snd.src === 'obs' ? SOUND.obs : snd.pc === 'starting' ? SOUND.starting : st.micOn ? SOUND.voice : SOUND.voiceNoMic;
     renderMaskBgs();
     $('giftSounds').classList.toggle('sel', settings.maskSounds);
-    renderMaskStyles(); renderHypeStyles();
+    renderMsl();                                          // V9 GIFT MISSILES
+    renderMaskStyles(); renderHypeStyles(); renderFaceTf();
     $('smartCam').classList.toggle('sel', settings.maskCam);      // V9 SMART CAMERA
     $('smartCam').hidden = $('smartCamHint').hidden = !L.v9Shows('smartcam');
     { const k = smartCamKeyTaken(); $('smartCamKey').textContent = k ? 'Key: none while the puppet show uses K (' + smartCamKeyName(k) + '): use the switch.' : 'Key: K.'; }
@@ -1113,7 +1179,10 @@
     moves: 'Hold Goo or Fire head and it keeps going while you hold. The letter on a button is its key (it works while this window is in front).',
     movesFight: 'In a boss fight Goo and Fire head are your special attacks on chat (20 seconds between two).',
     off: 'Turn the avatar ON first.', wait: 'Waiting for the Mask in OBS ...',
-    fight: 'Chat taps the screen to fire missiles at you. Open your mouth wide to eat them, turn your head to dodge, pucker for a shield, squint for laser eyes, yell to blast them all. Only between songs.',
+    fight: 'Chat taps the screen to fire missiles at you. Open your mouth wide to eat them, turn your head to dodge, pucker for a shield, squint for laser eyes, yell to blast them all.',
+    fightBetween: ' Only between songs.', fightAny: ' It can run while a song plays.',
+    fightCam: 'Camera mode: the fight is on your real face, with the health bars above your head.',
+    mouthMoves: 'Out of your mouth, in any fight (the Mask or camera mode):', handMoves: 'In camera mode: swat a missile away with a fast hand, push an open palm at the camera to blast them back, hold a fist to charge the face laser. The keys do the same when your hands are busy:',
     fightSong: 'A song is on air. The fight can start when it is over.', fightEar: 'I hear music playing. The fight can start when it stops.',
     fightGo: 'Start a fight: chat against you', fightStop: 'Press to call it off (nobody wins)', fightEnd: 'The ending is playing ...',
     noEar: 'I cannot tell whether a song is playing (LIVE Link is not connected and I hear no PC sound): start a fight only between songs.',
@@ -1122,10 +1191,72 @@
     keys: 'Press "Change", then the key you want: a letter, a number or F1 - F10. Esc = leave it as it is.', keyBad: 'That key cannot be used (Space, Enter, Tab, the arrows, F5, F11 and F12 belong to the window). Pick a letter, a number or F1 - F10.',
     hands: 'Hold a hand up by your face: right hand = angel, left = devil.', handsNone: 'Hold a hand up by your face: right hand = angel, left = devil. (I do not see a hand right now.)',
   };
+  // ------------------------------------------------------------------ V9 GALAXY: the Galaxy card (js/v9/galaxy.js on the avatar page does the work)
+  const GXT = {
+    hint: 'Press {key} and a galaxy blooms between your hands. Pinch it to grab it, let go fast to throw it, hold both fists to crush it into a black hole, burst them open for a supernova. {key} again sends it away.',
+    keyOff: 'The galaxy key is off. Switch it on to use it.', off: 'Turn the avatar ON first.', wait: 'Waiting for the Mask in OBS ...',
+    cam: 'In camera mode it is drawn over your camera, between your real hands (the black hole is a real black disc on your picture).',
+    face: { shown: 'While it is out your Mask stays as it is.', dim: 'While it is out your Mask is dimmed.', hidden: 'While it is out your Mask is hidden: only the galaxy, as in the Visualizer.' },
+    chatOn: 'Chat can play with it too, and only like this: a gift flashes it (1,000 coins or more is a supernova, 5,000 a bigger one), likes make it sparkle, and a viewer can type !boom (a supernova) or !red / !gold / !white (its colour), once every 30 seconds each. Never while you are holding it, and never out of your black hole.', chatOff: 'Only you play with it.',
+    fxOn: 'On: glowing particles gather between your hands. Pinch to catch them, fling to throw them, open your hands wide to push them out. While your galaxy is out it takes their place.',
+    fxOff: 'Off: nothing is drawn between your hands (your galaxy key still works).',
+    form: { galaxy: 'The galaxy is out', blackhole: 'A black hole', supernova: 'Supernova!' },
+  };
+  const GXL = { galaxy: 'Galaxy (call it up / send it away)', blackhole: 'Galaxy: black hole', supernova: 'Galaxy: supernova' };
+  const gxAck = () => { const k = st.maskAck && st.maskAck.galaxy; return live.on && k && performance.now() - st.maskAckAt < 3500 ? k : null; };
+  function galaxySet(patch) { claim(); settings.galaxy = L.cleanGalaxy({ ...settings.galaxy, ...patch }); save(); sendAvatar(); renderGalaxy(); }
+  /** his galaxy key or a button on the card: sent as his key (the avatar page asks the galaxy with src 'key') */
+  function galaxyTap(a) { if (!settings.mask || !settings.galaxy.on || !live.on || !L.GALAXY_ACTIONS.includes(a)) return; v8Cmd({ action: 'tap', name: a, from: 'key' }); }
+  /** V9 HANDS IN THE SHOW: the deck's Hand effect switch and the one on the Galaxy card: Particle Play between his hands */
+  function handFxSet(on) { if (!L.v9Shows('handfx')) return; claim(); settings.handFx = !!on; save(); sendAvatar(); renderGalaxy(); }
+  function wireGalaxy() {
+    $('handFx').addEventListener('click', () => { handFxSet(!settings.handFx); $('handFx').blur(); });
+    $('gxOn').addEventListener('click', () => { galaxySet({ on: !settings.galaxy.on }); $('gxOn').blur(); });
+    for (const [id, a] of [['gxCall', 'galaxy'], ['gxBlackhole', 'blackhole'], ['gxSupernova', 'supernova']]) $(id).addEventListener('click', () => { galaxyTap(a); $(id).blur(); });
+    for (const b of $('gxPalette').children) b.addEventListener('click', () => { galaxySet({ palette: b.dataset.palette }); b.blur(); });
+    for (const b of $('gxFace').children) b.addEventListener('click', () => { galaxySet({ face: b.dataset.face }); b.blur(); });
+    $('gxChat').addEventListener('click', () => { galaxySet({ chat: !settings.galaxy.chat }); $('gxChat').blur(); });
+    $('gxReset').addEventListener('click', () => { galaxySet({ ...L.GALAXY_DEFAULTS }); $('gxReset').blur(); });
+    // its keys (O, D, N unless he changed them), while this window is in front: with the Puppet show off too; never while he types in a box
+    const typing = (e) => { const tag = e.target && e.target.tagName; return tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type !== 'range'); };
+    window.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || v8.keyWait || e.ctrlKey || e.altKey || e.metaKey || typing(e) || !settings.mask) return;      // ("Change" a key: that press is the new key, not a galaxy)
+      const a = L.keyAction(settings.v8Keys, e.code); if (!L.GALAXY_ACTIONS.includes(a)) return;
+      e.preventDefault(); if (!e.repeat) galaxyTap(a);
+    }, true);
+    setInterval(() => { if (settings.mask && document.visibilityState === 'visible') renderGalaxy(); }, 500);
+  }
+  function renderGalaxy() {
+    const card = $('galaxyCard'); card.hidden = !settings.mask || !(L.v9Shows('galaxy') || L.v9Shows('handfx'));
+    if (card.hidden) return;
+    $('handFx').classList.toggle('sel', settings.handFx); $('handFx').hidden = $('handFxHint').hidden = !L.v9Shows('handfx');
+    $('handFxHint').textContent = settings.handFx ? GXT.fxOn : GXT.fxOff;
+    const g = settings.galaxy, k = gxAck(), kl = (a) => L.keyLabel(settings.v8Keys[a]), out = !!(k && k.form && k.form !== 'none');
+    $('gxOn').classList.toggle('sel', g.on);
+    $('gxHint').textContent = (g.on ? GXT.hint.split('{key}').join(kl('galaxy') || 'its key') : GXT.keyOff) + (settings.camMode ? ' ' + GXT.cam : '');
+    const c = $('gxCall'); c.disabled = !g.on || !live.on || !k; c.classList.toggle('run', out && !c.disabled);
+    $('gxCallText').textContent = out ? 'SEND IT AWAY' : 'GALAXY';
+    $('gxCallWhy').textContent = !g.on ? GXT.keyOff : !live.on ? GXT.off : !k ? GXT.wait : (out ? (GXT.form[k.form] || '') + '. ' : '') + 'Key: ' + (kl('galaxy') || 'none');
+    $('gxBlackhole').disabled = $('gxSupernova').disabled = !out || !g.on;
+    $('gxBlackhole').textContent = (k && k.form === 'blackhole' ? 'Back to the galaxy' : 'Black hole') + (kl('blackhole') ? '  [' + kl('blackhole') + ']' : '');
+    $('gxSupernova').textContent = 'Supernova' + (kl('supernova') ? '  [' + kl('supernova') + ']' : '');
+    for (const b of $('gxPalette').children) b.classList.toggle('sel', b.dataset.palette === g.palette);
+    for (const b of $('gxFace').children) b.classList.toggle('sel', b.dataset.face === g.face);
+    $('gxChat').classList.toggle('sel', g.chat);
+    $('gxNote').textContent = GXT.face[g.face] + ' ' + (g.chat ? GXT.chatOn : GXT.chatOff);
+  }
   const V8M = window.VTShow ? window.VTShow.MOVES : [], V8L = window.VTShow ? window.VTShow.MOVE_LABEL : {};
+  const HANDM = window.VTShow && window.VTShow.HAND_MOVES ? window.VTShow.HAND_MOVES : [], HANDL = window.VTShow && window.VTShow.HAND_LABEL ? window.VTShow.HAND_LABEL : {};      // V9: his hands in a fight
   const v8 = { held: {}, keyWait: '', note: '', noteAt: -1e9, barsAt: -1e9 };
   const v8Ack = () => { const k = st.maskAck && st.maskAck.v8; return k && performance.now() - st.maskAckAt < 3500 ? k : null; };
   const v8Cmd = (o) => { claim(); send({ t: 'v8-cmd', ...o }); };
+  // V9 ROLL CALL: a request to LIVE Link (the parent). The VTuber app passes on only the names on its list
+  // (one-click.js HOST_REQUESTS); LIVE Link answers with the board's events, which reach the avatar page.
+  const hostReq = (req) => { if (typeof req !== 'string') return; claim(); send({ t: 'host-req', req }); };
+  /** the avatar page's word on the roll call board (null while none is up, or its answer is old) */
+  const rollcallAck = () => { const k = st.maskAck && st.maskAck.rollcall; return k && performance.now() - st.maskAckAt < 3500 ? k : null; };
+  // V9 COLOURS (js/v9/theme.js): the deck's colour theme, strobe switch and intensity, to the avatar page (the relay keeps the newest)
+  const themeCmd = (o) => { claim(); send({ t: 'v9-theme', theme: String((o && o.theme) || 'crimson'), strobe: !!(o && o.strobe === true), intensity: Math.max(0, Math.min(100, Math.round(Number(o && o.intensity) || 0))) }); };
   // ------------------------------------------------------------------ V9 SHOW OPENING (V9-SHOW-OPEN.md)
   // Two buttons. The avatar page does the work (js/v9-show-page.js) and reports back in its answers (`show`).
   const showAck = () => { const k = st.maskAck && st.maskAck.show; return k && performance.now() - st.maskAckAt < 3500 ? k : null; };
@@ -1177,6 +1308,40 @@
       : 'Your countdown song plays under the countdown. Its drop hits exactly at zero, when the Mask wakes.';
   }
   wireShow();
+  // ------------------------------------------------------------------ V9 GIFT MISSILES (the Mask only; js/v9/missile-scene.js on the avatar page)
+  // One switch and one volume, saved here and sent to the avatar page as v8-cmd actions (the relay keeps no v8-cmd, so a
+  // page that loads again starts ON at 0.8): the page tells back what it has (`missiles` in its answers) and both are sent
+  // again whenever they differ, at most every 2 s. Off = gifts set off the Mask's own gift effects, as before.
+  const mslAck = () => { const k = st.maskAck && st.maskAck.missiles; return k && performance.now() - st.maskAckAt < 3500 ? k : null; };
+  const mslNow = () => ({ action: 'missiles', on: settings.msl !== false, vol: Math.round(settings.mslVol * 100) / 100 });
+  let mslSentAt = -1e9;
+  function mslSend() { if (!settings.mask) return; mslSentAt = performance.now(); v8Cmd(mslNow()); }
+  function mslReconcile() {
+    const k = st.maskAck && st.maskAck.missiles; if (!k || !settings.mask || !panel.active) return;
+    const w = mslNow();
+    if ((k.on !== w.on || Math.abs((Number(k.vol) || 0) - w.vol) > 0.005) && performance.now() - mslSentAt > 2000) { mslSentAt = performance.now(); send({ t: 'v8-cmd', ...w }); }
+  }
+  function renderMsl() {
+    const card = $('mslCard'); if (!card) return;
+    card.hidden = !settings.mask; if (card.hidden) return;
+    const k = live.on ? mslAck() : null, vol = $('mslVol');
+    $('mslOn').classList.toggle('sel', settings.msl !== false);
+    if (document.activeElement !== vol) vol.value = settings.mslVol;
+    $('mslVolVal').textContent = Math.round(settings.mslVol * 100) + '%';
+    $('mslHint').textContent = settings.msl === false ? "Off: gifts set off the Mask's own gift effects, as before."
+      : k && k.failed ? 'The missiles could not start in OBS (' + k.failed + "), so gifts set off the Mask's own effects."
+      : k && k.flying ? k.flying + (k.flying === 1 ? ' missile' : ' missiles') + ' in the air right now.'
+      : 'A turret rises at the bottom left and fires every gift at the Mask: bigger gifts, bigger missiles. About 1 in 5 the Mask eats one or swats it away. EAT IT eats one in the air.';
+  }
+  { const b = $('mslOn'), v = $('mslVol');
+    if (b && v) {
+      let volAt = 0;
+      b.addEventListener('click', () => { settings.msl = settings.msl === false; save(); mslSend(); renderMsl(); b.blur(); });
+      v.addEventListener('input', () => { settings.mslVol = Math.min(1, Math.max(0, Number(v.value) || 0)); save(); renderMsl(); const now = performance.now(); if (now - volAt > 120) { volAt = now; mslSend(); } });
+      v.addEventListener('change', () => { mslSend(); v.blur(); });
+    }
+    setInterval(renderMsl, 1000);
+  }
   const v8Say = (text) => { v8.note = text; v8.noteAt = performance.now(); renderV8(); };
   function v8Set(patch) { claim(); settings.v8 = L.cleanV8({ ...settings.v8, ...patch }); save(); sendAvatar(); render(); }
   /** press / let go of a move (a button or a key). Goo and Fire head keep going while held. */
@@ -1191,7 +1356,7 @@
     if (!live.on) { v8Say(V8T.off); return; }
     const k = v8Ack();
     if (k && k.fight) { if (k.fight.phase === 'intro' || k.fight.phase === 'fight') v8Cmd({ action: 'stop' }); return; }
-    if (k && k.song) { v8Say(k.songSrc === 'ear' ? V8T.fightEar : V8T.fightSong); return; }
+    if (k && k.song && !settings.v8.fightSong) { v8Say(k.songSrc === 'ear' ? V8T.fightEar : V8T.fightSong); return; }      // (V9: only when "Fights during music" is off)
     v8Cmd({ action: 'fight' });
   }
   /** RELEASE A, EAT IT: the Mask eats the song now. The Mask must be picked and the avatar on; the Puppet show switch is not asked. */
@@ -1235,6 +1400,9 @@
     $('v8Chat').addEventListener('click', () => { v8Set({ chat: !settings.v8.chat }); $('v8Chat').blur(); });
     $('v8Hands').addEventListener('click', () => { v8Set({ hands: !settings.v8.hands }); $('v8Hands').blur(); });
     $('v8Swap').addEventListener('click', () => { v8Set({ swap: !settings.v8.swap }); $('v8Swap').blur(); });
+    $('v8FightSong').addEventListener('click', () => { v8Set({ fightSong: !settings.v8.fightSong }); $('v8FightSong').blur(); });
+    $('v8BossMusic').addEventListener('click', () => { v8Set({ bossMusic: !settings.v8.bossMusic }); $('v8BossMusic').blur(); });      // (V9: his "Mortis Rex" under a fight with no song; js/v9/boss-music.js on the avatar page)
+    $('v8HandMoves').addEventListener('click', () => { v8Set({ handMoves: !settings.v8.handMoves }); $('v8HandMoves').blur(); });
     $('v8Orbit').addEventListener('click', () => { v8Set({ orbit: !settings.v8.orbit }); $('v8Orbit').blur(); });
     $('v8Fight').addEventListener('click', () => { v8Fight(); $('v8Fight').blur(); });
     $('v8Eat').addEventListener('click', () => { v8Eat(); $('v8Eat').blur(); });
@@ -1242,7 +1410,7 @@
     $('v8KeysReset').addEventListener('click', () => { settings.v8Keys = { ...L.V8_KEYS }; v8.keyWait = ''; save(); renderV8(); $('v8KeysReset').blur(); });
     for (const a of L.V8_ACTIONS) {
       const row = document.createElement('div'); row.className = 'keyrow'; row.dataset.action = a;
-      row.innerHTML = '<span></span><b></b><button class="plain"></button>'; row.firstChild.textContent = a === 'fight' ? 'Boss fight' : a === 'vote' ? 'Start a vote' : V8L[a];
+      row.innerHTML = '<span></span><b></b><button class="plain"></button>'; row.firstChild.textContent = a === 'fight' ? 'Boss fight' : a === 'vote' ? 'Start a vote' : GXL[a] ? GXL[a] : HANDL[a] ? HANDL[a] + ' (in a fight)' : V8L[a];
       row.lastChild.addEventListener('click', () => { v8.keyWait = v8.keyWait === a ? '' : a; renderV8(); row.lastChild.blur(); });
       $('v8Keys').appendChild(row);
     }
@@ -1253,18 +1421,19 @@
         e.preventDefault(); e.stopPropagation();
         if (e.code === 'Escape') { v8.keyWait = ''; renderV8(); return; }
         if (e.repeat || ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(e.code)) return;
+        if (L.keyRefusal && L.keyRefusal(e.code)) { v8Say(L.keyRefusal(e.code)); return; }      // V9 FIX, Dec 4 (final review M-4): S and H are the show sign's: said plainly, the key stays as it was
         const next = L.setKey(settings.v8Keys, v8.keyWait, e.code);
         if (!next) { v8Say(V8T.keyBad); return; }
         settings.v8Keys = next; v8.keyWait = ''; save(); renderV8(); return;
       }
       if (e.ctrlKey || e.altKey || e.metaKey || typing(e) || !settings.mask || !settings.v8.on) return;
-      const a = L.keyAction(settings.v8Keys, e.code); if (!a) return;
+      const a = L.keyAction(settings.v8Keys, e.code); if (!a || L.GALAXY_ACTIONS.includes(a)) return;      // (V9 GALAXY: its keys are the Galaxy card's, wireGalaxy)
       e.preventDefault();
       if (e.repeat) return;
-      if (a === 'fight') v8Fight(); else if (a === 'vote') v8Vote(); else v8Down(a);
+      if (a === 'fight') v8Fight(); else if (a === 'vote') v8Vote(); else if (HANDM.includes(a) || a === 'mouth') { if (!KILL.v8 && live.on) v8Cmd({ action: 'tap', name: a }); } else if (a === 'hyper') { if (!KILL.v8 && live.on && !v8.held.hyper) { v8.held.hyper = true; v8Cmd({ action: 'down', name: 'hyper' }); } } else v8Down(a);      // (V9: swat / palm blast / face laser, a single press each)
     }, true);
-    window.addEventListener('keyup', (e) => { const a = L.keyAction(settings.v8Keys, e.code); if (a && a !== 'fight' && a !== 'vote') v8Up(a); }, true);
-    window.addEventListener('blur', () => { for (const m of V8M) v8Up(m); });      // the window lost the focus mid-hold: let go
+    window.addEventListener('keyup', (e) => { const a = L.keyAction(settings.v8Keys, e.code); if (a === 'hyper') { if (v8.held.hyper) { v8.held.hyper = false; v8Cmd({ action: 'up', name: 'hyper' }); } } else if (a && a !== 'fight' && a !== 'vote') v8Up(a); }, true);      // (V9: the hyper beam fires when its key is let go)
+    window.addEventListener('blur', () => { for (const m of V8M) v8Up(m); if (v8.held.hyper) { v8.held.hyper = false; v8Cmd({ action: 'up', name: 'hyper' }); } });      // the window lost the focus mid-hold: let go
     setInterval(() => { if (settings.mask && !KILL.v8 && document.visibilityState === 'visible') renderV8(); }, 250);
   }
   function renderV8() {
@@ -1296,9 +1465,11 @@
       run = true;
       if (k.fight.phase === 'ending') { text = k.fight.winner === 'boss' ? 'YOU WON' : k.fight.winner === 'chat' ? 'CHAT WON' : 'FIGHT OVER'; why = V8T.fightEnd; dis = true; }
       else { text = 'YOU ' + k.fight.boss + '%  -  CHAT ' + k.fight.chat + '%'; why = (k.fight.phase === 'intro' ? 'The raid gathers. ' : k.fight.tappers + ' tapping. ') + V8T.fightStop; }
-    } else if (k.song) { why = k.songSrc === 'ear' ? V8T.fightEar : V8T.fightSong; dis = true; }
+    } else if (k.song && !c.fightSong) { why = k.songSrc === 'ear' ? V8T.fightEar : V8T.fightSong; dis = true; }
     f.disabled = dis; f.classList.toggle('run', run && !dis); $('v8FightText').textContent = text; $('v8FightWhy').textContent = why;
-    $('v8FightHint').textContent = k && !k.fight && !k.song && k.songSrc === 'none' ? V8T.noEar : V8T.fight;
+    $('v8FightHint').textContent = !c.fightSong && k && !k.fight && !k.song && k.songSrc === 'none' ? V8T.noEar : (settings.camMode ? V8T.fightCam + ' ' : '') + V8T.fight + (c.fightSong ? V8T.fightAny : V8T.fightBetween);
+    $('v8FightSong').classList.toggle('sel', c.fightSong); $('v8BossMusic').classList.toggle('sel', c.bossMusic); $('v8HandMoves').classList.toggle('sel', c.handMoves);
+    $('v8HandMovesHint').textContent = V8T.handMoves + ' ' + HANDM.map((a) => (L.keyLabel(keys[a]) || 'no key') + ' = ' + HANDL[a].toLowerCase()).join(', ') + '. ' + V8T.mouthMoves + ' ' + (L.keyLabel(keys.mouth) || 'no key') + ' = mouth missiles (a bigger volley with your mouth open), hold ' + (L.keyLabel(keys.hyper) || 'no key') + ' = charge the hyper beam, let go = fire (2 seconds to full, then 20 seconds until the next).';
     // votes
     const vk = L.keyLabel(keys.vote), voting = !!(k && k.vote && k.vote.active);
     $('v8Vote').textContent = voting ? V8T.voteStop + ' (' + k.vote.left + ' s)' : V8T.voteStart + (vk ? '  [' + vk + ']' : '');
@@ -1317,6 +1488,14 @@
   // ------------------------------------------------------------------ wiring
   build();
   buildV8();
+  wireGalaxy();
+  // V9 DECK: the deck's Galaxy pad (#dkGalaxy) and Hand effect switch (#dkHandFx) call these (js/v9-deck.js reads window.VTDeckHooks).
+  // The pad is his click: it switches the galaxy key back on if it was off, then calls the galaxy up (again: sends it away).
+  {
+    const H = window.VTDeckHooks = window.VTDeckHooks || {};
+    if (L.v9Shows('galaxy')) H.galaxy = { press: () => { if (!settings.mask || !live.on) return; if (!settings.galaxy.on) galaxySet({ on: true }); galaxyTap('galaxy'); }, why: () => (!settings.mask ? '' : !live.on ? GXT.off : !gxAck() ? GXT.wait : '') };
+    if (L.v9Shows('handfx')) H.handFx = { get: () => settings.handFx === true, set: (on) => handFxSet(on) };
+  }
   // V9 SHOW SIGN + LIVE OVERLAY: the cards get this page's settings, its send and its news (S and H never while a puppet-show key is being changed; a puppet-show key on S or H wins)
   if (EXT) EXT.mount({ settings, live, st, save, sendAvatar, claim, keyBusy: () => !!v8.keyWait, puppetKey: (code) => (!KILL.v8 && settings.v8 && settings.v8.on ? L.keyAction(settings.v8Keys, code) : '') });
   window.addEventListener('pointerdown', claim, true);
@@ -1407,5 +1586,5 @@
   loadGifts();
   window.__vt = { v8, v8Down, v8Up, v8Fight, v8Vote, v8Set, v8Ack, settings, live, st, panel, SAY, NOTE, FACE, REMOVE, SOUND, MODE, MASK, setMode, setMaskBg, setMaskViz, setGiftSounds, tryEffect, saveGifts, giftRows, onMaskRest, setOn, setCharacter, setBg, readFace, setPlace, resetPlace, setMaskColour, setColourMusic, setShuffle, shown, placeNow, who, atCard, touchCard, KILL, PLACE, COLOUR, SHUFFLE, sentence: () => sentence()[1], cls: () => sentence()[0], notes, tracker: tstate,
     // V9 CONTROL DECK (js/v9-deck.js): the window's own functions, so the deck sends exactly what this window sends
-    v8Eat, v8Cmd, showAck, showCmd, setMaskStyle, setHypeStyle, setCamMode, camAlignDo, setSmartCam, smartCamKeyTaken, claim, sendAvatar, save, render, renderV8, startMic, stopMic };
+    v8Eat, v8Cmd, hostReq, rollcallAck, themeCmd, showAck, showCmd, setMaskStyle, setHypeStyle, setCamMode, camAlignDo, setSmartCam, smartCamKeyTaken, claim, sendAvatar, save, render, renderV8, startMic, stopMic };
 })();

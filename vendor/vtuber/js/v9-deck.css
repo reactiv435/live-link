@@ -136,6 +136,12 @@
   #dk .dk-sw.on i { background: var(--crimson); border-color: var(--crimson-hi); box-shadow: 0 0 .8rem var(--crimson-glow); }
   #dk .dk-sw.on i::after { left: 1.28rem; background: #fff; }
   #dk .dk-sw:hover { border-color: rgba(255, 236, 228, .4); }
+  /* the FIGHT zone's three switches in ONE row (v9-boss: a second row cut the zone off at 1366x768): compact, two lines at most */
+  #dk .dk-fsw .dk-sw { gap: .35rem; padding: .3rem .45rem; }
+  #dk .dk-fsw .dk-sw > span:first-child { font-size: .8rem; letter-spacing: .02em; }
+  #dk .dk-fsw .dk-sw i { width: 2rem; height: 1.15rem; }
+  #dk .dk-fsw .dk-sw i::after { width: .85rem; height: .85rem; margin-top: -.425rem; }
+  #dk .dk-fsw .dk-sw.on i::after { left: 1.03rem; }
   #dk .dk-mini { padding: 0 .7rem; border-radius: .55rem; border: 1px solid var(--edge); background: rgba(0, 0, 0, .35); font-weight: 700; font-size: .84rem; letter-spacing: .12em; text-transform: uppercase; display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; min-height: 2.3rem; }
   #dk .dk-mini:hover { background: rgba(255, 238, 230, .1); }
   #dk .dk-mini.on { background: var(--crimson); border-color: var(--crimson-hi); color: #fff; }
@@ -176,6 +182,26 @@
   #dk .dk-eatline i { width: .6rem; height: .6rem; border-radius: 50%; background: #fff; box-shadow: 0 0 .6rem #fff; flex: 0 0 auto; }
   #dk .dk-eatline[data-s=wait] i { background: transparent; border: 2px solid var(--amber); box-shadow: none; }
   #dk .dk-eatline[data-s=wait] { color: #ffe9c2; }
+  /* V9 ROLL CALL: its pad sits beside Eat it (the same row, no new height); a chrome ring with a check, the 90 s ring
+     runs down on it while the board is on stream */
+  #dk .dk-blk.dk-eatrow { flex-direction: row; align-items: stretch; gap: .5rem; }
+  #dk .dk-eatrow > #dkEat { flex: 1 1 0; min-width: 0; }
+  #dk .dk-rollcall { flex: 0 0 auto; width: 12.2rem; flex-direction: row; align-items: center; gap: .6rem; padding: .5rem .7rem; border-color: rgba(255, 236, 228, .48);
+    background: radial-gradient(130% 150% at 12% 15%, rgba(255, 240, 232, .22), rgba(224, 31, 61, .14) 46%, rgba(0, 0, 0, .38)); }
+  #dk .dk-rollcall .dk-rcico { flex: 0 0 auto; width: 2.7rem; height: 2.7rem; color: var(--chrome-lo); filter: drop-shadow(0 0 .45rem rgba(255, 74, 99, .55)); }
+  #dk .dk-rollcall .dk-rcico svg { display: block; width: 100%; height: 100%; }
+  #dk .dk-rollcall .dk-rcarc { stroke-dashoffset: calc(1 - var(--rcf, 0)); transition: stroke-dashoffset .3s linear; }
+  #dk .dk-rollcall .dk-rct { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+  #dk .dk-rollcall .dk-rct b { font-size: 1.12rem; letter-spacing: .12em; white-space: nowrap; }
+  #dk .dk-rollcall .dk-rct small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #dk .dk-rollcall.on { border-color: var(--crimson-hi); background: linear-gradient(180deg, rgba(255, 110, 130, .5), rgba(224, 31, 61, .34) 55%, rgba(124, 16, 34, .5)); box-shadow: 0 0 1.2rem rgba(224, 31, 61, .55), inset 0 1px 0 rgba(255, 255, 255, .3); }
+  #dk .dk-pad.dk-rollcall.on:disabled, #dk .dk-pad.dk-rollcall.dk-ask:disabled { opacity: 1; filter: none; }
+  #dk .dk-rollcall.on small, #dk .dk-rollcall.dk-ask small { color: #fff; font-family: var(--num); letter-spacing: .06em; }
+  #dk .dk-rollcall.dk-ask .dk-rcico { animation: dk-spin 1.2s linear infinite; }
+  /* V9 MELT: the "Melt 30 s" pad rides the roll call pad's shape; molten orange when it is on (never greyed then: a tap reforms) */
+  #dk .dk-melt { width: 12.6rem; }
+  #dk .dk-melt.dk-ask .dk-rcico { animation: none; }
+  #dk .dk-melt.on { border-color: #ff9a3c; background: linear-gradient(180deg, rgba(255, 170, 70, .5), rgba(224, 60, 31, .36) 55%, rgba(110, 22, 14, .55)); box-shadow: 0 0 1.2rem rgba(255, 110, 40, .5), inset 0 1px 0 rgba(255, 236, 214, .3); }
 
   /* moves */
   #dk .dk-moves { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.5fr); gap: .4rem; }
@@ -205,7 +231,7 @@
   #dk .dk-pad.down .dk-charge i { width: 100%; transition: width 1.6s linear; }
 
   /* ---------- looks strip ---------- */
-  #dk .dk-looks { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: .7rem; padding: .5rem .7rem .55rem; height: 9.1rem; }
+  #dk .dk-looks { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: .7rem; padding: .5rem .7rem .55rem; height: 9.1rem; }
   #dk .dk-lgroup { display: flex; flex-direction: column; gap: .32rem; min-width: 0; }
   #dk .dk-lgroup > .dk-lbl { margin: 0; }
   #dk .dk-mon { height: 100%; aspect-ratio: 9 / 16; border-radius: .5rem; border: 1px solid rgba(255, 74, 99, .7); background: #000 center / cover no-repeat; position: relative; box-shadow: 0 0 1rem rgba(224, 31, 61, .4); overflow: hidden; }
@@ -403,6 +429,10 @@
   #dk .dk-tfblk { --max: 10.5rem; }
   #dk .dk-atkblk { --max: 21rem; }
   #dk #dkAtk { flex: 1 1 auto; grid-auto-rows: 1fr; }
+  /* (v9-boss, the deck check at 1366x768: with the attacks live the FIGHT zone was 24-29 px too tall) the 1fr rows made every
+     row as tall as the Hyper beam's (its line and charge bar) and the block could not shrink under that: now it may, each row
+     keeps its own content's height and the rows still share any room left over */
+  #dk .dk-atkblk, #dk #dkAtk { min-height: 0; }
   #dk #dkAtk .dk-wide { grid-column: 1 / -1; }
   #dk .dk-chips.hype.dk-amt { grid-template-columns: repeat(3, auto); }
   #dk #dkBarsPick { flex: 0 0 58%; }
@@ -427,3 +457,28 @@
 /* the classic window (html without dk-on): one small way back to the deck, bottom right */
 #dkOpen { position: fixed; right: 12px; bottom: 12px; z-index: 50; border: 1px solid #ff6a80; background: linear-gradient(180deg, #3a0f17, #1d0a0d); color: #fff; border-radius: 10px; padding: 9px 14px; font: 700 13px/1.2 "Segoe UI", system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; box-shadow: 0 0 16px #e01f3d55; cursor: pointer; }
 #dkOpen:hover { border-color: #fff; }
+
+/* V9 COLOURS (Saturday show pack): the six colour themes, the strobe switch and its intensity, in the LOOKS strip.
+   One tap each. A theme's button wears its own colour (--c, from js/v9/theme.js); black, crimson and chrome round it. */
+#dk .dk-themerow { display: flex; gap: .55rem; flex: 1 1 auto; min-height: 0; }
+#dk .dk-themes { display: grid; grid-template-columns: repeat(3, minmax(4.6rem, 1fr)); grid-auto-rows: 1fr; gap: .32rem; flex: 1 1 auto; min-height: 0; }
+#dk .dk-themes button { position: relative; display: flex; align-items: center; gap: .4rem; min-height: 1.9rem; padding: 0 .5rem 0 .42rem; border-radius: .5rem; overflow: hidden; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--c) 46%, rgba(255, 236, 228, .12)); background: linear-gradient(100deg, color-mix(in srgb, var(--c) 30%, #140b09) 0%, #140b09 72%);
+  font: 700 .8rem/1 var(--label); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); transition: border-color .15s, box-shadow .15s, background .15s; }
+#dk .dk-themes button i { flex: 0 0 auto; width: .78rem; height: .78rem; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffffff 0%, var(--c) 46%, color-mix(in srgb, var(--c) 55%, #000000) 100%); box-shadow: 0 0 .5rem color-mix(in srgb, var(--c) 70%, transparent); }
+#dk .dk-themes button span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#dk .dk-themes button:hover { border-color: var(--c); }
+#dk .dk-themes button.on { color: #ffffff; border-color: var(--c); background: linear-gradient(100deg, color-mix(in srgb, var(--c) 62%, #140b09) 0%, color-mix(in srgb, var(--c) 16%, #140b09) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 0 0 1px rgba(255, 255, 255, .5), 0 0 1rem color-mix(in srgb, var(--c) 60%, transparent); }
+#dk .dk-themes button.on i { box-shadow: 0 0 .7rem var(--c), 0 0 0 2px rgba(255, 255, 255, .85); }
+#dk .dk-themes button:disabled { opacity: .45; cursor: default; }
+#dk .dk-strobe { display: flex; flex-direction: column; gap: .3rem; flex: 0 0 9.4rem; min-width: 0; }
+#dk .dk-strobe .dk-sw { min-height: 2.15rem; padding: .2rem .5rem; }
+#dk .dk-strobeamt { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+#dk .dk-strobeamt > span { display: flex; justify-content: space-between; font: 600 .74rem/1.1 var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+#dk .dk-strobeamt > span b { font: 800 .86rem/1 var(--num); color: var(--ink); letter-spacing: .04em; }
+#dk .dk-strobeamt input.dk-range { height: 1.3rem; }
+/* the theme's and the strobe's window keys ([ ] and the backslash): small chips, like the other show keys */
+#dk .dk-themeg > .dk-lbl .dk-k { height: 1.15rem; padding: 0 .32rem; font-size: .74rem; }
+#dk .dk-strobe .dk-sw .dk-k { flex: 0 0 auto; height: 1.15rem; padding: 0 .3rem; font-size: .74rem; }
+@media (max-width: 999px) { #dk .dk-looks .dk-themeg { min-width: 25rem; } }

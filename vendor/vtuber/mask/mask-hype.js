@@ -477,7 +477,7 @@
     /** a placeholder picture (a letter on a coloured disc): what is drawn when a viewer's own picture is not there */
     function placeholder(x, name, ox) {
       const key = String(name || '?'); let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-      const hue = [18, 32, 44, 350, 8, 200, 150, 280, 60, 320][h % 10], hue2 = (hue + 40 + (h >> 4) % 60) % 360;
+      const hue = (340 + h % 53) % 360, hue2 = (340 + (h % 53 + 6 + (h >>> 6) % 20) % 69) % 360;      // warm only, both stops (crimson 340 .. gold 48), varied per name: brand fix Dec 3
       const g = x.createLinearGradient(ox, 0, ox + 128, 128); g.addColorStop(0, 'hsl(' + hue + ',78%,56%)'); g.addColorStop(1, 'hsl(' + hue2 + ',70%,26%)');
       x.fillStyle = g; x.fillRect(ox, 0, 128, 128);
       x.fillStyle = 'rgba(255,255,255,0.95)'; x.font = '700 66px Bahnschrift, "Segoe UI", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(key.replace(/^@/, '').charAt(0).toUpperCase() || '?', ox + 64, 70);

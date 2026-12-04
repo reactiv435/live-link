@@ -144,7 +144,9 @@
       .then(([meta, buf]) => { FILES.hand = { meta, buf }; }).catch(fail);
     return (FILES.asked = Promise.all([a, b]).then(() => FILES));
   }
-  root.VTQuantumFlowAssets = { preload, files: FILES };
+  // GALAXY LOOK R2: the hand's shaders too (read only), so the galaxy (js/v9/fx-galaxy.js) draws THESE obsidian hands
+  // rather than drawn outline hands of its own. Nothing here changes how Quantum Flow draws.
+  root.VTQuantumFlowAssets = { preload, files: FILES, shaders: { VS_HM, FS_HM, FS_HD } };
 
   function make({ rnd, A, G }) {
     const gl = G.gl, QS = root.VTQuantumStream, SPR = root.VTStreamSprite, SKIN = root.VTHandSkin;

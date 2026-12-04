@@ -22,7 +22,8 @@
 //   const dir = VTBeat.createDirector({ amount: 'normal', seed: 1 });
 //   const acts = dir.step(k, ctx);      // null, or [{ set: 'bg' | 'viz' | 'mode' | 'colour', value }]
 //   ctx = { kind: 'mask' | 'hero', busy (a gift ordeal is playing), mode, home (the mode he chose himself), viz, bg,
-//           colour, bgs: [...], vizs: [...], colours: [...] or null (he picked a colour: it is never shuffled) }
+//           colour, bgs: [...], vizs: [...], colours: [...] or null (he picked a colour: it is never shuffled),
+//           themeLock (V9 COLOURS: a colour theme is picked: the colour is left alone, the rest still changes) }
 // Its rules: only on a bar line the clock calls a phrase line (or on a drop / new section); never while `busy`; never
 // while silent or without a beat; a value is never chosen twice in a row, and not the one before the last either when
 // there are three or more to choose from. While the song has not shown its phrase lines yet it makes one change on
@@ -335,7 +336,7 @@
         // the things that can change now, in turn (so the same thing is not the only one that ever changes)
         const things = [];
         if (Array.isArray(ctx.bgs) && ctx.bgs.length > 1) things.push(['bg', ctx.bgs, ctx.bg]);
-        if (Array.isArray(ctx.colours) && ctx.colours.length > 1) things.push(['colour', ctx.colours, ctx.colour]);
+        if (Array.isArray(ctx.colours) && ctx.colours.length > 1 && !ctx.themeLock) things.push(['colour', ctx.colours, ctx.colour]);
         if (vizShows && Array.isArray(ctx.vizs) && ctx.vizs.length > 1) things.push(['viz', ctx.vizs, ctx.viz]);
         const want = big ? things.length : Math.max(flipped ? A.count[0] - 1 : A.count[0], Math.min(things.length, A.count[0] + Math.floor(rand() * (A.count[1] - A.count[0] + 1)) - (flipped ? 1 : 0)));
         // going into the Visualizer always shows a new formation

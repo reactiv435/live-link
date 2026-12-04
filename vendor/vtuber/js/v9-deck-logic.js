@@ -98,30 +98,38 @@
    *   window.VTDeckHooks.galaxy    = { press() }      (v9-galaxy: the window-side call; LIVE Link sends control tap 'galaxy')
    *   window.VTDeckHooks.handFx    = { get(): bool, set(on) }    (v9-hands: Particle Play is not wired into the show yet)
    * The deck also follows these by themselves once merged (no hook needed): the boss attacks (VTShow.HAND_MOVES and the
-   * keys swat / blast / laser / mouth / hyper in L.V8_ACTIONS), #v8FightSong / #v8HandMoves, countdown music (#showMusic,
+   * keys swat / blast / laser / mouth / hyper in L.V8_ACTIONS), #v8FightSong / #v8HandMoves / #v8BossMusic, countdown music (#showMusic,
    * #showVol, #showMusicFade), the show sign and the live overlay (URL) (#signOn, #signShow, #overlayOn, #overlayShow,
    * #signCard, #overlayCard: ruling R31, the sign branch's URL frame is 'overlay'; 'hype' is only the Aura to Nebula
    * meter), new Mask styles (L.maskStylesOffered()), new backgrounds (L.MASK_BACKGROUNDS / the Mask's own list), new
    * votes (VTShow.VOTES), a countdown "tap" test (a 'tap' kind in the window's Try buttons).
    */
   const HOOKS = Object.freeze({
-    transform: 'Shatter and Portal come with the transforms update. Scan line is the one that runs today.',
-    galaxy: 'Galaxy Hands comes with the galaxy update (LIVE Link Ctrl+Alt+9 then calls it up).',
-    handFx: 'Hand effect (catch and throw particles) is not in the show yet.',
+    transform: 'Scan line plays on every change of face; the VTuber window\'s Transform picker sets the others.',
+    galaxy: 'Galaxy Hands: the VTuber window did not start it. Close and open the VTuber window.',
+    handFx: 'Hand effect: the VTuber window did not start it. Close and open the VTuber window.',
   });
-  /** why a control of a feature that is not in this build is greyed (one line, plain words) */
+  /** why a control is greyed (one line, plain words). (V9 PACK, Dec 3, the release gate: countdown music, the show sign, the
+   *  overlay and the smart camera are all in this build, so a missing one means the window did not start it: the line says what
+   *  to do, never a release word. `boss` is the boss-fight line's own row, left to its merge)
+   *  (V9 PACK, Dec 3, + v9-boss 9ab7703: the boss fight is in this build too: its line says what to do, like the others) */
   const WAITS = Object.freeze({
-    boss: 'The attacks come with the boss-fight update.',
-    cdMusic: 'Countdown music comes with the countdown-music update.',
-    sign: 'The show sign comes with the show-sign update.',
-    overlay: 'The live overlay (URL) comes with the show-sign update.',
-    smartcam: 'Not in this build.',
+    boss: 'The boss fight: the VTuber window did not start it. Close and open the VTuber window.',
+    cdMusic: 'Countdown music: the VTuber window did not start it. Close and open the VTuber window.',
+    sign: 'The show sign: the VTuber window did not start it. Close and open the VTuber window.',
+    overlay: 'The live overlay (URL): the VTuber window did not start it. Close and open the VTuber window.',
+    smartcam: 'The smart camera: the VTuber window did not start it. Close and open the VTuber window.',
     mask: 'This is the Mask\'s: pick MASK at the top.',
     v8off: 'The Puppet show switch is off.',
     camMode: 'Camera mode is on: the countdown and the transform need the Mask.',
   });
 
-  // INVENTORY: every row of CONTROL-INVENTORY.md (110), where it sits on the deck and what it drives in the window.
+  // INVENTORY: every row of CONTROL-INVENTORY.md (110) + the roll call's two (111-112), where it sits on the deck and what it drives in the window.
+  // (V9 PACK, Dec 3: + the deck's other later rows, 113-115: the colour themes and the strobe (V9 COLOURS; 111-113 on its branch,
+  // renumbered after the roll call's two, which keep 111-112))
+  // (V9 PACK, Dec 3: + V9 GIFT MISSILES' two, 116-117: the window's own switch and slider, in SETTINGS > Gifts. On its branch they
+  // were 111-112 ("rows 111-112 came after it (V9 gift missiles, Saturday Show Pack task 3: the window's own switch and slider, in
+  // SETTINGS > Gifts)"); renumbered after the roll call's 111-112 and the colours' 113-115; 118 stays the boss's)
   //   place: TOP | PRE | AIR | FIGHT | LOOKS | STATUS | SET:<tab>
   //   deck:  the deck's element (a CSS selector)
   //   via:   '#id ...'   the window's own control (the deck presses it: the same handler, message, setting, key)
@@ -192,8 +200,8 @@
     R(57, 'LOOKS', '#dkFaces [data-style="classic"]', '#maskStyles [data-style="classic"]'),
     R(58, 'LOOKS', '#dkFaces [data-style="core"]', '#maskStyles [data-style="core"]'),
     R(59, 'LOOKS', '#dkFaces [data-style="quantum"]', '#maskStyles [data-style="quantum"]'),
-    R(60, 'LOOKS', '#dkFaces [data-style="matrix"]', '#maskStyles [data-style="matrix"]', 'v9-matrix'),
-    R(61, 'LOOKS', '#dkFaces [data-style="ethereal"]', '#maskStyles [data-style="ethereal"]', 'v9-ethereal'),
+    R(60, 'LOOKS', '#dkFaces [data-style="matrix"]', '#maskStyles [data-style="matrix"]'),
+    R(61, 'LOOKS', '#dkFaces [data-style="ethereal"]', '#maskStyles [data-style="ethereal"]'),
     R(62, 'LOOKS', '#dkFaces [data-face]', 'fn:setHeroFace'),
     R(63, 'LOOKS', '#dkBgs [data-bg]', '#maskBgs [data-bg]'),
     R(64, 'LOOKS', '#dkBgs [data-bg]', '#maskBgs [data-bg]', 'v9-backgrounds: the list follows L.MASK_BACKGROUNDS'),
@@ -243,6 +251,20 @@
     R(108, 'SET:gifts', '#gifts', 'moved #gifts'),
     R(109, 'SET:try', '#tries', 'moved #tries'),
     R(110, 'SET:try', '#tries', 'moved #tries', 'v9-countdown: a "tap" kind in the Try buttons'),
+    // V9 ROLL CALL (not in CONTROL-INVENTORY.md: new with the deck): the one-click pad, and its off switch (fix round 1)
+    R(111, 'AIR', '#dkRollcall', 'fn:hostReq'),
+    R(112, 'SET:gifts', '#dkRcOn', 'deck'),
+    // V9 COLOURS (Saturday show pack; not in CONTROL-INVENTORY.md, which lists what the window had): new on the deck
+    // (V9 PACK, Dec 3: 111-113 on its branch; 113-115 here, after the roll call's 111-112)
+    R(113, 'LOOKS', '#dkThemes [data-theme]', 'fn:themeCmd'),
+    R(114, 'LOOKS', '#dkStrobe', 'fn:themeCmd'),
+    R(115, 'LOOKS', '#dkStrobeAmt', 'fn:themeCmd'),
+    // V9 GIFT MISSILES (Saturday show pack task 3; not in CONTROL-INVENTORY.md): the window's own switch and slider, moved into the drawer
+    // (V9 PACK, Dec 3: 111-112 on its branch; 116-117 here, after the roll call's 111-112 and the colours' 113-115)
+    R(116, 'SET:gifts', '#mslOn', 'moved #mslOn'),      // V9 GIFT MISSILES: Gift missiles (on by default)
+    R(117, 'SET:gifts', '#mslVol', 'moved #mslVol'),    // V9 GIFT MISSILES: Missile volume
+    R(118, 'FIGHT', '#dkBossMusic', '#v8BossMusic', 'v9-boss'),      // (added with v9-boss's "Boss music", Dec 3; R118 not R111: 111 is v9-missiles / v9-rollcall / v9-colors, the integrator renumbers: his song under a fight with no song on air)
+    R(119, 'AIR', '#dkMelt30', 'fn:v8Cmd'),             // V9 MELT (Dec 4): the 30-second melt, one tap; a tap while melted = the early reform (119: the next free row)
   ]);
 
   /** the classic nodes the SETTINGS drawer shows while the deck is up, by tab (moved back when Classic controls opens) */
@@ -255,7 +277,7 @@
     colours: ['colourCard'],
     sign: ['signCard'],
     overlay: ['overlayCard'],
-    gifts: ['giftSounds', 'giftsHint', 'gifts', 'giftAdd', 'giftsNote'],
+    gifts: ['giftSounds', 'mslCard', 'giftsHint', 'gifts', 'giftAdd', 'giftsNote'],
     try: ['tries', 'tryHint'],
   });
 
@@ -268,5 +290,46 @@
   }
   const HERO_FACE_HOLDS = Object.freeze([[0, 'until I change it'], [3000, '3 s'], [5000, '5 s'], [10000, '10 s']]);
 
-  return { STACK_BELOW, layoutFor, momentOf, openZoneFor, MOMENT_HOLD_MS, foldNew, foldTick, foldToggle, zoneOpen, ALERT_SHOW_MS, ALERT_HIDE_MS, alertNew, alertTick, clock, TABS, GLOBAL_KEYS, ATTACKS, TRANSFORMS, HOOKS, WAITS, INVENTORY, MOVED, heroFaceForKey, HERO_FACE_HOLDS };
+  /**
+   * V9 ROLL CALL: why the deck's Roll call button is greyed ('' = it can be pressed). LIVE Link runs the roll call with
+   * the site, so the button only works inside LIVE Link (`embedded`), with the avatar ON (the board is on the avatar
+   * page), and not while a board is already on stream (`running`, from the avatar page's answer).
+   */
+  function rollcallWhy({ embedded, on, running, off } = {}) {
+    if (!embedded) return 'Roll call needs LIVE Link: open VTuber from LIVE Link.';
+    if (off) return 'Roll call is switched off: SETTINGS > Gifts.';
+    if (!on) return 'Turn the avatar ON first.';
+    if (running) return 'A roll call is on stream now.';
+    return '';
+  }
+
+  /**
+   * V9 MELT: why the deck's "Melt 30 s" pad is greyed ('' = it can be pressed). Only the particle Masks melt; `ack` is what
+   * the avatar page says about it ({ on, phase, left, can, why }, mask/mask-live.js meltState), null = no answer.
+   * While a melt is on the pad is never greyed: a tap is the early reform.
+   */
+  const MELT_WHY = Object.freeze({ none: 'Only the particle Mask melts: pick a Mask look.', look: 'The 30 s melt is for the Classic Mask style.', visualizer: 'Switch back to the face first.', camera: 'Camera mode is on: the melt is for the Mask.', boss: 'A boss fight is on.', face: 'The Mask needs your face first.' });
+  function meltWhy({ on, ack } = {}) {
+    if (!on) return 'Turn the avatar ON first.';
+    if (!ack) return 'The Mask is loading.';
+    if (ack.on) return '';
+    if (ack.can) return '';
+    return MELT_WHY[ack.why] || MELT_WHY.none;
+  }
+  const MELT_HOLD = 30;      // seconds (mask/mask-melt.js MELT_HOLD: pinned together in tests/v9-melt.test.js)
+
+  /** V9 COLOURS: the colour theme's and the strobe's keys while this window is in front (both views). Never a letter or a
+   *  digit: the other show controls have those (the puppet show, the boss fight, the galaxy, the sign, the smart camera,
+   *  the hero faces), and a puppet key can be moved onto any of them, never onto these. */
+  const THEME_KEYS = Object.freeze({ next: Object.freeze({ code: 'BracketRight', label: ']' }), prev: Object.freeze({ code: 'BracketLeft', label: '[' }), strobe: Object.freeze({ code: 'Backslash', label: '\\' }) });
+  /** a key press -> 'next' | 'prev' | 'strobe' | '' (never with Ctrl / Alt / Meta, never a held key's repeat) */
+  function themeKey(e) {
+    if (!e || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return '';
+    for (const k of ['next', 'prev', 'strobe']) if (e.code === THEME_KEYS[k].code) return k;
+    return '';
+  }
+  /** the next (dir 1) or the one before (dir -1) in the table's order, round the ends; an unknown one counts as the first */
+  function stepTheme(ids, cur, dir) { const n = ids.length, i = Math.max(0, ids.indexOf(cur)); return n ? ids[((i + (dir < 0 ? -1 : 1)) % n + n) % n] : cur; }
+
+  return { rollcallWhy, meltWhy, MELT_WHY, MELT_HOLD, STACK_BELOW, layoutFor, momentOf, openZoneFor, MOMENT_HOLD_MS, foldNew, foldTick, foldToggle, zoneOpen, ALERT_SHOW_MS, ALERT_HIDE_MS, alertNew, alertTick, clock, TABS, GLOBAL_KEYS, ATTACKS, TRANSFORMS, HOOKS, WAITS, INVENTORY, MOVED, heroFaceForKey, HERO_FACE_HOLDS, THEME_KEYS, themeKey, stepTheme };
 });

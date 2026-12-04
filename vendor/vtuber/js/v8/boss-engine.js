@@ -30,7 +30,7 @@
   const SPOT_NAMES = Object.keys(SPOTS);
   const SPOT_WEIGHT = { forehead: 3, cheekL: 3, cheekR: 3, nose: 2, chin: 2, browL: 2, browR: 2, jawL: 2, jawR: 2, mouth: 1 };
   const MOUTH = SPOTS.mouth, EYES = [0, 0, 0.3];
-  const KEEP = { eaten: 0.4, hit: 0.6, dodged: 0.6, blocked: 0.4, blown: 0.7, lasered: 0.4, screamed: 0.5, burned: 0.5, slimed: 0.5, gulped: 1.0 };
+  const KEEP = { eaten: 0.4, hit: 0.6, dodged: 0.6, blocked: 0.4, blown: 0.7, lasered: 0.4, screamed: 0.5, burned: 0.5, slimed: 0.5, gulped: 1.0, swatted: 0.8, shot: 0.5, beamed: 0.5 };
 
   const DEFAULTS = {
     intro: 6,                    // s between "the fight is on" and the first missile
@@ -52,6 +52,18 @@
     fire: { cooldown: 20, fromU: 0.5, flat: 0.03, per: 0.005 },
     goo: { cooldown: 20, flat: 0.025, per: 0.005, slow: 0.45, slowFor: 5 },
     shield: { radius: 1.9 },
+    // V9 (the fight on his real face, V9-BOSS-FACE.md): his HANDS. A swat knocks one missile away (a hard one sends it back at CHAT:
+    // `back` x the damage); the palm blast is the shockwave fired from his palm, with its own cooldown; the face laser is charged, then
+    // takes out what is in the air (at most `max`) and hurts CHAT by how full the charge was.
+    swat: { fromU: 0.2, damage: 0.008, back: 2, every: 0.12 },
+    blast: { cooldown: 8 },
+    beam: { cooldown: 12, fromU: 0.1, max: 8, flat: 0.03, per: 0.006 },
+    // V9 (his note of Nov 26): MOUTH MISSILES, a volley out of his mouth (a closed mouth fires `closed`, a wide open one `open`): each takes out one
+    // missile in the air when it lands `flight` s later and hurts CHAT a little by itself. The HYPER BEAM: charged (the director holds the charge),
+    // it wipes EVERYTHING in the air and takes a big piece of CHAT's bar, by how full the charge was; a long cooldown, so chat can still win.
+    mouth: { cooldown: 2.5, closed: 3, open: 6, flight: 0.4, fromU: 0.1, per: 0.004, kill: 0.006 },
+    hyper: { cooldown: 20, flat: 0.12, per: 0.008 },
+    duringSong: false,           // V9: true = a fight may start and go on while a song plays (the song never ends it). false = between songs only, as V8.
     gift: { every: 3, queue: 12, cap: 1, over: 1, heavyPower: 3, heavyFlight: 3.8, swarm: 5, swarmPower: 0.9, strike: 0.10, strikeBig: 0.15, lock: 2.5, fire: 0.5, shielded: 0.25 },
     rubber: 0.8,                 // the side that is behind is hit less, the side in front more: x (1 +- rubber x the lead), kept
                                  // within 0.55 .. 1.6. A fight stays close and long enough to be a show; the better side still wins more.
@@ -88,7 +100,7 @@
     let credit = new Map();      // viewer id -> { viewer, damage, taps }
     let giftQueue = [], giftAt = -99, giftDamage = 0, rawBoss = 0, rawChat = 0;
     let fightAt = 0, lastShock = null, lastScream = null, laserAt = -99, laserTo = null, laserTarget = null, laserAuto = false, eatCount = 0, wasEating = false;
-    let special = { name: null, at: null, fire: -1e9, goo: -1e9 }, slowUntil = -99;
+    let special = { name: null, at: null, fire: -1e9, goo: -1e9, blast: -1e9, laser: -1e9, mouth: -1e9, hyper: -1e9, power: 0 }, slowUntil = -99, swatAt = -99, duringSong = !!P.duringSong, volleys = [];
     const resetRegions = () => { regions = {}; for (const k of SPOT_NAMES) regions[k] = 0; };
     resetRegions();
 
@@ -104,7 +116,7 @@
     function setSongPlaying(v, t) {
       song = !!v;
       // a song starts: a fight under way ends at once and the fuller bar wins; one still in its intro is called off
-      if (song && (phase === 'intro' || phase === 'fight')) { if (t != null) now = t; if (phase === 'intro') finish(null, 'song', null); else finish(bossHp >= chatHp ? 'boss' : 'chat', 'song', null); }
+      if (song && !duringSong && (phase === 'intro' || phase === 'fight')) { if (t != null) now = t; if (phase === 'intro') finish(null, 'song', null); else finish(bossHp >= chatHp ? 'boss' : 'chat', 'song', null); }
     }
 
     function tap(e, t) {
@@ -137,13 +149,13 @@
     function start(t) {
       now = t;
       if (phase !== 'idle') { push({ type: 'refused', reason: 'busy' }); return false; }
-      if (song) { push({ type: 'refused', reason: 'song' }); return false; }
+      if (song && !duringSong) { push({ type: 'refused', reason: 'song' }); return false; }
       phase = 'intro'; phaseAt = t;
       bossHp = chatHp = bossShown = chatShown = 1; stage = 'whole'; bossHit = bossHeal = chatHit = shake = 0;
       missiles = []; strikes = []; damage = []; resetRegions(); ending = null;
       pool = new Map(); poolTaps = 0; lastFace = new Map(); credit = new Map(); giftQueue = []; giftDamage = 0; giftAt = -99; rawBoss = rawChat = 0; poolHold = -99;
       lastShock = lastScream = null; laserAt = -99; laserTo = laserTarget = null; laserAuto = false; eatCount = 0; wasEating = false;
-      special = { name: null, at: null, fire: -1e9, goo: -1e9 }; slowUntil = -99;
+      special = { name: null, at: null, fire: -1e9, goo: -1e9, blast: -1e9, laser: -1e9, mouth: -1e9, hyper: -1e9, power: 0 }; slowUntil = -99; swatAt = -99; volleys = [];
       rollBuckets(t); rateRef = Math.max(P.rateFloor, tapRate(t));
       push({ type: 'fight-intro' });
       return true;
@@ -165,7 +177,7 @@
       for (const m of missiles) if (m.state === 'fly' || m.state === 'pulled') { if (winner === 'boss') { m.state = 'gulped'; m.at = now; m.from = m.pos; } else { m.state = 'gone'; } }
       missiles = missiles.filter((m) => m.state !== 'gone');
       strikes = [];
-      giftQueue = [];
+      giftQueue = []; volleys = [];
       push({ type: 'fight-end', winner, reason, finalBlow: finalBlow || null, top3: t3, length });
     }
 
@@ -264,17 +276,55 @@
     function takeOut(list, state) { let pw = 0; for (const m of list) { m.state = state; m.at = now; m.from = m.pos; pw += worth(m); } return pw; }
     const flying = (fromU = 0) => missiles.filter((m) => m.state === 'fly' && m.u >= fromU);
 
-    function specialMove(name, t) {
-      if (phase !== 'fight' || (name !== 'fire' && name !== 'goo')) return false;
-      if (t - special[name] < P[name].cooldown) return false;
+    function specialMove(name, t, power) {
+      if (phase !== 'fight' || !(name === 'fire' || name === 'goo' || name === 'blast' || name === 'laser' || name === 'mouth' || name === 'hyper')) return false;
+      const cd = name === 'laser' ? P.beam.cooldown : P[name].cooldown;
+      if (t - special[name] < cd) return false;
       now = t; special[name] = t; special.name = name; special.at = t;
-      // fire burns what is close to his head; goo slimes the raid further out and slows what is left
-      const hitList = name === 'fire' ? flying(P.fire.fromU) : flying(0).filter((m) => m.u < P.fire.fromU);
-      const pw = takeOut(hitList, name === 'fire' ? 'burned' : 'slimed');
-      if (name === 'goo') slowUntil = t + P.goo.slowFor;
-      const d = hurtChat(P[name].flat + P[name].per * pw, name);
-      push({ type: 'special', name, n: hitList.length, damage: d });
+      let hitList, d;
+      if (name === 'blast') {            // V9, the palm blast: the shockwave, fired from his palm (the same rule and numbers; the face's own shockwave keeps its own cooldown)
+        hitList = flying(P.shock.fromU); const pw = takeOut(hitList, 'blown'); lastShock = t;
+        d = hurtChat(P.shock.flat + P.shock.per * pw, 'blast');
+      } else if (name === 'laser') {     // V9, the charged face laser: what is furthest along goes first
+        const pwr = clamp(Number(power) || 1, 0.3, 1); special.power = pwr;
+        hitList = flying(P.beam.fromU).sort((x, y) => y.u - x.u).slice(0, P.beam.max); const pw = takeOut(hitList, 'lasered');
+        d = hurtChat((P.beam.flat + P.beam.per * pw) * pwr, 'beam');
+      } else if (name === 'mouth') {     // V9, mouth missiles: `power` = how open his mouth is (0..1). They land `flight` s from now (step).
+        const open = clamp(Number(power) || 0, 0, 1), n = Math.round(P.mouth.closed + (P.mouth.open - P.mouth.closed) * open);
+        const tg = flying(P.mouth.fromU).filter((m) => !m.marked).sort((x, y) => y.u - x.u).slice(0, n), shots = [];
+        for (let i = 0; i < n; i++) { const m = tg[i] || null; if (m) m.marked = true; shots.push({ target: m ? m.id : null, to: m ? m.pos.slice() : [(i % 2 ? 1 : -1) * (1.6 + rnd() * 2.4), 0.4 + rnd() * 2.6, 3 + rnd() * 2] }); }
+        volleys.push({ id: nextId++, at: t, land: t + P.mouth.flight, open, shots, done: false });
+        hitList = shots; d = 0; special.power = open;
+      } else if (name === 'hyper') {     // V9, the hyper beam: everything in the air is gone, and a big piece of CHAT's bar
+        const pwr = clamp(Number(power) || 1, 0.15, 1); special.power = pwr;
+        hitList = flying(0); const pw = takeOut(hitList, 'beamed');
+        d = hurtChat((P.hyper.flat + P.hyper.per * pw) * pwr, 'hyper');
+      } else {
+        // fire burns what is close to his head; goo slimes the raid further out and slows what is left
+        hitList = name === 'fire' ? flying(P.fire.fromU) : flying(0).filter((m) => m.u < P.fire.fromU);
+        const pw = takeOut(hitList, name === 'fire' ? 'burned' : 'slimed');
+        if (name === 'goo') slowUntil = t + P.goo.slowFor;
+        d = hurtChat(P[name].flat + P[name].per * pw, name);
+      }
+      push({ type: 'special', name, n: hitList.length, damage: d, ...(name === 'laser' || name === 'hyper' ? { power: special.power } : name === 'mouth' ? { open: special.power } : null) });
       return true;
+    }
+    /**
+     * V9: his hand knocks a missile out of the air. id = which one (null = the one closest to landing); o.dir = [x, y] the way
+     * the hand was moving (FACE space, any length), o.back = a hard swat: it flies back at CHAT for `swat.back` x the damage.
+     * -> the missile's id, or 0 when there was nothing to swat (not in a fight, not in the air yet, already taken out).
+     */
+    function swat(id, o, t) {
+      if (phase !== 'fight' || t - swatAt < P.swat.every) return 0;
+      const list = flying(P.swat.fromU); let m = null;
+      if (id == null) { for (const x of list) if (!m || x.u > m.u) m = x; } else m = list.find((x) => x.id === id) || null;
+      if (!m) return 0;
+      now = t; swatAt = t;
+      const dir = o && Array.isArray(o.dir) ? o.dir : [m.pos[0] < 0 ? -1 : 1, 0.4], l = Math.hypot(dir[0], dir[1]) || 1, back = !!(o && o.back);
+      m.state = 'swatted'; m.at = t; m.from = m.pos; m.dir = [dir[0] / l, dir[1] / l, 0]; m.back = back;
+      const d = hurtChat(P.swat.damage * worth(m) * (back ? P.swat.back : 1), back ? 'swat-back' : 'swat');
+      push({ type: 'swatted', id: m.id, viewer: m.viewer, back, pos: m.pos, damage: d });
+      return m.id;
     }
 
     function step(t, a) {
@@ -338,6 +388,16 @@
           }
         }
 
+        // ---- V9: his mouth missiles arrive: each takes its missile out of the air (if it is still there), all of them hurt CHAT a little
+        for (const v of volleys) {
+          if (v.done || t < v.land) continue;
+          v.done = true; const hit = [];
+          for (const sh of v.shots) { const m = sh.target != null ? missiles.find((x) => x.id === sh.target && x.state === 'fly') : null; if (m) hit.push(m); }
+          const pw = takeOut(hit, 'shot'), d = hurtChat(P.mouth.per * v.shots.length + P.mouth.kill * pw, 'mouth');
+          push({ type: 'volley-hit', id: v.id, n: v.shots.length, kills: hit.length, damage: d });
+        }
+        volleys = volleys.filter((v) => t - v.land < 0.6);
+
         // ---- the missiles move; what arrives lands, or does not
         const slow = t < slowUntil ? P.goo.slow : 1;
         for (const m of missiles) {
@@ -395,6 +455,7 @@
       for (const m of missiles) {
         const age = t - m.at;
         if (m.state === 'blown') m.pos = lerp3(m.from, m.start, clamp(age / KEEP.blown, 0, 1));
+        else if (m.state === 'swatted' && m.dir) m.pos = [m.from[0] + m.dir[0] * age * 6, m.from[1] + m.dir[1] * age * 6, m.from[2] + age * 3];
         else if (m.state === 'dodged' && m.dir) m.pos = [m.from[0] + m.dir[0] * age * 1.5, m.from[1] + m.dir[1] * age * 1.5, m.from[2] + m.dir[2] * age * 1.5 - age * 2];
         else if (m.state === 'gulped') { const kk = clamp(age / KEEP.gulped, 0, 1); m.pos = lerp3(m.from, MOUTH, kk * kk); }
       }
@@ -424,8 +485,9 @@
         prompt: phase === 'intro' || fighting ? 'Tap to attack!' : null,
         boss: { hp: bossHp, shown: bossShown, stage, hit: bossHit, heal: bossHeal, shake },
         chat: { hp: chatHp, shown: chatShown, hit: chatHit, tapRate: rate, tappers: tappersN },
-        missiles: missiles.map((m) => ({ id: m.id, kind: m.kind, viewer: m.viewer, power: m.power, size: m.size, start: m.start, ctrl: m.ctrl, target: m.target, u: clamp(m.u, 0, 1), pos: m.pos, spot: m.spot, eta: m.state === 'fly' ? Math.max(0, (1 - m.u) * m.dur / (t < slowUntil ? P.goo.slow : 1)) : 0, state: m.state, age: m.state === 'fly' ? Math.max(0, m.u) * m.dur : t - m.at, seed: m.seed })),
+        missiles: missiles.map((m) => ({ id: m.id, kind: m.kind, viewer: m.viewer, power: m.power, size: m.size, start: m.start, ctrl: m.ctrl, target: m.target, u: clamp(m.u, 0, 1), pos: m.pos, spot: m.spot, eta: m.state === 'fly' ? Math.max(0, (1 - m.u) * m.dur / (t < slowUntil ? P.goo.slow : 1)) : 0, state: m.state, age: m.state === 'fly' ? Math.max(0, m.u) * m.dur : t - m.at, seed: m.seed, ...(m.state === 'swatted' ? { back: !!m.back, dir: m.dir } : null) })),
         strikes: strikes.map((st) => ({ id: st.id, viewer: st.viewer, spot: st.spot, pos: st.pos, state: st.state, k: st.k, blocked: st.blocked })),
+        volleys: volleys.map((v) => ({ id: v.id, age: t - v.at, k: clamp((t - v.at) / (v.land - v.at), 0, 1), open: v.open, landed: v.done, shots: v.shots })),      // V9: his mouth missiles in the air (k 0..1 = on their way)
         damage, regions: Object.assign({}, regions),
         moves: {
           eat: { on: fighting && !!(A && A.eat.on), charge: A ? A.eat.charge : 0, mouth: MOUTH, radius: P.eat.radius },
@@ -434,7 +496,7 @@
           shockwave: { age: lastShock == null ? null : t - lastShock, ready: A ? A.shockwave.ready : true, cool: A ? A.shockwave.cool : 0 },
           laser: { on: fighting && !!((A && A.laser.on) || (laserAuto && laserTo)), auto: fighting && laserAuto, heat: A ? A.laser.heat : 0, overheated: A ? A.laser.overheated : false, to: fighting ? laserTo : null, target: fighting ? laserTarget : null },
           scream: { age: lastScream == null ? null : t - lastScream, ready: A ? A.scream.ready : true, cool: A ? A.scream.cool : 0 },
-          special: { name: special.name, age: special.at == null ? null : t - special.at, ready: { fire: t - special.fire >= P.fire.cooldown, goo: t - special.goo >= P.goo.cooldown }, cool: { fire: clamp(1 - (t - special.fire) / P.fire.cooldown, 0, 1), goo: clamp(1 - (t - special.goo) / P.goo.cooldown, 0, 1) } },
+          special: { name: special.name, age: special.at == null ? null : t - special.at, power: special.power, ready: { fire: t - special.fire >= P.fire.cooldown, goo: t - special.goo >= P.goo.cooldown, blast: t - special.blast >= P.blast.cooldown, laser: t - special.laser >= P.beam.cooldown, mouth: t - special.mouth >= P.mouth.cooldown, hyper: t - special.hyper >= P.hyper.cooldown }, cool: { fire: clamp(1 - (t - special.fire) / P.fire.cooldown, 0, 1), goo: clamp(1 - (t - special.goo) / P.goo.cooldown, 0, 1), blast: clamp(1 - (t - special.blast) / P.blast.cooldown, 0, 1), laser: clamp(1 - (t - special.laser) / P.beam.cooldown, 0, 1), mouth: clamp(1 - (t - special.mouth) / P.mouth.cooldown, 0, 1), hyper: clamp(1 - (t - special.hyper) / P.hyper.cooldown, 0, 1) } },
         },
         top: phase === 'idle' ? [] : top3(),
         ending: endOut,
@@ -442,7 +504,7 @@
       };
     }
 
-    return { step, start, stop, tap, gift, special: specialMove, setSongPlaying, get songPlaying() { return song; }, get phase() { return phase; }, params: P, debug: () => ({ rateRef, poolTaps, giftDamage, rawBoss, rawChat, handicap: [balance(1), balance(-1)] }) };
+    return { step, start, stop, tap, gift, special: specialMove, swat, setSongPlaying, setDuringSong(v) { duringSong = !!v; }, get duringSong() { return duringSong; }, get songPlaying() { return song; }, get phase() { return phase; }, params: P, debug: () => ({ rateRef, poolTaps, giftDamage, rawBoss, rawChat, handicap: [balance(1), balance(-1)] }) };
   }
 
   return { create, SPOTS, DEFAULTS };

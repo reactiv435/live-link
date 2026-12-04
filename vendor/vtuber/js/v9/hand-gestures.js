@@ -36,7 +36,7 @@
     hold: 2.0, fadeOut: 0.8, glide: 0.15, glideAfter: 0.10, reach: 0.30, crossFade: 0.3,
     leave: { hold: 0.25, fade: 0.35, edge: 0.10, bottom: 0.86, speed: 0.12 },
     gate: 0.22, voteTau: 0.5,
-    featTau: 0.07,                                  // s: the finger numbers are eased this much before a pose is read
+    featTau: 0.04,                                  // s: the finger numbers are eased this much before a pose is read (galaxy fix 1, B: was 0.07)
     dwell: 0.12,                                    // s a new pose must be seen before it counts
     fist: { in: 0.50, out: 0.64 },                  // mean straightness of the four fingers
     open: { in: 0.82, out: 0.66 },                  // the least straight of the four fingers
@@ -71,6 +71,7 @@
     if (lm.length < 21) return null;
     return lm.slice(0, 21).map((p) => (Array.isArray(p) ? [p[0], p[1], p[2] || 0] : [p.x, p.y, p.z || 0]));
   }
+  const points0 = points; points = (lm) => { let o = null; try { o = points0(lm); } catch (e) { /* a missing landmark */ } return o && o.every((q) => Number.isFinite(q[0] + q[1] + q[2])) ? o : null; };   // (GALAXY T6 FIX, I1, shared) a tracker glitch (NaN, Infinity, a missing landmark) is no detection: the hand takes the lost path (held 2 s); read in, one NaN stayed in the smoothing for good
   const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   const d2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
