@@ -110,6 +110,28 @@ function buildControl(action, name, at = Date.now()) {
 }
 
 // who a local event is from, in the v2 event's words (a v1 event ignores them)
+// V9 ROLL CALL (core/rollcall.js; the VTuber repo's js/mask-wire.js cleanRollcall takes exactly these, v 2 only):
+//   { v: 2, type: 'rollcall', phase: start | update | end | error, endsAt, present: [{ username, handle }], count, moved, status }
+//       endsAt = ms epoch (this PC's clock) or null; present = the WHOLE board (the newest 300) or null = not sent;
+//       status = one plain line (<= 120), '' = clear it, null = not sent
+//   { v: 2, type: 'linked', name: <the @handle>, text: <the site username> }
+// They go to a v2 VTuber like `show` / `control` (no TikTok LIVE needed: a roll call's end may come after a drop), on a
+// cap of their own (8 a second, the VTuber's own), so a busy show feed never costs the board its `end`.
+const ROLL_PHASES = ['start', 'update', 'end', 'error'];
+const ROLL_PER_S = 8;
+const ROLL_PRESENT_MAX = 300;
+/** a roll call event in the contract's shape, every field checked and clipped; null when it is not one */
+function buildRoll(type, x = {}) {
+  const num = (v, max) => { if (v === null || v === undefined || v === '') return null; const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : null; };
+  if (!x || typeof x !== 'object') return null;
+  if (type === 'linked') { const name = clip(x.name, 40); return name ? { v: 2, type, name, text: clip(x.text, 40) } : null; }
+  if (type !== 'rollcall' || !ROLL_PHASES.includes(x.phase)) return null;
+  const present = Array.isArray(x.present)
+    ? x.present.slice(-ROLL_PRESENT_MAX).filter((p) => p && typeof p === 'object').map((p) => ({ username: clip(p.username, 40), handle: clip(p.handle, 40) }))
+    : null;
+  return { v: 2, type, phase: x.phase, endsAt: num(x.endsAt, 1e14), present, count: num(x.count, 100000), moved: num(x.moved, 100000), status: typeof x.status === 'string' ? clip(x.status, 120) : null };
+}
+
 // (a gift's `userHandle` may be the display name, a fallback the site needs: only a real @id is passed on as the handle)
 const whoOf = (x) => ({ handle: 'handle' in x ? x.handle : x.userHandle, uid: x.userId, avatar: x.avatar });
 
@@ -139,6 +161,7 @@ class VtuberLink {
     this.crowd = 0;                 // v2 taps: taps that waited too long, to go out summed
     this.tapTimer = null; this.lastTapNamed = false;
     this.side = { at: -Infinity, n: 0 };   // show + control: their own cap
+    this.roll = { at: -Infinity, n: 0 };   // V9 roll call: its own cap
     this.said = null;               // the last thing logged: 'found' | 'lost' | null (one line per change)
     this.probing = false;
     this.probeTimer = null;
@@ -150,7 +173,7 @@ class VtuberLink {
     this.sweepTimer = null;
     this.follows = new Map();       // viewer -> when their follow was sent (memory only)
     this.rate = { gift: { at: -Infinity, n: 0 }, other: { at: -Infinity, n: 0 } };
-    this.stats = { probes: 0, sent: 0, failed: 0, dropped: 0, direct: 0, show: 0, control: 0 };
+    this.stats = { probes: 0, sent: 0, failed: 0, dropped: 0, direct: 0, show: 0, control: 0, roll: 0 };
     this.failedListener = new Set();
     this.stopped = false;
   }
@@ -427,6 +450,20 @@ class VtuberLink {
   sendShow(msg) { return msg && msg.v === 2 && msg.type === 'show' ? this._side(msg, 'show') : false; }
   /** C4: a key pressed in LIVE Link: action 'puppet' (name = goo | fire | melt | crack | eat), 'fight', 'vote', 'eat' (EAT IT: the song), 'tap' (name = galaxy), 'sign' or 'overlay' (V9). */
   sendControl(action, name) { return this._side(buildControl(action, name, this.now()), 'control'); }
+  /** V9 ROLL CALL: the board's events (buildRoll above) to a v2 VTuber; false when none listens or the cap is used up */
+  sendRoll(type, fields) {
+    const msg = buildRoll(type, fields);
+    if (!msg) return false;
+    const inApp = !this.stopped ? this._inApp() : null;
+    if (this.stopped || (!inApp && !this.ok) || this._v(inApp) < 2) return false;
+    const now = this.mono();
+    if (now - this.roll.at >= 1000) { this.roll.at = now; this.roll.n = 0; }
+    if (this.roll.n >= ROLL_PER_S || (!inApp && this.inFlight >= MAX_IN_FLIGHT)) { this.stats.dropped++; return false; }
+    this.roll.n++;
+    const took = this._out(msg, inApp);
+    if (took) this.stats.roll++;
+    return took;
+  }
   /** can a `show` / `control` message reach a VTuber right now? (the global keys are held only then; 2.3.1: TikTok or not) */
   get canControl() { const inApp = !this.stopped ? this._inApp() : null; return !this.stopped && (!!inApp || this.ok) && this._v(inApp) >= 2; }
 
@@ -464,4 +501,4 @@ class VtuberLink {
   }
 }
 
-module.exports = { VtuberLink, buildEvent, buildControl, PUPPET_MOVES, CONTROL_ACTIONS, TAPS, CROWD_AFTER_MS, DEFAULT_PORT, PATH, PROBE_EVERY_MS, LIKE_EVERY_MS, COMBO_QUIET_MS };
+module.exports = { VtuberLink, buildEvent, buildControl, buildRoll, ROLL_PHASES, PUPPET_MOVES, CONTROL_ACTIONS, TAPS, CROWD_AFTER_MS, DEFAULT_PORT, PATH, PROBE_EVERY_MS, LIKE_EVERY_MS, COMBO_QUIET_MS };
