@@ -45,7 +45,8 @@ const UID_RE = /^[0-9]{1,32}$/;            // the contract's tiktok_user_id (the
 const HANDLE_RE = /^[a-z0-9._]{1,24}$/;    // the contract's tiktok_handle, as the site keeps it (lower-case, no @)
 
 const LINES = {
-  notLive: 'Go LIVE on TikTok first: roll call reads your LIVE chat.',
+  // SHOW FIX 6 (Dec 4): "cause: what to do" (the VTuber board makes the two halves its end plate; it used to end on "could not finish")
+  notLive: 'Roll call works when your TikTok LIVE is on: go LIVE first.',
   notAnswering: 'ReactivVibe is not answering. Check-ins will catch up.',
   noStart: 'ReactivVibe did not answer: no roll call this time.',
   endFailed: 'ReactivVibe did not finish the roll call. Songs may move up a little later.',
@@ -83,6 +84,10 @@ function lineFor(http, body) {
 }
 /** offline or the site's own trouble: worth another try (a 503 `not_configured` is a refusal: roll call is off there) */
 const passing = (http, body) => (http === 0 || http >= 500) && !(body && body.error === 'not_configured');
+
+/** is a TikTok LIVE connected, by core/tiktok-link.js's state? 'reconnecting' counts: it is only ever reached from 'live' (a blip
+ *  mid-show), the site still runs the roll call and the check-ins flow again when the chat is back. SHOW FIX 6. */
+const liveNow = (state) => !!state && (state.status === 'live' || state.status === 'reconnecting');
 
 /**
  * opts: api(fn, body) -> Promise<{ http, body }> (never rejects in LIVE Link: core/api.js device(); a rejection here is
@@ -297,4 +302,4 @@ function createRollCall(opts = {}) {
   };
 }
 
-module.exports = { matchLinkCode, createRollCall, DURATION_MS, TICK_MS, END_LAG_MS, REFUSED_MS, ALIVE_MS, MAX_BATCH, MAX_TEXT, LINES };
+module.exports = { matchLinkCode, createRollCall, liveNow, DURATION_MS, TICK_MS, END_LAG_MS, REFUSED_MS, ALIVE_MS, MAX_BATCH, MAX_TEXT, LINES };

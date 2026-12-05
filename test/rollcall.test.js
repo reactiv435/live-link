@@ -681,3 +681,48 @@ test('main.js: the VTuber\'s request handler never throws (freeze class): a fail
   flaky.fn('rollcall-start'); flaky.fn('rollcall-start');
   assert.equal(flaky.calls.length, 2); assert.equal(flaky.logs.length, 1);
 });
+
+// ---------------------------------------------------------------- SHOW FIX 6 (Dec 4, the owner's test night)
+// "I clicked on roll call and it said roll call could not finish but I think that's because my show isn't live and then it closed."
+test('show fix 6: pressed with no TikTok LIVE on: the line says exactly that, "cause: what to do", at the start AND as the last word', async () => {
+  const { LINES } = require('../src/core/rollcall');
+  assert.equal(LINES.notLive, 'Roll call works when your TikTok LIVE is on: go LIVE first.');
+  assert.ok(LINES.notLive.length <= 120, 'the wire clips a line at 120');
+  const { c, s, sent, rc } = setup({ live: false });
+  rc.start();
+  assert.equal(sent[0].status, LINES.notLive);
+  await c.tick(REFUSED_MS + 100);
+  const last = sent[sent.length - 1];
+  assert.equal(last.phase, 'error'); assert.equal(last.status, LINES.notLive, 'the end carries the reason (the VTuber board makes it the end plate)');
+  assert.equal(s.calls.length, 0, 'the site is never asked');
+});
+test('show fix 6: "a TikTok LIVE is connected" holds through a reconnect blip mid-show (a press then must not say "go LIVE")', () => {
+  const { liveNow } = require('../src/core/rollcall');
+  assert.equal(typeof liveNow, 'function');
+  assert.equal(liveNow({ status: 'live' }), true);
+  assert.equal(liveNow({ status: 'reconnecting' }), true, 'the LIVE was on a moment ago: the site still runs the roll call, check-ins flow when the chat is back');
+  for (const st of ['idle', 'connecting', 'offline', 'error', '', undefined]) assert.equal(liveNow({ status: st }), false, String(st));
+  assert.equal(liveNow(null), false); assert.equal(liveNow(undefined), false);
+  const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/main.js'), 'utf8');
+  assert.match(main, /live: \(\) => !TEST_RUN && liveNow\(link\.state\)/, 'main.js asks it that way');
+});
+test('show fix 6: a whole live roll call, as the show will run it: board up, check-ins named on it, zero, the end with the songs moved', async () => {
+  const { c, s, sent, rc, phases } = setup({ handlers: (c) => ({
+    'live-link-rollcall-start': OK_START(c),
+    'live-link-rollcall-checkin': (b) => ({ http: 200, body: { present: [{ username: 'DJ One', tiktok_handle: 'viewer.one' }, { username: 'Two', tiktok_handle: 'viewer.two' }], present_count: 2 } }),
+    'live-link-rollcall-end': () => ({ http: 200, body: { present_count: 2, moved: 2 } }),
+  }) });
+  assert.equal(rc.start(), true);
+  assert.equal(sent[0].phase, 'start'); assert.equal(sent[0].status, '');
+  await c.tick(500);
+  say(rc, 'viewer.one', 'here'); say(rc, 'viewer.two', 'Two');
+  await c.tick(TICK_MS + 100);
+  const up = sent.filter((m) => m.phase === 'update' && m.present).pop();
+  assert.deepEqual(up.present.map((p) => p.handle), ['viewer.one', 'viewer.two']); assert.equal(up.count, 2);
+  await c.tick(DURATION_MS + END_LAG_MS + 1000);
+  const last = sent[sent.length - 1];
+  assert.equal(last.phase, 'end'); assert.equal(last.count, 2); assert.equal(last.moved, 2);
+  assert.ok(!phases().includes('error'), 'no error line anywhere on a good run: ' + phases().join(','));
+  assert.deepEqual(s.calls.map((x) => x.fn).filter((f, i, a) => a.indexOf(f) === i), ['live-link-rollcall-start', 'live-link-rollcall-checkin', 'live-link-rollcall-end']);
+  assert.equal(rc.status().running, false); assert.equal(c.timers.length, 0);
+});

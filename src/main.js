@@ -19,7 +19,7 @@ const { vtuberWindowSize, fitVtuberWindow } = require('./core/vtuber-window');
 const { ShowFeed } = require('./core/show-feed');
 const { PuppetKeys, puppetWanted, eatWanted, setKey: setPuppetKey, DEFAULT_KEYS: PUPPET_DEFAULT_KEYS, STREAM_DECK_KEYS } = require('./core/puppet-keys');
 const { coverHosts } = require('./core/pictures');
-const { createRollCall } = require('./core/rollcall');
+const { createRollCall, liveNow } = require('./core/rollcall');
 const { EventEmitter } = require('events');
 const SITE = require('./site-config.json');
 
@@ -576,7 +576,7 @@ app.whenReady().then(async () => {
   // TikTok chat feeds it (check-ins, and link codes at any time during a LIVE). A test run's site is its local stand-in.
   rollcall = createRollCall({
     api: (fn, body) => api.device(fn, body), send: (kind, fields) => vtuber.sendRoll(kind, fields),
-    live: () => !TEST_RUN && !!(link.state && link.state.status === 'live'), log,
+    live: () => !TEST_RUN && liveNow(link.state), log,
   });
   // (freeze class: a throw here is logged and dropped; it never reaches the VTuber host's message handler or the app)
   vtHost.on('request', (req) => { try { if (req === 'rollcall-start') rollcall.start(); } catch (e) { log('warn', `Roll call: the VTuber's request failed (${e && e.message || e})`); } });
