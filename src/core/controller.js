@@ -1103,7 +1103,7 @@ class Controller extends EventEmitter {
     // The site hides the username until it is verified, so check verification first.
     if (!s.verified) return { level: 'setup', text: 'One step left: verify your TikTok on your dashboard (LIVE Link tab, TikTok verification).' };
     if (!u) return { level: 'setup', text: 'Add your TikTok username on your dashboard (LIVE Link tab).' };
-    if (!s.enabled && !s.dryRun) return { level: 'setup', text: "Taps aren't switched on for your channel yet. Ryan switches them on after your test show; until then, Test mode (in Settings) lets you try everything." };
+    if (!s.enabled && !s.dryRun) return { level: 'setup', text: "Taps aren't switched on for your channel. Ryan switches them on after your test show; until then, Test mode (in Settings) lets you try everything." };
     if (s.siteError && !tk.error) return { level: 'warn', text: "Can't reach reactivvibeai.com right now. Taps still count and are sent when it's back." };
     if (s.pushRejected && tk.status === 'live' && this.now() - s.pushRejected.at < 60000) return { level: 'warn', text: 'The site turned down some tap data, so LIVE Link started counting again from now. If this keeps happening, send your log folder to support.' };
     const lost = s.lost ? 'Lost the connection to your LIVE. ' : '';
@@ -1146,7 +1146,7 @@ class Controller extends EventEmitter {
     rows.push(!paired ? { key: 'send', label: 'Sending taps', state: 'off', text: 'After this computer is approved.' }
       : s.enabled ? (s.dryRun ? { key: 'send', label: 'Sending taps', state: 'test', text: 'Test mode is on: taps are checked, nothing is added.' } : { key: 'send', label: 'Sending taps', state: 'done', text: 'On: taps fill your hype bar.' })
       : s.dryRun ? { key: 'send', label: 'Sending taps', state: 'test', text: 'Test mode: taps are checked, nothing is added.' }
-      : { key: 'send', label: 'Sending taps', state: 'off', text: 'Not switched on for your channel yet. Ryan switches it on after your test show; Test mode (Settings) lets you try it now.' });
+      : { key: 'send', label: 'Sending taps', state: 'off', text: 'Not switched on for your channel. Ryan switches it on after your test show; Test mode (Settings) lets you try it now.' });
     const running = this.link.running;
     let live;
     if (s.paused) live = { key: 'live', label: 'TikTok LIVE', state: 'off', text: 'Paused. Starts again when your next show starts, or press Resume.' };

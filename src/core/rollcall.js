@@ -57,7 +57,7 @@ const LINES = {
   host_suspended: 'This host account is paused on ReactivVibe.',
   live_link_disabled: 'LIVE Link is switched off for this host on ReactivVibe.',
   tiktok_unverified: 'Verify your TikTok on ReactivVibe to run a roll call.',
-  not_configured: 'Roll call is not switched on at ReactivVibe yet.',
+  not_configured: "Roll call isn't switched on for your account. Message ReactivVibe.",
   rollcall_not_found: 'ReactivVibe lost this roll call. Press Roll call again.',
 };
 

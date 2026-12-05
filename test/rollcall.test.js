@@ -726,3 +726,14 @@ test('show fix 6: a whole live roll call, as the show will run it: board up, che
   assert.deepEqual(s.calls.map((x) => x.fn).filter((f, i, a) => a.indexOf(f) === i), ['live-link-rollcall-start', 'live-link-rollcall-checkin', 'live-link-rollcall-end']);
   assert.equal(rc.status().running, false); assert.equal(c.timers.length, 0);
 });
+
+test('SHOW PACK INT-C: a 503 not_configured says it plainly, with no "yet" / "coming soon" anywhere on the stream lines (review I-1)', async () => {
+  const { c, sent, rc } = setup({ handlers: () => ({ 'live-link-rollcall-start': () => ({ http: 503, body: { error: 'not_configured' } }) }) });
+  rc.start(); await c.tick(0);
+  const err = sent.find((m) => m.phase === 'error');
+  assert.ok(err);
+  assert.equal(err.status, "Roll call isn't switched on for your account. Message ReactivVibe.");
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'core', 'rollcall.js'), 'utf8');
+  const lines = src.slice(src.indexOf('const LINES = {'), src.indexOf('};', src.indexOf('const LINES = {')));
+  assert.ok(!/\byet\b|coming soon/i.test(lines), 'no "yet" in the LINES table');
+});

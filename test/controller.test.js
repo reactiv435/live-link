@@ -97,7 +97,7 @@ test('dry run checks everything but credits nothing', async () => {
   const t = await setup({ autoApprove: true, enabled: false });
   await t.ctl.pair('TEST2345');
   assert.strictEqual(t.link.username, null, 'disabled + not dry run -> no TikTok');
-  assert.match(t.ctl.s.message.text, /switched on for your channel yet/);
+  assert.match(t.ctl.s.message.text, /switched on for your channel/);
   t.ctl.setDryRun(true);
   assert.strictEqual(t.link.username, 'test_host');
   t.link.goLive('R2');

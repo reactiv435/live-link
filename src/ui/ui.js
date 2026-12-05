@@ -207,7 +207,7 @@
   function renderGifts(s) {
     const G = s.gifts || { coins: 0, taps: 0, recent: [] };
     $('t-gifts').textContent = fmt(G.coins);
-    $('t-gifts-sub').textContent = !s.giftsEnabled ? 'coins \u00b7 not counted yet on your channel'
+    $('t-gifts-sub').textContent = !s.giftsEnabled ? 'coins \u00b7 not counted on your channel'
       : G.taps ? `coins \u00b7 +${fmt(G.taps)} hype` : 'coins';
     const items = $('gift-items');
     items.textContent = '';
@@ -296,7 +296,7 @@
     code_expired: 'That code has expired. Click "Get a pair code" on your dashboard for a new one.',
     too_many_attempts: 'Too many tries. Wait 10 minutes, then get a new code.',
     network: "Can't reach reactivvibeai.com. Check the internet and try again.",
-    not_found: "The site isn't ready for LIVE Link yet. Try again once it's switched on.",
+    not_found: "The site isn't ready for LIVE Link. Try again once it's switched on.",
   };
 
   // code box: letters and numbers only, shown as XXXX-XXXX
@@ -1068,7 +1068,7 @@
         steps: [
           { key: 'pc', label: 'This computer', state: 'done', text: 'Connected to ReactivVibeAI.' },
           { key: 'tt', label: 'TikTok account', state: 'todo', text: 'Not verified yet. Dashboard: LIVE Link tab, TikTok verification.', action: 'dashboard' },
-          { key: 'send', label: 'Sending taps', state: 'off', text: 'Not switched on for your channel yet. Ryan switches it on after your test show; Test mode (Settings) lets you try it now.' },
+          { key: 'send', label: 'Sending taps', state: 'off', text: 'Not switched on for your channel. Ryan switches it on after your test show; Test mode (Settings) lets you try it now.' },
           { key: 'live', label: 'TikTok LIVE', state: 'off', text: 'Starts watching once the steps above are done.' },
           { key: 'site', label: 'reactivvibeai.com', state: 'done', text: 'Connected.', at: Date.now() - 8000 },
         ] },
