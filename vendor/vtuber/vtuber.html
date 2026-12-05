@@ -196,6 +196,7 @@
 <!-- V9 CONTROL DECK (js/v9-deck.js): the one-screen deck over this same page. It shows unless he picked "Classic controls"
      (kept in this browser) or the address says ?deck=0; if the deck cannot start, today's layout shows, as always. -->
 <link rel="stylesheet" href="js/v9-deck.css">
+<link rel="stylesheet" href="js/v9-deck2.css">
 <script>(function(){var h=document.documentElement,v="";try{v=(JSON.parse(localStorage.getItem("vt-deck")||"{}")||{}).view;}catch(e){}if(v!=="classic"&&!/[?&]deck=0(?:&|$)/.test(location.search))h.classList.add("dk-on");document.addEventListener("DOMContentLoaded",function(){if(!window.VTDeck)h.classList.remove("dk-on");});})();</script>
 </head>
 <body>
@@ -490,6 +491,9 @@
 <!-- V9 COLOURS: the colour themes table (pure; the deck reads it) -->
 <script src="js/v9/theme.js"></script>
 <script src="js/v9-journey-deck.js"></script>      <!-- V9 JOURNEY: the Journey pad and the three visuals' pads (its own row on the deck; mounts when the page is ready, so it need not follow the deck) -->
+<!-- V9 DECK 2: the deck brought together: six tabs (LIVE is the front page), the picture picker, the "on now" strip, the key sheet, Reset show. It loads here and starts once the deck below is built; it MOVES the deck's own buttons into the tabs (same ids, messages and keys). ?deck2=0 = the deck as it was. -->
+<script src="js/v9-deck2-logic.js"></script>
+<script src="js/v9-deck2.js"></script>
 <script src="js/vtuber.js"></script>
 <!-- V9 CONTROL DECK: the deck drives the controls above (the same messages, settings and keys); "Classic controls" shows them as they are -->
 <script src="js/v9-deck-logic.js"></script>
