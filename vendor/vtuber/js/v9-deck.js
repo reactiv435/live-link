@@ -250,8 +250,8 @@
     for (const name of ['goo', 'fire']) if (MOVES.includes(name)) $('dkFightMoves').appendChild(movePad(name, name === 'fire' ? 'Fire head' : ''));
     const g = document.createElement('button'); g.className = 'dk-pad sm dk-galaxy'; g.id = 'dkGalaxy';
     g.title = 'Calls the galaxy up; again sends it away. Both fists = black hole. Burst open = supernova.';
-    g.innerHTML = '<b>Galaxy</b><small id="dkGalSub">fists = black hole · burst = supernova</small><span class="dk-keys"><span class="dk-k g" title="Works from any window (LIVE Link)">' + G.galaxy + '</span></span>';
-    g.addEventListener('click', () => { const h = hook('galaxy'); if (h && typeof h.press === 'function') { h.press(); say('Galaxy.'); } after(); });
+    g.innerHTML = '<b id="dkGalText">Galaxy</b><small id="dkGalSub">fists = black hole · burst = supernova</small><span class="dk-keys"><span class="dk-k g" title="Works from any window (LIVE Link)">' + G.galaxy + '</span></span>';
+    g.addEventListener('click', () => { const h = hook('galaxy'); if (h && typeof h.press === 'function') { const out = typeof h.out === 'function' && h.out(); h.press(); say(out ? 'Galaxy: sent away.' : 'Galaxy.'); } after(); });      // (SHOW FIX 1: the pad says which way the press went)
     // the show sign's show / hide, the window's own #signShow (the show-sign update), with LIVE Link's key (R28)
     const sg = document.createElement('button'); sg.className = 'dk-pad sm dk-signpad'; sg.id = 'dkSignPad';
     sg.innerHTML = '<b>Sign</b><small id="dkSignPadSub">show / hide</small><span class="dk-keys"><span class="dk-k g" title="Works from any window (LIVE Link; Stream Deck F22)">' + G.sign + '</span></span>';
@@ -265,7 +265,7 @@
       b.firstChild.textContent = a.label;
       if (a.kind === 'hold') {
         b.addEventListener('pointerdown', (e) => { if (e.button || b.disabled) return; try { b.setPointerCapture(e.pointerId); } catch (err) { /* no capture */ } b.classList.add('down'); hyperDown(); after(); });
-        for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { b.classList.remove('down'); hyperUp(); after(); });
+        for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) b.addEventListener(ev, () => { b.classList.remove('down'); hyperUp(); after(); });
         b.addEventListener('contextmenu', (e) => e.preventDefault());
       } else b.addEventListener('click', () => { atkTap(a.name); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); after(); });
       atk.appendChild(b);
@@ -285,12 +285,12 @@
   // ---------------------------------------------------------------- V9 ROLL CALL: one click, beside Eat it (ON AIR)
   // LIVE Link runs it with the site (the window's request, js/vtuber.js hostReq); the avatar page shows the 90 s board
   // and reports it back (st.maskAck.rollcall), so the pad greys while one is on stream. Greyed outside LIVE Link.
-  let rcAt = -1e9;
+  let rcAt = -1e9, rcSaid = '';
   {
     const rc = document.createElement('button'); rc.type = 'button'; rc.className = 'dk-pad dk-rollcall'; rc.id = 'dkRollcall';
     rc.innerHTML = '<span class="dk-rcico"><svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="16.5" stroke="currentColor" stroke-width="3" stroke-dasharray="2.2 2.1" opacity=".55"/><circle class="dk-rcarc" cx="20" cy="20" r="16.5" stroke="#ff4a63" stroke-width="3.4" stroke-linecap="round" pathLength="1" stroke-dasharray="1 1" transform="rotate(-90 20 20)"/><path d="M12.5 20.5 18 26 28 14.5" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>'
       + '<span class="dk-rct"><b>Roll call</b><small id="dkRollcallSub">90 s board</small></span>';
-    rc.addEventListener('click', () => { if (rc.disabled) return; rcAt = now(); vt.hostReq('rollcall-start'); say('Roll call: LIVE Link starts it (90 s).'); after(); });
+    rc.addEventListener('click', () => { if (rc.disabled) return; rcAt = now(); rcSaid = ''; vt.hostReq('rollcall-start'); say('Roll call: LIVE Link starts it (90 s).'); after(); });
     const eat = $('dkEat'), blk = eat && eat.parentNode;
     if (blk) { blk.classList.add('dk-eatrow'); blk.appendChild(rc); }
   }
@@ -298,14 +298,20 @@
   // The 30-second melt of the particle Mask (mask/mask-melt.js): he ends as a puddle on the floor that still talks, then
   // reforms. A tap while melted = the early reform. The avatar page reports it (st.maskAck.melt), so the pad lights, counts
   // the seconds down, and is greyed with the reason on a look that cannot melt.
-  let mlAt = -1e9;
+  let mlAt = -1e9, mlWant = -1e9;      // (SHOW FIX 3) mlWant = he tapped the melt on another style: Classic was pressed, the melt goes as soon as the Mask can
   {
     const ml = document.createElement('button'); ml.type = 'button'; ml.className = 'dk-pad dk-rollcall dk-melt'; ml.id = 'dkMelt30';
     ml.innerHTML = '<span class="dk-rcico"><svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="16.5" stroke="currentColor" stroke-width="3" opacity=".4"/><circle class="dk-rcarc" cx="20" cy="20" r="16.5" stroke="#ff7a2e" stroke-width="3.4" stroke-linecap="round" pathLength="1" stroke-dasharray="1 1" transform="rotate(-90 20 20)"/><path d="M20 9.5c3.6 5 6.2 8.3 6.2 12a6.2 6.2 0 0 1-12.4 0c0-3.7 2.6-7 6.2-12Z" fill="#ffb347" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M11 30.5h18" stroke="#ff4a63" stroke-width="3" stroke-linecap="round"/></svg></span>'
       + '<span class="dk-rct"><b>Melt 30 s</b><small id="dkMelt30Sub">puddle that talks</small></span>';
     ml.addEventListener('click', () => {
       if (ml.disabled) return;
-      const on = ml.classList.contains('on'); mlAt = now(); vt.v8Cmd({ action: 'melt30' });
+      const on = ml.classList.contains('on'), one = ml.dataset.one === '1';
+      if (!one) { mlAt = now(); vt.v8Cmd({ action: 'melt30' }); }
+      else {      // SHOW FIX 3: on Core / Quantum one tap = the Classic style, then the melt (sent by the refresh below when the Mask can)
+        if (pick('maskStyles', 'style', 'classic')) { mlWant = now(); say('Melt: switching the Mask to the Classic style, then he melts for 30 seconds.'); }
+        else say('Melt: pick the Classic face style on the Looks tab first.');
+        after(); return;
+      }
       say(on ? 'Melt: he pulls himself back together.' : 'Melt: 30 seconds as a puddle that still talks. Tap again to reform early.'); after();
     });
     const eat = $('dkEat'), blk = eat && eat.parentNode;
@@ -388,6 +394,7 @@
   // V9 COLOURS: the six themes (the table's, in its order), the strobe and its intensity. One click each; kept; sent the
   // window's own way (vt.themeCmd), and sent again when the avatar page says it shows something else (it was restarted).
   let themeSentAt = 0, themeLoaded = false;
+  const strobeSeen = { n: 0, at: -1e9 };                   // (SHOW FIX 2) the avatar page's flash count, and when it last went up
   const sendTheme = () => { if (!TH || !vt.themeCmd) return; themeSentAt = now(); vt.themeCmd(TH.message({ theme: pref.theme, strobe: pref.strobe, intensity: pref.intensity })); if (st.relay) themeLoaded = true; };
   function pickTheme(id) {
     pref.theme = TH.byId(id).id; savePref(); sendTheme();
@@ -705,6 +712,7 @@
       const rc = $('dkRollcall'); if (!rc) return;
       const ack = live.on && vt.rollcallAck ? vt.rollcallAck() : null, asked = !ack && now() - rcAt < 6000;
       sw($('dkRcOn'), S.rollcall !== false, '');
+      { const line = D.rollcallSays({ ack, said: rcSaid }); if (line) { rcSaid = line; say(line); } else if (ack && !ack.status) rcSaid = ''; }   // SHOW FIX 6: why it will not run (not live...), said once
       const why = D.rollcallWhy({ embedded: !!(vt.SAY && vt.SAY.embedded), on: !!live.on, running: !!ack, off: S.rollcall === false });
       DIS(rc, !!why || asked); C(rc, 'on', !!ack); C(rc, 'dk-ask', asked);
       const left = ack && ack.phase === 'run' ? Math.max(0, Math.min(90, Number(ack.left) || 0)) : 0;
@@ -717,12 +725,20 @@
       const ml = $('dkMelt30'); if (!ml) return;
       const ack = live.on && st.maskAck && now() - st.maskAckAt < 3500 ? st.maskAck.melt || null : null;
       const fresh = live.on && st.maskAck && now() - st.maskAckAt < 3500;
-      const why = D.meltWhy({ on: !!live.on, ack: fresh ? ack || { can: false, why: 'none' } : null }), on = !!(ack && ack.on), asked = !on && !why && now() - mlAt < 1500;
+      const one = D.meltOneClick({ on: !!live.on, ack }), going = mlWant > 0;
+      if (going) {      // SHOW FIX 3: Classic was pressed for him; the melt goes the moment the Mask says it can
+        const w = D.meltWait({ since: mlWant, now: now(), ack });
+        if (w === 'go') { mlWant = -1e9; mlAt = now(); vt.v8Cmd({ action: 'melt30' }); }
+        else if (w === 'done') mlWant = -1e9;
+        else if (w === 'late') { mlWant = -1e9; say('Melt: the Mask did not take the Classic style. Pick it on the Looks tab and tap Melt again.'); }
+      }
+      const why = one || going ? '' : D.meltWhy({ on: !!live.on, ack: fresh ? ack || { can: false, why: 'none' } : null }), on = !!(ack && ack.on), asked = !on && !why && (going || now() - mlAt < 1500);
+      ml.dataset.one = one && !going ? '1' : '';
       DIS(ml, !!why); C(ml, 'on', on); C(ml, 'dk-ask', asked); C(ml, 'dk-off', !!why);
       const left = on ? Math.max(0, Math.min(D.MELT_HOLD, Number(ack.left) || 0)) : 0;
       ml.style.setProperty('--rcf', String(on ? left / D.MELT_HOLD : 0));
-      padSub($('dkMelt30Sub'), on ? (ack.phase === 'reform' ? 'reforming' : left + ' s · tap to reform') : asked ? 'melting' : 'puddle that talks', on || asked ? '' : why);
-      TIP(ml, why || (on ? 'Tap: he reforms now.' : 'One tap: the Mask melts into a puddle on the floor that still talks, for 30 seconds, then reforms. Tap again to reform early. It also follows a Universe hit.'));
+      padSub($('dkMelt30Sub'), on ? (ack.phase === 'reform' ? 'reforming' : left + ' s · tap to reform') : asked ? 'melting' : one ? D.MELT_ONE_SUB : 'puddle that talks', on || asked ? '' : why);
+      TIP(ml, why || (on ? 'Tap: he reforms now.' : one ? D.MELT_ONE : 'One tap: the Mask melts into a puddle on the floor that still talks, for 30 seconds, then reforms. Tap again to reform early. It also follows a Universe hit.'));
     });
     guard('air', () => {
       const eatB = $('v8Eat'), el = L.eatLine({ on: live.on, ack: k8 });
@@ -769,8 +785,13 @@
       T($('dkMovesWhy'), v8Why || 'hold the button or the key'); C($('dkMovesWhy'), 'dk-why', !!v8Why);
       T($('dkFightMovesWhy'), v8Why || (k8 && k8.fight ? 'your attacks on chat now, 20 s apart' : 'in a fight these hit chat, 20 s apart')); C($('dkFightMovesWhy'), 'dk-why', !!v8Why);
       const gal = hook('galaxy'), galOk = !!gal && typeof gal.press === 'function', galWhy = !galOk ? D.HOOKS.galaxy : maskWhy || (typeof gal.why === 'function' ? String(gal.why() || '') : '');      // (V9 GALAXY: the hook may say why it cannot come now: the avatar is off, the Mask is not in OBS yet)
-      DIS($('dkGalaxy'), !!galWhy); padSub($('dkGalSub'), 'fists = black hole · burst = supernova', !galOk ? 'reopen the VTuber window' : galWhy);
-      TIP($('dkGalaxy'), galWhy || 'Calls the galaxy up; again sends it away. Both fists = black hole. Burst open = supernova.');
+      // (SHOW FIX 1, Dec 4: "I have no way of turning it off": the pad now SAYS when the galaxy is out, lit like a running pad, and
+      // what the next press does; a press that waits for a change to land says so.)
+      const galOut = galOk && !galWhy && typeof gal.out === 'function' ? gal.out() : '';
+      DIS($('dkGalaxy'), !!galWhy); C($('dkGalaxy'), 'on', !!galOut);
+      T($('dkGalText'), galOut ? 'Galaxy: OUT' : 'Galaxy');
+      padSub($('dkGalSub'), galOut === 'leaving' ? 'on its way out' : galOut ? 'press again to send it away' : 'fists = black hole · burst = supernova', !galOk ? 'reopen the VTuber window' : galWhy);
+      TIP($('dkGalaxy'), galWhy || (galOut ? 'The galaxy is out. Press again to send it away (it leaves as soon as a change it is in the middle of lands).' : 'Calls the galaxy up; again sends it away. Both fists = black hole. Burst open = supernova.'));
       const sgOn = $('signOn'), sgH = $('signShow');
       const sgWhy = !sgOn || !sgH ? W.sign : !S.mask && !shownEl(sgOn) ? W.mask : sgH.disabled ? 'Turn the show sign on first (PRE-SHOW).' : '';
       DIS($('dkSignPad'), !!sgWhy); padSub($('dkSignPadSub'), 'show / hide', sgWhy);
@@ -866,7 +887,11 @@
       C(sb, 'on', pref.strobe && !thWhy); DIS(sb, !!thWhy); DIS(sa, !!thWhy); sb.setAttribute('aria-pressed', String(!!pref.strobe));
       if (document.activeElement !== sa && sa.value !== String(pref.intensity)) sa.value = String(pref.intensity);
       paintRange(sa); T($('dkStrobeVal'), String(pref.intensity));
-      T($('dkStrobeSub'), pref.intensity <= 35 ? 'a colour wash' : pref.intensity < 75 ? 'wash + light hit' : 'full club hit');
+      // (SHOW FIX 2: the line says what the avatar page really does: flashing, no music heard, off over the camera)
+      { const pa = !thWhy && live.on && st.maskAck && now() - st.maskAckAt < 3500 ? st.maskAck : null, fa = pa && pa.theme ? pa.theme : null;
+        if (fa && typeof fa.flashes === 'number') { if (fa.flashes > strobeSeen.n) strobeSeen.at = now(); strobeSeen.n = fa.flashes; }
+        const rising = !!fa && now() - strobeSeen.at < 2000;
+        T($('dkStrobeSub'), D.strobeSays({ on: pref.strobe, intensity: pref.intensity, ack: fa, sound: pa ? pa.sound : '', rising, cam: !!S.camMode && !!S.mask })); }
       T($('dkThemeWhy'), thWhy ? 'the Mask\'s' : ''); C($('dkThemeWhy'), 'dk-why', !!thWhy); TIP($('dkThemes'), thWhy);
       // the avatar page tells what it shows (in its answers): when that is not what is picked here (OBS or the app was
       // started again), it is sent again; only from the window that is in charge, and not more than once in 2 s

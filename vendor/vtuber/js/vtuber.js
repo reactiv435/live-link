@@ -1496,7 +1496,7 @@
   // The pad is his click: it switches the galaxy key back on if it was off, then calls the galaxy up (again: sends it away).
   {
     const H = window.VTDeckHooks = window.VTDeckHooks || {};
-    if (L.v9Shows('galaxy')) H.galaxy = { press: () => { if (!settings.mask || !live.on) return; if (!settings.galaxy.on) galaxySet({ on: true }); galaxyTap('galaxy'); }, why: () => (!settings.mask ? '' : !live.on ? GXT.off : !gxAck() ? GXT.wait : '') };
+    if (L.v9Shows('galaxy')) H.galaxy = { press: () => { if (!settings.mask || !live.on) return; if (!settings.galaxy.on) galaxySet({ on: true }); galaxyTap('galaxy'); }, out: () => { const k = gxAck(); return k && k.form && k.form !== 'none' ? (k.leaving || k.phase === 'out' ? 'leaving' : 'out') : ''; }, why: () => (!settings.mask ? '' : !live.on ? GXT.off : !gxAck() ? GXT.wait : '') };
     if (L.v9Shows('handfx')) H.handFx = { get: () => settings.handFx === true, set: (on) => handFxSet(on) };
   }
   // V9 SHOW SIGN + LIVE OVERLAY: the cards get this page's settings, its send and its news (S and H never while a puppet-show key is being changed; a puppet-show key on S or H wins)

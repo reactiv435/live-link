@@ -151,12 +151,22 @@
     const n = (v && v.count) || 0, moved = (v && v.moved) || 0, kind = v && v.endKind;
     // the site never finished it (LIVE Link gave up, or no answer 15 s past zero): the songs are not known to have moved (the
     // site may still finish it on its side, as LIVE Link's own line says), so the plate claims nothing about them
-    if (kind === 'error' || kind === 'timeout') return n ? n + ' present: ' + (kind === 'error' ? 'songs not confirmed yet' : 'no answer from ReactivVibe') : 'Roll call could not finish';
+    if (kind === 'error' || kind === 'timeout') return n ? n + ' present: ' + (kind === 'error' ? 'songs not confirmed' : 'no answer from ReactivVibe') : 'Roll call could not finish';
     if (!n) return 'Nobody checked in this time';
     if (!moved) return n + ' present: no waiting songs to move';
     return n + ' present: ' + (n === 1 ? 'their song' : 'their songs') + ' moved up';
   }
-  const endParts = (v) => { const s = endLine(v), k = s.indexOf(': '); return k < 0 ? [s, v && (v.endKind === 'error' || v.endKind === 'timeout') ? '' : 'Link your TikTok to count next time'] : [s.slice(0, k), s.slice(k + 2)]; };
+  /** the end plate's two lines. SHOW FIX 6 (Dec 4): a roll call LIVE Link refused or gave up on, with nobody on it, ends on the
+   *  REASON LIVE Link gave (its last line), never on a bare "could not finish": "cause: what to do" is the plate as it is
+   *  ("Roll call works when your TikTok LIVE is on" / "go LIVE first"); any other line goes under the old words */
+  const endParts = (v) => {
+    const s = endLine(v), k = s.indexOf(': ');
+    if (v && v.endKind === 'error' && !v.count) {
+      const why = typeof v.status === 'string' ? v.status.trim().replace(/\.+$/, '') : '', c = why.indexOf(': ');
+      if (why) return c > 0 ? [why.slice(0, c), why.slice(c + 2)] : [s, why];
+    }
+    return k < 0 ? [s, v && (v.endKind === 'error' || v.endKind === 'timeout') ? '' : 'Link your TikTok to count next time'] : [s.slice(0, k), s.slice(k + 2)];
+  };
 
   // ------------------------------------------------------------------ the layer (avatar.html)
   const doc = root.document;
@@ -363,7 +373,7 @@
         + '<div class="rc-blk rc-hintbox"><div class="rc-hint">Already linked? Just type <b>HERE</b></div><div class="rc-stat"><i>!</i><span></span></div></div>'
         + '<div class="rc-blk rc-count"><small>PRESENT</small><b>0</b><u></u></div>'
         + '<div class="rc-blk rc-grid"></div><div class="rc-blk rc-wait"><span>WAITING FOR THE FIRST NAME</span></div>'
-        + '<div class="rc-blk rc-link"><div class="rc-qr"><img alt="" src="' + HERE + 'assets/v9/rollcall/link-qr.svg"></div><div class="rc-how"><small>NOT LINKED YET?</small><b>' + LINK_URL.replace(/\/(.*)$/, '/<wbr><i>$1</i>') + '</b><span>Get your code there, type it in this chat once, and your song moves up at every roll call.</span></div></div>'
+        + '<div class="rc-blk rc-link"><div class="rc-qr"><img alt="" src="' + HERE + 'assets/v9/rollcall/link-qr.svg"></div><div class="rc-how"><small>NOT LINKED?</small><b>' + LINK_URL.replace(/\/(.*)$/, '/<wbr><i>$1</i>') + '</b><span>Get your code there, type it in this chat once, and your song moves up at every roll call.</span></div></div>'
         + '<div class="rc-blk rc-fin"><em>0</em><div><b></b><span></span></div></div>'
         + '</div><div class="rc-blk rc-frame"></div>';
       doc.body.appendChild(el);
@@ -475,7 +485,7 @@
             fin.classList.toggle('solo', solo);
             fin.querySelector('b').textContent = solo ? parts[0] : 'PRESENT'; fin.querySelector('span').textContent = parts[1]; fin.querySelector('span').style.display = parts[1] ? '' : 'none';
             const digits = String(v.count).length;
-            fin.style.setProperty('--rc-fn', (digits > 2 ? 12.5 : 17) + 'em'); fin.style.setProperty('--rc-fb', (solo ? 4.6 : 6.6) + 'em');
+            fin.style.setProperty('--rc-fn', (digits > 2 ? 12.5 : 17) + 'em'); fin.style.setProperty('--rc-fb', (solo ? (parts[0].length > 30 ? 3.5 : 4.6) : 6.6) + 'em');   // (a long reason still fits the plate)
             el.classList.add('rc-done');
           }
           // the number counts up as the plate lands
@@ -520,10 +530,10 @@
       /** one frame now (the proof tools step the clock themselves) */
       draw() { if (el) draw(); },
       /** for the VTuber window (inside the Mask's answer): null while nothing is up */
-      status() { const v = model.view(now()); return v.on ? { on: true, phase: v.phase, left: v.left, count: v.count } : null; },
+      status() { const v = model.view(now()); return v.on ? { on: true, phase: v.phase, left: v.left, count: v.count, status: v.status || '' } : null; },   // (status: LIVE Link's line, for the deck: SHOW FIX 6)
     };
     return api;
   }
 
-  return { DURATION_MS, FALLBACK_MS, FALLBACK_CAP_MS, END_BEAT_MS, SHORT_BEAT_MS, EXIT_MS, TOAST_MS, TOAST_QUEUE, LINK_URL, PLACES, createModel, rowsFor, endLine, layer, createLayer: doc ? createLayer : null };
+  return { DURATION_MS, FALLBACK_MS, FALLBACK_CAP_MS, END_BEAT_MS, SHORT_BEAT_MS, EXIT_MS, TOAST_MS, TOAST_QUEUE, LINK_URL, PLACES, createModel, rowsFor, endLine, endParts, layer, createLayer: doc ? createLayer : null };
 });

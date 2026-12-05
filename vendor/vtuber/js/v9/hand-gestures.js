@@ -33,7 +33,9 @@
     // where it was, in its pose, for `hold` seconds, then fades slowly. Only a hand last seen at an edge of the picture
     // and moving out of it has LEFT and goes sooner. When it is found again near by it glides there (`glide` s, no snap);
     // found again far away (further than `reach`) it cross-fades (`crossFade` s) instead of sliding across the picture.
-    hold: 2.0, fadeOut: 0.8, glide: 0.15, glideAfter: 0.10, reach: 0.30, crossFade: 0.3,
+    // SHOW FIX 8 (Dec 4, his words now: "when my hands are not showing those hands got to disappear"): the hold was 2 s and the
+    // fade 0.8 s, so drawn hands and their effects stayed 2.8 s after he took his hands away. A blink is still bridged (0.4 s).
+    hold: 0.4, fadeOut: 0.3, glide: 0.15, glideAfter: 0.10, reach: 0.30, crossFade: 0.3,
     leave: { hold: 0.25, fade: 0.35, edge: 0.10, bottom: 0.86, speed: 0.12 },
     gate: 0.22, voteTau: 0.5,
     featTau: 0.04,                                  // s: the finger numbers are eased this much before a pose is read (galaxy fix 1, B: was 0.07)
@@ -292,7 +294,7 @@
       const A = au || {}, ev = [], hs = (s && s.hands ? s.hands : []).filter((h) => h.on), asp = s ? s.aspect : 0.5625;
       const mode = hs.length >= 2 ? 'two' : hs.length === 1 ? 'one' : 'none';
       if (mode !== st.mode) { ev.push({ type: 'mode', mode, from: st.mode }); st.mode = mode; }
-      st.k = ease(st.k, mode === 'none' ? 0 : 1, dt, 3.2, 2.2);
+      st.k = ease(st.k, mode === 'none' ? 0 : 1, dt, 3.2, 9);      // (SHOW FIX 8: down in a third of a second, was 2.2: the effect goes with his hands)
       // ---- the events of the hands
       for (const e of (s && s.events) || []) {
         if (e.type === 'push' && t - st.blastAt > 0.6) { const p = clamp(0.55 + 0.6 * st.charge, 0.55, 1.4) * (e.power || 1); st.blast = Math.max(st.blast, p); st.blastAt = t; st.magnet = 0; st.magnetAt = -9; ev.push({ type: 'blast', power: p, charge: st.charge }); st.charge *= 0.15; }

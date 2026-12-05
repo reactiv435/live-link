@@ -296,6 +296,11 @@
    * the site, so the button only works inside LIVE Link (`embedded`), with the avatar ON (the board is on the avatar
    * page), and not while a board is already on stream (`running`, from the avatar page's answer).
    */
+  /** SHOW FIX 6: the line LIVE Link put on the board ("Roll call works when your TikTok LIVE is on: ..."), for the deck to say ONCE */
+  function rollcallSays({ ack, said } = {}) {
+    const s = ack && typeof ack.status === 'string' ? ack.status.trim() : '';
+    return s && s !== said ? s : '';
+  }
   function rollcallWhy({ embedded, on, running, off } = {}) {
     if (!embedded) return 'Roll call needs LIVE Link: open VTuber from LIVE Link.';
     if (off) return 'Roll call is switched off: SETTINGS > Gifts.';
@@ -317,6 +322,21 @@
     if (ack.can) return '';
     return MELT_WHY[ack.why] || MELT_WHY.none;
   }
+  /**
+   * SHOW FIX 3 ("the melt ... is grayed out for some reason"): on another Mask style (Core, Quantum) the pad is NOT greyed:
+   * one tap switches the Mask to the Classic style and starts the melt as soon as the Mask says it can.
+   * meltOneClick -> true when a tap would do that; meltWait = the step after the tap ('wait' | 'go' = send the melt now |
+   * 'done' = it is melting | 'late' = the Mask never said it could: say so).
+   */
+  const MELT_ONE = 'One tap: the Mask switches to the Classic style and melts into a puddle for 30 seconds (only the Classic style melts). Tap again to reform early.';
+  const MELT_ONE_SUB = 'tap: Classic + melt';
+  const MELT_WAIT_MS = 6000;
+  function meltOneClick({ on, ack } = {}) { return !!(on && ack && !ack.on && !ack.can && ack.why === 'look'); }
+  function meltWait({ since, now, ack } = {}) {
+    if (ack && ack.on) return 'done';
+    if (ack && ack.can) return 'go';
+    return now - since > MELT_WAIT_MS ? 'late' : 'wait';
+  }
   const MELT_HOLD = 30;      // seconds (mask/mask-melt.js MELT_HOLD: pinned together in tests/v9-melt.test.js)
 
   /** V9 COLOURS: the colour theme's and the strobe's keys while this window is in front (both views). Never a letter or a
@@ -332,5 +352,18 @@
   /** the next (dir 1) or the one before (dir -1) in the table's order, round the ends; an unknown one counts as the first */
   function stepTheme(ids, cur, dir) { const n = ids.length, i = Math.max(0, ids.indexOf(cur)); return n ? ids[((i + (dir < 0 ? -1 : 1)) % n + n) % n] : cur; }
 
-  return { rollcallWhy, meltWhy, MELT_WHY, MELT_HOLD, STACK_BELOW, layoutFor, momentOf, openZoneFor, MOMENT_HOLD_MS, foldNew, foldTick, foldToggle, zoneOpen, ALERT_SHOW_MS, ALERT_HIDE_MS, alertNew, alertTick, clock, TABS, GLOBAL_KEYS, ATTACKS, TRANSFORMS, HOOKS, WAITS, INVENTORY, MOVED, heroFaceForKey, HERO_FACE_HOLDS, THEME_KEYS, themeKey, stepTheme };
+  /** SHOW FIX 2 (Dec 4: "it just says on but I don't see it functioning"): the Strobe button's small line says what the avatar
+   *  page REALLY does, not only that the switch is on. o = { on, intensity, ack: the page's theme answer ({ strobe, flashes }) or
+   *  null, sound: what the page hears ('pc' | 'obs' | 'voice'), rising: its flash count went up in the last 2 s, cam: camera mode } */
+  function strobeSays(o) {
+    const i = Number(o && o.intensity) || 0, look = i <= 35 ? 'a colour wash' : i < 75 ? 'wash + light hit' : 'full club hit';
+    if (!o || !o.on || !o.ack) return look;
+    if (i <= 0) return 'intensity 0: no flash';
+    if (o.cam) return 'off over your camera';
+    if (o.ack.strobe !== true) return 'starting';
+    if (o.rising) return 'flashing on the beat';
+    if (o.sound !== 'pc' && o.sound !== 'obs') return 'no music heard on this PC';
+    return 'on the beat: ' + look;
+  }
+  return { strobeSays, rollcallWhy, rollcallSays, meltWhy, MELT_WHY, MELT_HOLD, meltOneClick, meltWait, MELT_ONE, MELT_ONE_SUB, MELT_WAIT_MS, STACK_BELOW, layoutFor, momentOf, openZoneFor, MOMENT_HOLD_MS, foldNew, foldTick, foldToggle, zoneOpen, ALERT_SHOW_MS, ALERT_HIDE_MS, alertNew, alertTick, clock, TABS, GLOBAL_KEYS, ATTACKS, TRANSFORMS, HOOKS, WAITS, INVENTORY, MOVED, heroFaceForKey, HERO_FACE_HOLDS, THEME_KEYS, themeKey, stepTheme };
 });

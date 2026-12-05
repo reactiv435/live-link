@@ -23,7 +23,11 @@
 // THE LIGHT CEILING (js/v9/theme.js flashLook): every number here is held so that no flash is ever a white or pale frame,
 // counted as plain paint over black (a hero's page may be see-through: no blend helps there).
 // The strobe only follows real music (what the PC plays or what OBS hears), never his voice, and never shows over his
-// camera. A viewer's "reduce motion" setting keeps the wash and drops the hit.
+// camera.
+// (SHOW FIX 2, Dec 4: the PC's "reduce motion" setting (Windows: Animation effects off) no longer drops the hit. It was this
+// PC's setting, not a viewer's, and with it the strobe said ON, counted its flashes and showed nothing: the wash alone is an
+// `overlay` tint, invisible on a dark Mask in the theme's own colour. The stream's safety is the cap (3 a second), the page's
+// flash ledger and the light ceiling: all unchanged. G.calm is still read, for status(): the deck may say it.)
 'use strict';
 (function (root) {
   const T = root.VTTheme, doc = root.document;
@@ -91,7 +95,7 @@
     if (!G.built && !build()) return false;
     if (typeof G.wash.animate !== 'function') return false;
     stopAll();
-    const lk = T.flashLook(G.calm ? { ...fl, hit: 0, beams: 0 } : fl, { over });      // "reduce motion": the wash, no hit
+    const lk = T.flashLook(fl, { over });                   // (SHOW FIX 2: the same flash whatever this PC's "reduce motion" setting says)
     // the wash: the colour over the whole picture, a little stronger round the face; it rises fast and hangs on a breath longer than the hit
     G.wash.style.background = lk.css.wash;
     const wPeak = lk.wash.peak;

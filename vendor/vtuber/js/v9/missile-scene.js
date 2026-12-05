@@ -245,7 +245,7 @@
     const B = root.BABYLON;
     if (!B) throw new Error('missile-scene: Babylon is not on this page');
     const O = Object.assign({ base: 'assets/v9/missiles/', volume: 0.8, tags: null, pic: null, font: 'vendor/fonts/ChakraPetch-Bold.woff2' }, opts || {});
-    const S = { W: 1080, H: 1920, D: 3583, ready: false, failed: '', loading: null, shown: false, renders: 0, ms: 0, msMax: 0, frames: 0, t: 0, shakeK: 0, shakeT: 0, flash: 0, gain: 1, gainMin: 1, smokeGain: 1, smokeGainMin: 1, quads: 0, maxQuads: 0, hits: 0, launches: 0 };
+    const S = { W: 1080, H: 1920, D: 3583, ready: false, failed: '', loading: null, shown: false, renders: 0, ms: 0, msMax: 0, frames: 0, t: 0, shakeK: 0, shakeT: 0, flash: 0, gain: 1, gainMin: 1, smokeGain: 1, smokeGainMin: 1, quads: 0, maxQuads: 0, hits: 0, launches: 0, mouthHits: 0, mouthVolleys: 0 };
     let engine = null, scene = null, cam = null;
     let T = null, MSL = null, OCC = null, Q = null, LIGHTS = null;
     const FG = flashGate(), GV = lightGov(), SG = lightGov({ get cap() { return boomSmoke(5, false) * GOV.ks; } });      // (the light, the smoke)
@@ -871,8 +871,15 @@
         else { explode(d.x, d.y, d.z, 1, 1, true); play('boom-1', 0.5, 1.1); }
       }
       if (res.changed && res.turret === 'spinning') play('spinup', 0.7, 1);
+      // SHOW FIX 4: the boss fight's MOUTH MISSILES, in this layer's own missile art. This frame's list (mouthShots): a blast where one lands.
+      const ml = MV.list || []; MV.list = null; let mouthHeads = 0;
+      for (const l of ml) {
+        if (!l.land) { mouthHeads++; continue; }
+        const bt = explode(l.x, l.y, 70, 2, 1, false); MV.m.delete(l.id + ':' + l.i); S.mouthHits++;
+        if (S.t - MV.boomAt > 0.2) { MV.boomAt = S.t; play(bt.sound, 0.5, 1.12 + rnd() * 0.1); }
+      }
       const live = lg.live(), st = lg.turret().state;
-      const busy = st !== 'idle' || live.length > 0 || parts.length > 0 || MSL.extra.length > 0 || S.flash > 0.01 || S.shakeK > 0.5 || RIFT.open > 0.003 || !!(DMG.f && DMG.f.on(S.t * 1000));
+      const busy = mouthHeads > 0 || st !== 'idle' || live.length > 0 || parts.length > 0 || MSL.extra.length > 0 || S.flash > 0.01 || S.shakeK > 0.5 || RIFT.open > 0.003 || !!(DMG.f && DMG.f.on(S.t * 1000));
       if (!busy) { if (S.shown) hide(); return false; }
       if (!S.shown) show();
       PROF.t = b0; pm('logic');
@@ -914,6 +921,20 @@
           if (e.age >= e.life) MSL.extra.splice(i, 1);
         }
       }
+      // SHOW FIX 4: the mouth missiles in the air: the same lit body and exhaust, smaller than a gift's, flown where the Mask says
+      if (mouthHeads > 0) {
+        const lenM = Math.max(52, S.H * 0.065), mo = typeof lg.mouth === 'function' ? lg.mouth() : null;
+        for (const l of ml) {
+          if (l.land) continue;
+          const key = l.id + ':' + l.i; let m = MV.m.get(key);
+          if (!m) { m = { id: l.id * 7 + l.i, tier: 2, n: 1, x: mo ? mo.x : l.x, y: mo ? mo.y : l.y, z: 70, dx: 0, dy: 1, _smk: 0 }; MV.m.set(key, m); if (MV.volley !== l.id) { MV.volley = l.id; play('launch', 0.4, 1.25 + rnd() * 0.1); S.mouthVolleys++; } }
+          const ddx = l.x - m.x, ddy = l.y - m.y, d = Math.hypot(ddx, ddy); if (d > 0.5) { m.dx = ddx / d; m.dy = ddy / d; }
+          m.x = l.x; m.y = l.y; m.seen = S.frames;
+          putMissile(m.x, m.y, m.z, m.dx, m.dy, 0, lenM, m.id * 1.7 + tNow * 7);
+          exhaust(m, m.dx, m.dy, 0, lenM, 1.2, sec);
+        }
+      }
+      for (const [key, m] of MV.m) if (m.seen !== S.frames) MV.m.delete(key);
       pm('missiles');
       laserDraw(lg, st, T.age, tNow);
       heatDraw(st, sec); pm('laser');
@@ -944,6 +965,9 @@
       const ms = performance.now() - b0; S.ms += (ms - S.ms) * 0.05; S.msMax = Math.max(S.msMax, ms);
       return true;
     }
+    /** SHOW FIX 4: this frame's mouth missiles from the Mask ([{ id, i, x, y (page px), land? }], mask-live.js mouthShots); drawn by the next draw() */
+    const MV = { list: null, m: new Map(), boomAt: -1e9, volley: -1 };
+    function mouthShots(list) { MV.list = Array.isArray(list) && list.length ? list : null; return !!MV.list; }
     function exhaust(m, dx, dy, dz, tl, boost, sec) {
       const tx = m.x + dx * tl * MSL.tail, ty = m.y + dy * tl * MSL.tail, tz = m.z + dz * tl * MSL.tail, fl = 0.75 + 0.25 * Math.sin(S.t * 71 + m.id) * Math.sin(S.t * 37 + m.id * 2), L = tl * 0.62 * boost * fl;
       const hot = m.tier >= 4 ? [1, 0.9, 0.62] : [1, 0.78, 0.4];
@@ -1036,7 +1060,7 @@
     /** everything in the air gone at once, the canvas hidden (the Mask switched off) */
     function clear() { if (DMG.f) DMG.f.clear(); RIFT.open = 0; RIFT.sealed = true; LOCK.a = 0; parts.length = 0; if (MSL) MSL.extra.length = 0; S.flash = 0; FG.clear(); GV.clear(); S.gain = S.gainMin = 1; SG.clear(); S.smokeGain = S.smokeGainMin = 1; S.shakeK = 0; seenTags.clear(); if (S.ready) { if (Q) { Q.used = 0; flush(); } if (S.shown) hide(); } }
     function env() { return T ? { muzzle: T.muzzle, dir: T.dir, w: S.W, h: S.H } : { w: S.W, h: S.H }; }
-    function stats() { return { ready: S.ready, failed: S.failed, shown: S.shown, renders: S.renders, ms: +S.ms.toFixed(2), msMax: +S.msMax.toFixed(2), quads: S.quads, maxQuads: S.maxQuads, particles: parts.length, launches: S.launches, hits: S.hits, t: +S.t.toFixed(3), lastBoom: S.lastBoom || null, flash: +S.flash.toFixed(3), gain: +S.gain.toFixed(3), gainMin: +S.gainMin.toFixed(3), smokeGain: +S.smokeGain.toFixed(3), smokeGainMin: +S.smokeGainMin.toFixed(3), govLight: +GV.total(S.t).toFixed(3), govCap: +GV.cap().toFixed(3), flashes: FG.recent().map((x) => +x.toFixed(3)), flashMost: FG.most(), flashRefused: FG.refused(), extra: MSL ? MSL.extra.map((e) => [e.kind, +e.age.toFixed(3)]) : [], size: [S.W, S.H], volume: A.stats().volume, giftSounds: A.stats().on, sounds: A.stats().sounds, studio: S.studioErr || 'ok', turret: T ? { state: T.state, yaw: +T.yaw.toFixed(3), pitch: +T.pitch.toFixed(3), muzzle: [Math.round(T.muzzle.x), Math.round(T.muzzle.y), Math.round(T.muzzle.z)], sweep: +T.sweep.toFixed(3), box: turretBox() } : null,
+    function stats() { return { mouthHits: S.mouthHits, mouthVolleys: S.mouthVolleys, ready: S.ready, failed: S.failed, shown: S.shown, renders: S.renders, ms: +S.ms.toFixed(2), msMax: +S.msMax.toFixed(2), quads: S.quads, maxQuads: S.maxQuads, particles: parts.length, launches: S.launches, hits: S.hits, t: +S.t.toFixed(3), lastBoom: S.lastBoom || null, flash: +S.flash.toFixed(3), gain: +S.gain.toFixed(3), gainMin: +S.gainMin.toFixed(3), smokeGain: +S.smokeGain.toFixed(3), smokeGainMin: +S.smokeGainMin.toFixed(3), govLight: +GV.total(S.t).toFixed(3), govCap: +GV.cap().toFixed(3), flashes: FG.recent().map((x) => +x.toFixed(3)), flashMost: FG.most(), flashRefused: FG.refused(), extra: MSL ? MSL.extra.map((e) => [e.kind, +e.age.toFixed(3)]) : [], size: [S.W, S.H], volume: A.stats().volume, giftSounds: A.stats().on, sounds: A.stats().sounds, studio: S.studioErr || 'ok', turret: T ? { state: T.state, yaw: +T.yaw.toFixed(3), pitch: +T.pitch.toFixed(3), muzzle: [Math.round(T.muzzle.x), Math.round(T.muzzle.y), Math.round(T.muzzle.z)], sweep: +T.sweep.toFixed(3), box: turretBox() } : null,
       damage: (() => { const d = DMG.f ? DMG.f.sample(S.t * 1000) : null; return { on: !!(d && d.on), heal: d ? +d.heal.toFixed(3) : 1, amount: d ? +d.amount.toFixed(4) : 0, wounds: d ? d.wounds.length : 0, drawn: DMG.drawn, quads: DMG.quads, since: +(S.t - DMG.at).toFixed(3) }; })(),
       rift: { open: +RIFT.open.toFixed(3), sealed: RIFT.sealed, box: riftBox() }, lock: { a: +LOCK.a.toFixed(2), on: LOCK.on, text: LOCK.text, x: Math.round(LOCK.x), y: Math.round(LOCK.y), r: Math.round(LOCK.r) } }; }
     /** where the turret is SEEN, [x0, y0, x1, y1] in picture pixels: every mesh's box, what is under the rift's plane left out (a proof's readout: is it inside the safe zone?) */
@@ -1060,7 +1084,7 @@
       return [Math.round(a.x), Math.round(f.y), Math.round(b.x), Math.round(n.y)];
     }
     function destroy() { A.close(); try { if (engine) engine.dispose(); } catch (e) { /* ignore */ } S.ready = false; }
-    return { load, draw, env, clear, setVolume, setSounds, level, stats, destroy, prof: PROF, active: () => S.shown, ready: () => S.ready };
+    return { load, draw, env, clear, setVolume, setSounds, level, stats, destroy, mouth: mouthShots, prof: PROF, active: () => S.shown, ready: () => S.ready };
   }
   root.VTMissileScene = { create, BOOM, TIER_LEN, tagDisc, sfx, flashGate, boomTier, boomCore, FLASH, GOV, boomLight, lightGov, boomSmoke, smokeLife };
 })(typeof window !== 'undefined' ? window : globalThis);

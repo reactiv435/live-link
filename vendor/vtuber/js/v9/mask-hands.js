@@ -312,12 +312,8 @@
         return S.gfx.warm({ extra }) !== false;
       } catch (e) { trip('galaxy', e); return true; }
     }
-    /** the Mask makes room: smaller and higher while the hands are up (the same place message the V7 controls use) */
-    function place(p) {
-      if (!(S.room > 0.003)) return p;
-      const b = p || { zoom: 1, x: 0, y: 0 }, r = S.room * S.room * (3 - 2 * S.room);
-      return { zoom: b.zoom * (1 - 0.44 * r), x: b.x, y: b.y + 0.19 * r };
-    }
+    /** the shot widens a little while the hands are up (the same place message the V7 controls use): roomPlace below */
+    function place(p) { return roomPlace(p, S.room); }
 
     function render(X) {
       let bad = false;
@@ -398,5 +394,14 @@
       effects: () => Object.keys(EFFECTS),
     };
   }
-  root.VTMaskHands = { create, register: (name, make) => { EFFECTS[name] = make; }, effects: () => Object.keys(EFFECTS) };
+  /** SHOW FIX 7 (Dec 4, the owner: "when it sees my hands it pushes the mask face all the way up ... out of view"): the Mask
+   *  used to step back 44 % and go 0.19 of the picture HIGHER while a hand was seen, on top of his own Zoom / Position and of
+   *  what the show moves. The face is the star: it stays where it sits; the shot widens 10 % at most. room 0..1. */
+  const ROOM_ZOOM = 0.10;
+  function roomPlace(p, room) {
+    if (!(room > 0.003)) return p;
+    const b = p || { zoom: 1, x: 0, y: 0 }, k = Math.min(1, room), r = k * k * (3 - 2 * k);
+    return { zoom: b.zoom * (1 - ROOM_ZOOM * r), x: b.x, y: b.y };
+  }
+  root.VTMaskHands = { create, roomPlace, register: (name, make) => { EFFECTS[name] = make; }, effects: () => Object.keys(EFFECTS) };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

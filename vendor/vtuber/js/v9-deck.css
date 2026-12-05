@@ -228,7 +228,7 @@
   #dk .dk-zone.now .dk-bars { opacity: 1; }
   #dk .dk-charge { height: .28rem; border-radius: .2rem; background: rgba(255, 236, 228, .14); overflow: hidden; margin-top: .15rem; }
   #dk .dk-charge i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--amber), #fff); }
-  #dk .dk-pad.down .dk-charge i { width: 100%; transition: width 1.6s linear; }
+  #dk .dk-pad.down .dk-charge i { width: 100%; transition: width 3s linear; }
 
   /* ---------- looks strip ---------- */
   #dk .dk-looks { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: .7rem; padding: .5rem .7rem .55rem; height: 9.1rem; }

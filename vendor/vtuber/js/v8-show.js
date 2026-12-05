@@ -44,7 +44,9 @@
   // full), RELEASE to fire with what it has (under HYPER_MIN it fizzles); held HYPER_HOLD s past full it fires by itself. A key with no key-up
   // (LIVE Link's global keys) charges to full and fires.
   const GALAXY_MOVES = ['galaxy', 'blackhole', 'supernova'];      // V9 GALAXY: the page's own (cmd hands them on as acts: { do: 'galaxy', name })
-  const MOUTH_MOVES = ['mouth', 'hyper'], HYPER_TIME = 2.0, HYPER_MIN = 0.15, HYPER_HOLD = 1.5;
+  // SHOW FIX 5 (his pick, Dec 4): hold = charge, let go = fire, a longer hold = a bigger blast, FULL AT 3 s (was 2); a quick tap
+  // fires a SMALL beam (HYPER_MIN of the power; it used to fizzle: nothing); held 1 s past full it fires by itself.
+  const MOUTH_MOVES = ['mouth', 'hyper'], HYPER_TIME = 3.0, HYPER_MIN = 0.15, HYPER_HOLD = 1.0;
 
   // ---------------------------------------------------------------- chat
   // CHAT WORDS: the whole comment is the word ("goo", "!fire", "MELT!"): a sentence that only contains it does nothing.
@@ -148,7 +150,7 @@
     const S = {
       cfg: { on: true, chat: true, hands: false, rand: false, swap: false, orbit: true, fightSong: true, cam: false, handMoves: true, viz: false },
       hy: { at: null, auto: false, charge: 0, firedAt: -1e9, power: 0, fizzleAt: -1e9 }, jaw: 0, jawIx: bsNames.indexOf('jawOpen'), mouthN: 0,
-      hm: { charge: 0, charging: false, keyAt: null, src: '', firedAt: -1e9, power: 0, swatKeyAt: -1e9, counts: { swat: 0, back: 0, blast: 0, laser: 0 } },
+      hm: { charge: 0, charging: false, keyAt: null, src: '', firedAt: -1e9, power: 0, swatKeyAt: -1e9, swatAt: -1e9, counts: { swat: 0, back: 0, blast: 0, laser: 0 } },
       show: null, showAt: -1e9, songId: null, scoreKey: '', hypeRank: -1, mythic: 0, songOn: false, songSrc: 'none',
       a: null, fired: { shock: false, scream: false }, mic: null, micAt: -1e9, faceAt: -1e9,
       handsIn: null, handsAt: -1e9, handsStepAt: -1e9, p: null, aspect: 0.5625, nose: null,
@@ -274,11 +276,11 @@
       if (!fighting) return false;
       if (!c.key && !S.cfg.handMoves) return false;
       if (c.action === 'swat') {
-        if (c.key) { if (t - H.swatKeyAt < SWAT_KEY) return false; }
+        if (c.key) { if (t - H.swatKeyAt < SWAT_KEY) return false; if (t - H.swatAt >= 0.25) H.swatAt = t; }      // (SHOW FIX 4: the swat is SEEN on every press, a missile in the air or not)
         const id = boss.swat(c.key || c.id == null ? null : c.id, { dir: Array.isArray(c.dir) ? c.dir : null, back: !c.key && c.back === true }, t);
         if (!id) return false;
         if (c.key) H.swatKeyAt = t;
-        H.counts.swat++; if (!c.key && c.back === true) H.counts.back++;
+        H.counts.swat++; if (!c.key && c.back === true) H.counts.back++; if (!c.key) H.swatAt = t;
         return true;
       }
       if (c.action === 'blast') { if (!boss.special('blast', t)) return false; H.counts.blast++; return true; }
@@ -298,9 +300,7 @@
       const Y = S.hy;
       if (name === 'hyper' && how === 'up') {                             // the key is let go: fire what there is
         if (Y.at === null || Y.auto) return false;
-        const k = clamp((t - Y.at) / HYPER_TIME, 0, 1);
-        if (k < HYPER_MIN) { Y.at = null; Y.charge = 0; Y.fizzleAt = t; return false; }
-        return fireHyper(k, t);
+        return fireHyper(Math.max(HYPER_MIN, clamp((t - Y.at) / HYPER_TIME, 0, 1)), t);      // (SHOW FIX 5: a quick tap = the small beam)
       }
       if (boss.phase !== 'fight') return false;
       if (faceHidden()) { note('Not while the Visualizer hides the face.', t); return false; }
@@ -512,7 +512,7 @@
         S.fired.shock = S.fired.scream = false;
         { const Y = S.hy; if (Y.at !== null) { if (boss.phase !== 'fight' || faceHidden()) { Y.at = null; Y.charge = 0; } else { Y.charge = clamp((t - Y.at) / HYPER_TIME, 0, 1); if (Y.charge >= 1 && (Y.auto || t - Y.at >= HYPER_TIME + HYPER_HOLD)) fireHyper(1, t); } } }
         const bs = noCrowd(boss.step(t, a)); S.bs = bs;
-        bs.v9 = { cam: S.cfg.cam, song: song, charge: S.hm.charge, charging: S.hm.charging, src: S.hm.src, firedAge: t - S.hm.firedAt, power: S.hm.power, hyper: { charge: S.hy.at !== null ? S.hy.charge : 0, charging: S.hy.at !== null, firedAge: t - S.hy.firedAt, power: S.hy.power, fizzleAge: t - S.hy.fizzleAt }, jaw: S.jaw };      // V9: what the camera-mode fight draws besides the engine's state
+        bs.v9 = { cam: S.cfg.cam, song: song, charge: S.hm.charge, charging: S.hm.charging, src: S.hm.src, firedAge: t - S.hm.firedAt, power: S.hm.power, swatAge: t - S.hm.swatAt, hyper: { charge: S.hy.at !== null ? S.hy.charge : 0, charging: S.hy.at !== null, firedAge: t - S.hy.firedAt, power: S.hy.power, fizzleAge: t - S.hy.fizzleAt }, jaw: S.jaw };      // V9: what the camera-mode fight draws besides the engine's state
         for (const e of bs.events || []) { if (e.type === 'fight-end') { S.lastFight = { winner: e.winner, reason: e.reason, length: Math.round(e.length || 0), at: t }; note(e.winner === 'boss' ? 'You won the fight.' : e.winner === 'chat' ? 'Chat won the fight.' : e.reason === 'song' ? 'The fight ended: a song went on air.' : 'Fight called off.', t); } }
         mask.boss(bs.phase === 'idle' || S.cfg.cam ? null : bs);      // (V9 camera mode: the fight is drawn on his real face by js/v9/boss-cam.js, not by the Mask)
       }

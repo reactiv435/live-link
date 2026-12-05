@@ -412,6 +412,14 @@
       headState, missileHit,
       /** V9 MELT: the 30-second melt (see meltCmd above) and what it is doing: { on, phase, left (s), can, why } */
       melt: (what, why) => meltCmd(what === undefined ? 'toggle' : what, why), meltState,
+      /** SHOW FIX 4: the mouth missiles for the page's missile layer (js/v9/missile-scene.js). volleyExt(true) = that layer draws them (the Mask
+       *  then draws none of its own); mouthShots({ mirror }) -> this frame's [{ id, i, x, y (page pixels), land? }] */
+      volleyExt: (on) => { if (stage && stage.state) stage.state.volExt = !!on; return !!on; },
+      mouthShots: (o) => {
+        const list = stage && stage.state && stage.state.volExt ? stage.state.volOut : null; if (!list || !list.length) return [];
+        const mir = !!(o && o.mirror), r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null, cw = (r && r.width) || canvas.clientWidth || G.W, ch = (r && r.height) || canvas.clientHeight || G.H;
+        return list.map((m) => ({ id: m.id, i: m.i, x: (mir ? 1 - m.nx : m.nx) * cw, y: m.ny * ch, land: !!m.land }));
+      },
       /** V9 MELT: the same `puppet` as above (this later key is the one that counts), but the short "melt" move is refused while the long melt is on or waiting */
       puppet: (name, o) => (name === 'melt' && meltBusy() ? false : (stage ? stage.puppet(name, o || {}, now()) : false)),
       /** V9 HANDS: the hand effect on / off ({ effect: 'particle-play', room: true }); handsInput = the hand model's hands as the tracker sends them

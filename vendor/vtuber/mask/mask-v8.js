@@ -44,6 +44,7 @@
   // and draws no flash; everything else of that moment (the cues, the bursts, the kick) plays as ever. No ledger: as before.
   const STAGE_BIG = 0.3;
   const pageFlash = (big) => { try { const F = root.VTFlashLedger, L = F && typeof F.page === 'function' ? F.page() : null; return L ? L.ask('stage', { big }) !== false : true; } catch (e) { return true; } };
+  const VOL_SEE = 0.8;      // (SHOW FIX 4) how long a mouth missile is seen flying on the page's missile layer, s
   const HY_HOLD = 1.05, HY_END = 1.4, HY_AFTER = 3.4;   // the hyper beam on the Mask (round 4): full power to HY_HOLD s, let go by HY_END, afterglow to HY_AFTER
   const CORE_R = 0.155, RING_EVERY = 0.18;
   // the flash when it fires (review I1): round the tunnel's mouth only (a 0.12 H gaussian), its colour no brighter than white and its
@@ -1095,7 +1096,12 @@
         const v9 = B.v9 || null, hy = v9 && v9.hyper ? v9.hyper : null, mz = mouth[2] + 0.3, GG = X.c.G;
         const SZ = 0.5 * X.c.proj[5] / 0.066, putW = (x, y, z, r, g, b, wd) => put(x, y, z, r, g, b, wd * SZ);      // (a point's size as its width in the world)
         if (!st.volSeen) st.volSeen = new Map();
-        if (st.dbgVol) st.dbgFace = { eyes: eyes.map((e) => scr(e.p)), nose: X.nose ? scr(X.nose) : null, mouth: scr(mouth), sc };      // (tests only: where his eyes, nose and mouth are on the picture)
+        if (st.dbgVol || st.dbgAtk) st.dbgFace = { eyes: eyes.map((e) => scr(e.p)), nose: X.nose ? scr(X.nose) : null, mouth: scr(mouth), sc };      // (tests only: where his eyes, nose and mouth are on the picture)
+        // SHOW FIX 4 ("the little missile out of the mouth looks really lame"): when the page has the gift turret's missile layer
+        // (js/v9/missile-scene.js; st.volExt, set by the page each frame) the Mask hands it every missile's place on the picture
+        // (st.volOut, 0..1 of the picture) and where each lands, and draws no point-missile of its own: the lit missile body, its
+        // exhaust, smoke and blast are that layer's. The launch flare and ring at the mouth, the sounds and the kick stay here.
+        const volExt = !!st.volExt; st.volOut = volExt ? [] : null;
         for (const v of B.volleys || []) {
           if (!st.volSeen.has(v.id)) { st.volSeen.set(v.id, 0); if (st.volSeen.size > 16) st.volSeen.delete(st.volSeen.keys().next().value); cue(t, 'pop', 1.1); cue(t, 'whoosh', 0.9, 0.35); burst([mouth[0], mouth[1], mz], 46, 3.4, lerp3(fire, WHITE, 0.5), { size: 1.0, life: 0.35 }); st.kickV = Math.max(st.kickV, 0.35); }
           const first = v.landed && st.volSeen.get(v.id) === 0;
@@ -1103,6 +1109,19 @@
           if (v.age < 0.3) { const u = v.age / 0.3, rr = (0.15 + 0.7 * Math.pow(u, 0.6)) * sc, f = (1 - u) * (1 - u); for (let q = 0; q < 160; q++) { const an = q / 160 * 6.2832; putW(mouth[0] + Math.cos(an) * rr, mouth[1] + Math.sin(an) * rr * 0.24, mz, 2.6 * f, 1.8 * f, 0.9 * f, 0.045 * sc); } }      // (round 4) a flat hot ring thrown out of the mouth
           v.shots.forEach((sh, i) => {
             const to = tw(sh.to);
+            if (volExt) {      // (a shot with no missile to chase is aimed past the frame: its blast is brought just inside the picture, so every one is seen to land)
+              const e = scr(to), ex = e[0] / GG.W, ey = e[1] / GG.H, cx = Math.min(0.9, Math.max(0.1, ex)), cy = Math.min(0.8, Math.max(0.27, ey));
+              // (a lit missile has to be SEEN flying: on that layer it takes VOL_SEE s to arrive, twice the engine's 0.4 s; the engine's hit
+              // lands first, the picture's blast and its bang a moment after. The engine keeps a volley 0.6 s past its landing: long enough.)
+              const k2 = clamp(clamp(v.age / VOL_SEE) * 1.15 - i * 0.025), key = v.id + ':' + i; if (k2 <= 0) return;
+              if (k2 >= 1) {
+                if (!st.volLand || st.volLand.size > 80) st.volLand = new Set();
+                if (!st.volLand.has(key)) { st.volLand.add(key); st.volOut.push({ id: v.id, i, land: true, nx: cx, ny: cy }); if (st.volBang !== v.id) { st.volBang = v.id; cue(t, 'bang', 0.9); st.kickV = Math.max(st.kickV, 0.5); } }
+                return;
+              }
+              const s = scr(volleyPath([mouth[0], mouth[1], mz], to, faceC, sc, Math.abs(to[0] - mouth[0]) < 0.4 * sc ? (i % 2 ? 1 : -1) : 0)(k2)), pull = k2 * k2;
+              st.volOut.push({ id: v.id, i, k: k2, nx: Math.min(0.95, Math.max(0.05, s[0] / GG.W + (cx - ex) * pull)), ny: s[1] / GG.H + (cy - ey) * pull }); return;
+            }
             if (v.landed) { if (first) { burst(to, 80, 3.8, lerp3(fire, WHITE, 0.4), { size: 1.3, life: 0.6 }); putW(to[0], to[1], to[2], 2, 1.3, 0.7, 0.6 * sc); (st.volHits || (st.volHits = [])).push({ t0: t, p: to.slice() }); if (st.volHits.length > 24) st.volHits.shift(); } return; }
             const k = clamp(v.k * 1.12 - i * 0.025), bow = (i % 2 ? 1 : -1) * 0.4 * sc; if (k <= 0) return;
             const at = volleyPath([mouth[0], mouth[1], mz], to, faceC, sc, Math.abs(to[0] - mouth[0]) < 0.4 * sc ? (i % 2 ? 1 : -1) : 0); void bow;      // (look round 3: out to the side first, never across his eyes, nose, mouth)
@@ -1116,13 +1135,60 @@
               if (j % 2 === 0 && j < 44) { const an = j * 0.55 - t * 30 + i * 1.7, rq = 0.055 * sc * (0.5 + far); putW(q[0] + Math.cos(an) * rq, q[1] + Math.sin(an) * rq, q[2], 2.6 * f, 1.7 * f, 0.6 * f, 0.04 * sc); }      // (round 4) a corkscrew of sparks round the tail
             }
           });
-          if (first) { st.volSeen.set(v.id, 1); cue(t, 'bang', 0.9); st.kickV = Math.max(st.kickV, 0.5); }
+          if (first) { st.volSeen.set(v.id, 1); if (!volExt) { cue(t, 'bang', 0.9); st.kickV = Math.max(st.kickV, 0.5); } }
         }
         for (const hit of st.volHits || []) {      // (round 4) each hit: a white flash, a shockwave ring, a ball of fire that cools to crimson
           const a = t - hit.t0, P = hit.p; if (a < 0 || a > 0.6) continue;
           if (a < 0.08) { const f = 1 - a / 0.08; putW(P[0], P[1], P[2], 7 * f, 6 * f, 4.4 * f, 0.5 * sc); }
           const u = a / 0.6, rr = (0.1 + 0.5 * Math.pow(u, 0.5)) * sc, fr = (1 - u) * (1 - u); for (let q = 0; q < 150; q++) { const an = q / 150 * 6.2832; putW(P[0] + Math.cos(an) * rr, P[1] + Math.sin(an) * rr, P[2], 2.4 * fr, 1.5 * fr, 0.6 * fr, 0.04 * sc); }
           for (let q = 0; q < 7; q++) { const an = q * 0.9 + hit.t0 * 3, o2 = (0.08 + 0.25 * u) * sc; splat(P[0] + Math.cos(an) * o2, P[1] + Math.sin(an) * o2 + 0.15 * sc * u, P[2], (0.35 + 0.3 * u) * sc, 0, 0.75 * (1 - u) * (1 - 0.3 * u), 0); }
+        }
+        // SHOW FIX 4 ("the rest of the attacks I don't see necessarily working"): his three hand attacks ON THE MASK. They were made
+        // for camera mode (js/v9/boss-cam.js); on the Mask the charged face laser drew nothing, the palm blast was one thin ring
+        // gone in a quarter of a second, and a swat with nothing in the air did nothing. Soft points like the rest of the fight.
+        if (v9 && B.phase === 'fight') {
+          const atk = st.dbgAtk ? (kd, x, y, z, r, g, b2, wd) => { st.dbgAtk.push({ k: kd, s: scr([x, y, z]) }); putW(x, y, z, r, g, b2, wd); } : (kd, x, y, z, r, g, b2, wd) => putW(x, y, z, r, g, b2, wd);
+          // the FACE LASER charging (a key: 0.9 s by itself; a fist held): a ring of sparks closes on each eye, the eye goes white-hot
+          const lc = v9.charging ? clamp(v9.charge || 0) : 0;
+          if (lc > 0) {
+            if (!st.lzCh) { st.lzCh = true; cue(t, 'charge', 0.9, 0.9); }
+            st.kickV = Math.max(st.kickV, 0.1 + 0.3 * lc);
+            for (const e of eyes) {
+              const ez = e.p[2] + 0.32, rr = (0.46 - 0.3 * lc) * sc;
+              for (let q = 0; q < 26; q++) { const an = q / 26 * 6.2832 + t * (5 + 9 * lc), fl = 0.7 + 0.3 * Math.sin(t * 40 + q * 2.1), b0 = (1.2 + 3.4 * lc) * fl; atk('laser-charge', e.p[0] + Math.cos(an) * rr, e.p[1] + Math.sin(an) * rr, ez, b0 * (0.6 + 0.4 * fire[0]), b0 * (0.3 + 0.4 * lc), b0 * (0.12 + 0.3 * lc), 0.05 * sc); }
+              atk('laser-charge', e.p[0], e.p[1], ez, 3 + 9 * lc, 1.2 + 8 * lc, 0.5 + 6 * lc, (0.1 + 0.16 * lc) * sc); atk('laser-charge', e.p[0], e.p[1], ez, fire[0] * 1.6 * lc, fire[1] * 1.2 * lc, fire[2] * 1.2 * lc, 0.6 * sc);
+            }
+          } else st.lzCh = false;
+          // it FIRES: a beam from each eye, up and across (it rakes CHAT's side of the picture), white-hot in a sleeve of his colour
+          const la = Number.isFinite(v9.firedAge) ? v9.firedAge : 99, LZ = 0.6;
+          if (la >= 0 && la < LZ) {
+            const pw = clamp(v9.power || 1, 0.3, 1), u = la / LZ, f = (1 - ss(0.72, 1, u)) * ss(0, 0.06, u + 0.03), sw = (u * u * (3 - 2 * u) * 2 - 1) * (st.lzSide || 1);
+            if (!st.lzOn) { st.lzOn = true; st.lzSide = -(st.lzSide || 1); cue(t, 'laser', 1.5, 0.55); cue(t + 0.04, 'boom', 0.9); pop(t, 'FACE LASER', null, 'stage'); st.kickV = Math.max(st.kickV, 0.75 * pw); }
+            const to = [faceC[0] + sw * 1.5 * sc, faceC[1] + 2.25 * sc, mz + 0.9];
+            for (const e of eyes) {
+              const ez = e.p[2] + 0.32;
+              for (let i = 0; i <= 64; i++) { const k = i / 64, x = lerp(e.p[0], to[0], k), y = lerp(e.p[1], to[1], k), z = lerp(ez, to[2], k), fl = 0.78 + 0.22 * Math.sin(t * 73 + i * 0.8), wv = (0.06 + 0.05 * pw) * (1 + 0.5 * k) * sc; atk('laser-beam', x, y, z, 13 * f * fl, 10.5 * f * fl, 7.5 * f * fl, wv); atk('laser-beam', x, y, z, fire[0] * 2.6 * f, fire[1] * 2.0 * f, fire[2] * 2.0 * f, wv * 3.4); }
+              atk('laser-beam', e.p[0], e.p[1], ez, 16 * f, 13 * f, 9 * f, 0.2 * sc);
+            }
+            atk('laser-beam', to[0], to[1], to[2], 16 * f, 11 * f, 6 * f, 0.5 * sc); atk('laser-beam', to[0], to[1], to[2], fire[0] * 2.2 * f, fire[1] * 1.6 * f, fire[2] * 1.6 * f, 1.3 * sc);
+            for (let q = 0; q < 3; q++) if (rnd() < 0.8) spawn(SPARK, to[0], to[1], to[2], (rnd() - 0.5) * 5, (rnd() - 0.2) * 4, 0, 0.45, 0.9, lerp3(fire, WHITE, 0.45), 0);
+          } else st.lzOn = false;
+          // the PALM BLAST: a slow, thick ring of fire off the front of his face with spokes thrown out of it (the thin fast ring above is its edge)
+          const bsp = mvs.special, bl = bsp && bsp.name === 'blast' && bsp.age !== null && bsp.age !== undefined ? bsp.age : 99, BL = 0.85;
+          if (bl >= 0 && bl < BL) {
+            const u = bl / BL, e2 = 1 - (1 - u) * (1 - u), rr = (0.45 + 1.35 * e2) * sc, f = Math.pow(1 - u, 1.2), bz = mz + 0.2;
+            if (!st.blOn) { st.blOn = true; pop(t, 'PALM BLAST', null, 'stage'); cue(t, 'whoosh', 1.2, 0.5); burst([faceC[0], faceC[1], bz], 110, 4.6, lerp3(fire, WHITE, 0.45), { size: 1.2, life: 0.7 }); st.kickV = Math.max(st.kickV, 0.9); }
+            for (let q = 0; q < 180; q++) { const an = q / 180 * 6.2832, j = 1 + 0.05 * Math.sin(an * 9 + t * 22), cx = Math.cos(an), sy = Math.sin(an); atk('blast', faceC[0] + cx * rr * j, faceC[1] + sy * rr * j, bz, 7.5 * f, 5.6 * f, 3.2 * f, 0.09 * sc); if (q % 2 === 0) atk('blast', faceC[0] + cx * rr * 0.9, faceC[1] + sy * rr * 0.9, bz, fire[0] * 3 * f, fire[1] * 2.2 * f, fire[2] * 2.2 * f, 0.2 * sc); }
+            for (let q = 0; q < 22; q++) { const an = q / 22 * 6.2832 + h1(q * 3.7) * 0.3, cx = Math.cos(an), sy = Math.sin(an); for (let s2 = 0; s2 < 6; s2++) { const r2 = rr * (1.04 + 0.11 * s2 * (0.5 + h1(q * 1.9))), g2 = f * (1 - s2 / 6); atk('blast', faceC[0] + cx * r2, faceC[1] + sy * r2, bz, 5 * g2, 3.2 * g2, 1.4 * g2, 0.05 * sc); } }
+            if (u < 0.2) { const g2 = 1 - u / 0.2; atk('blast', faceC[0], faceC[1], bz, 6 * g2, 4.6 * g2, 2.8 * g2, 1.5 * sc); }
+          } else st.blOn = false;
+          // the SWAT: a slash of light across the front of his face (left to right, then right to left), a missile in the air or not
+          const sa = Number.isFinite(v9.swatAge) ? v9.swatAge : 99, SW = 0.3;
+          if (sa >= 0 && sa < SW) {
+            if (!st.swOn) { st.swOn = true; st.swSide = -(st.swSide || 1); cue(t, 'whoosh', 1.0, 0.25); st.kickV = Math.max(st.kickV, 0.3); }
+            const u = sa / SW, hd = u * u * (3 - 2 * u), R = 1.75 * sc, a0 = -1.05, a1 = 1.05, sd = st.swSide || 1, f = 1 - ss(0.6, 1, u);
+            for (let q = 0; q < 46; q++) { const back = q / 46 * 0.75, kk = hd - back * (0.35 + 0.65 * hd); if (kk < 0) break; const an = (a0 + (a1 - a0) * kk) * sd + 1.5708, g2 = f * (1 - q / 46) * (1 - q / 46), x = faceC[0] + Math.cos(an) * R * 1.05, y = faceC[1] - 0.35 * sc + Math.sin(an) * R * 0.5; atk('swat', x, y, mz + 0.5, 11 * g2, 9.5 * g2, 7.5 * g2, (0.05 + 0.12 * (1 - q / 46)) * sc); atk('swat', x, y, mz + 0.5, fire[0] * 2.4 * g2, fire[1] * 1.8 * g2, fire[2] * 1.8 * g2, 0.3 * sc); }
+          } else st.swOn = false;
         }
         // THE CHARGE: energy RUSHING into the mouth from the whole frame: solid streaks of light (a hot core, a soft halo), stretched by
         // their own speed, faster and longer the closer they are; arcs jump from them to the face; the face is lit from inside; one hot

@@ -360,13 +360,17 @@
   function mslFrame(now) {
     const L = MS.logic, sc = MS.scene;
     const dt = MS.at ? Math.min(100, Math.max(0, now - MS.at)) : 0; MS.at = now;
+    // SHOW FIX 4: the boss fight's mouth missiles are drawn by this layer (the turret missile's lit body, exhaust, smoke and blast)
+    // whenever it can draw; when it cannot (Gift missiles off, camera mode, not made) the Mask draws its own, as before
+    let mv = null;
+    try { if (S.mask && typeof S.mask.volleyExt === 'function') { const ok = !!(L && sc && !MS.freeze && mslReady()); S.mask.volleyExt(ok); if (ok) mv = S.mask.mouthShots({ mirror: !!(S.a && S.a.mirror) }); } } catch (e) { mslErr(e); mv = null; }
     if (!L || !sc || MS.freeze) return;
     if (CAM.on && L.active()) { L.reset(); try { sc.clear(); } catch (e) { mslErr(e); } }      // camera mode: the Mask's head is not drawn, so nothing circles it
-    let busy = false; try { busy = L.active() || sc.active(); } catch (e) { mslErr(e); }
+    let busy = false; try { busy = L.active() || sc.active() || !!(mv && mv.length); } catch (e) { mslErr(e); }
     if (!busy) return;
     const b = performance.now();
     let h = null; try { h = S.mask.headState({ mirror: !!(S.a && S.a.mirror) }); } catch (e) { h = null; }
-    try { const res = L.step(dt, h, sc.env()); sc.draw(dt, res, { logic: L, head: h, eat: mslEat, hit: mslHit }); } catch (e) { mslErr(e); }
+    try { const res = L.step(dt, h, sc.env()); if (mv && mv.length) sc.mouth(mv); sc.draw(dt, res, { logic: L, head: h, eat: mslEat, hit: mslHit }); } catch (e) { mslErr(e); }
     MS.ms += (performance.now() - b - MS.ms) * 0.05;
   }
   /** the Mask switched off: the missiles go with it. A missile scene that throws (a lost graphics context) never stops the Mask (review M2) */

@@ -100,7 +100,11 @@
       const k = i / 100, s = strength === undefined ? 1 : clamp(Number(strength) || 0, 0, 1);
       // low = a colour WASH over the visuals (what is lit takes the colour, black stays black); from about a third up a
       // light HIT comes in on top (a lamp, its beams, the blinder); at the top the whole frame is hit
-      const hit = i <= 35 ? 0 : Math.pow((i - 35) / 65, 0.8), wash = Math.min(1, i / 35) * (1 - 0.35 * hit), beams = clamp((i - 50) / 50, 0, 1);
+      // (SHOW FIX 2, Dec 4: "it just says on but I don't see it functioning". At his starting 60 the hit was a faint lamp in a
+      // corner: a 6 % lit frame, beams at a fifth, 0.02 of light in all, on a dark Mask next to nothing. The hit now comes in
+      // FAST above the wash zone: 60 is a clear light hit (the lamp, its beams, the frame lit in the theme's colour), about
+      // what 85 was; 100 is unchanged. Every flash is still held to the light ceiling below, the cap and the flash ledger.)
+      const hit = i <= 35 ? 0 : Math.pow((i - 35) / 65, 0.45), wash = Math.min(1, i / 35) * (1 - 0.35 * hit), beams = clamp((i - 35) / 40, 0, 1);
       const alpha = (0.10 + 0.82 * Math.pow(k, 1.1)) * (0.7 + 0.3 * s);
       const hex = set[n % set.length];
       return { hex, alpha, blend: i <= 35 ? 'overlay' : 'screen', wash, hit, beams, ms: Math.round(220 + 90 * k), n: n++ };
@@ -170,7 +174,7 @@
     const washPeak = Math.min(Math.min(1, alpha * 2.2) * washK, WASH_LIGHT / Lh);
     // the hit: on at once, falling fast; the blinder never over BLIND_MAX, and never more than BLIND_LIGHT of paint
     let hitPeak = hitK > 0.004 ? Math.min(1, alpha * (0.45 + 0.55 * hitK)) : 0;
-    const blindOp = hitPeak > 0 ? Math.min(0.62 * hitK * hitK * hitK, BLIND_MAX, BLIND_LIGHT / (hitPeak * Lt)) : 0;
+    const blindOp = hitPeak > 0 ? Math.min(0.62 * Math.pow(hitK, 1.5), BLIND_MAX, BLIND_LIGHT / (hitPeak * Lt)) : 0;      // (SHOW FIX 2: the lit frame comes in with the hit, not only at the very top of the slider)
     const bx = 25 + x / 2, by = 36;                         // the lamp's place inside the (twice as wide) beam sheet
     const lk = {
       over, hex, hot, top, x, n,

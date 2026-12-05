@@ -17,6 +17,8 @@
 //
 // The keys:
 //   galaxy     calls it up (as a galaxy) when it is not out; sends it away when it is (whatever form it has).
+//              (SHOW FIX 1: ALWAYS. If a change is going on when he presses, the press waits and the galaxy leaves the moment
+//              the change lands; state().leaving says so. Only a bounce within 0.35 s of the press that called it up is dropped.)
 //   blackhole  crushes it into a black hole; pressed again while it is one, back to the galaxy.
 //   supernova  the supernova (it re-forms into the galaxy by itself).
 // Only while it is out for the last two. A key that comes while a change is going on does nothing (galaxy-state.js: a
@@ -45,6 +47,7 @@
   const PALETTES = ['particle', 'crimson', 'gold', 'white'];   // gold and white: chat's two other brand-safe picks (fix 1, I2); the card still offers two (js/logic cleanGalaxy)
   const FACE_K = { shown: 1, dim: 0.3, hidden: 0 };
   const DEFAULTS = Object.freeze({ on: true, palette: 'particle', chat: true, face: 'shown' });
+  const BOUNCE = 0.35;                           // s after the press that called it up in which a second press is a bounce (SHOW FIX 1)
   const FACE_EASE = 0.2;                         // s: the face button's fade (a time constant)
   // viewers: s between their form changes / colours (all of chat); s between one viewer's actions; coins for a supernova / a bigger one
   // (its size); s a paid supernova waits for him; the pulses' fades (s); how many viewers' turns are remembered
@@ -59,7 +62,7 @@
     if (!GS || !GC) throw new Error('galaxy: galaxy-state.js and galaxy-control.js must be loaded first');
     const gs = GS.create(), gc = GC.create(), gm = GM ? GM.create() : null;
     const O = { ...DEFAULTS };
-    const st = { form: 'none', phase: 'none', T: 0, faceK: 1, ctl: null, off: false, votePal: '', last: null, fl: 0, sp: 0, viewForm: -1e9, viewCol: -1e9, failed: null, owed: null, big: 1, bigTill: -1e9 };
+    const st = { form: 'none', phase: 'none', T: 0, faceK: 1, ctl: null, off: false, votePal: '', last: null, fl: 0, sp: 0, viewForm: -1e9, viewCol: -1e9, failed: null, owed: null, big: 1, bigTill: -1e9, leave: false, calledAt: -1e9 };
     const turns = new Map();                       // a viewer -> when their last chat action was
 
     function ask(form, src, t) {
@@ -72,7 +75,17 @@
     function key(name, t) {
       if (!KEYS.includes(name) || !Number.isFinite(t) || !O.on || st.failed) return false;
       const f = st.form;
-      if (name === 'galaxy') return ask(f === 'none' ? 'galaxy' : 'dismiss', 'key', t);
+      if (name === 'galaxy') {
+        if (f === 'none') { const ok = ask('galaxy', 'key', t); if (ok) { st.leave = false; st.calledAt = t; } return ok; }
+        // (SHOW FIX 1, Dec 4: "I have no way of turning it off it just gets stuck") the forms refuse every request while a change is
+        // going on (the bloom, a black hole forming, a supernova: with his hands in the picture, most of the time), and his press
+        // was dropped. Now a press that cannot be taken at once WAITS: frame() sends the galaxy away the moment the change lands,
+        // before his hands can ask for anything else. A bounce right after the press that called it up still does nothing.
+        if (t - st.calledAt < BOUNCE) return false;
+        if (st.phase === 'out') return false;                          // (it is leaving already)
+        if (!ask('dismiss', 'key', t)) st.leave = true;
+        return true;
+      }
       if (f === 'none') return false;                                  // black hole / supernova: only while it is out
       if (name === 'blackhole') return ask(f === 'blackhole' ? 'galaxy' : 'blackhole', 'key', t);
       return ask('supernova', 'key', t);
@@ -139,7 +152,7 @@
     }
     function setOptions(o) {
       if (!o || typeof o !== 'object') return;
-      if (typeof o.on === 'boolean') { if (o.on && !O.on) st.failed = null; O.on = o.on; st.off = !o.on && st.form !== 'none'; }      // (off and on again: a galaxy that failed is tried again)
+      if (typeof o.on === 'boolean') { if (o.on && !O.on) st.failed = null; O.on = o.on; st.off = !o.on && st.form !== 'none'; if (!o.on) st.leave = false; }      // (off and on again: a galaxy that failed is tried again)
       if (PALETTES.includes(o.palette)) { O.palette = o.palette; st.votePal = ''; }
       if (typeof o.chat === 'boolean') O.chat = o.chat;
       if (Object.prototype.hasOwnProperty.call(FACE_K, o.face)) O.face = o.face;
@@ -148,6 +161,7 @@
     function frame(t, dt, s, u, au) {
       st.T = t;
       if (st.off) { if (st.form === 'none' || st.phase === 'out') st.off = false; else if (gs.request({ form: 'dismiss', src: 'key' }, t)) st.off = false; }
+      if (st.leave) { if (st.form === 'none' || st.phase === 'out') st.leave = false; else if (gs.request({ form: 'dismiss', src: 'key' }, t)) st.leave = false; }      // (SHOW FIX 1: his waiting press)
       const snap = s || NONE;
       const state = gs.step(t, dt, snap, au || undefined);
       st.form = state.form; st.phase = state.phase;
@@ -178,9 +192,9 @@
     }
     function state() {
       const c = st.ctl;
-      return { form: st.form, phase: st.phase, x: c ? c.x : 0.5, y: c ? c.y : 0.6, r: c ? c.r : 0, held: !!(c && c.held), flying: !!(c && c.flying), ...(st.failed ? { failed: st.failed } : null) };
+      return { form: st.form, phase: st.phase, x: c ? c.x : 0.5, y: c ? c.y : 0.6, r: c ? c.r : 0, held: !!(c && c.held), flying: !!(c && c.flying), ...(st.leave || st.off ? { leaving: true } : null), ...(st.failed ? { failed: st.failed } : null) };
     }
-    function reset() { gs.reset(); gc.reset(); if (gm && gm.reset) gm.reset(); st.form = 'none'; st.phase = 'none'; st.faceK = 1; st.ctl = null; st.off = false; st.votePal = ''; st.last = null; st.fl = 0; st.sp = 0; st.viewForm = -1e9; st.viewCol = -1e9; st.failed = null; st.owed = null; st.big = 1; st.bigTill = -1e9; turns.clear(); }
+    function reset() { gs.reset(); gc.reset(); if (gm && gm.reset) gm.reset(); st.form = 'none'; st.phase = 'none'; st.faceK = 1; st.ctl = null; st.off = false; st.votePal = ''; st.last = null; st.fl = 0; st.sp = 0; st.viewForm = -1e9; st.leave = false; st.calledAt = -1e9; st.viewCol = -1e9; st.failed = null; st.owed = null; st.big = 1; st.bigTill = -1e9; turns.clear(); }
     const gx = {
       key, event, vote, setOptions, frame, state, fail,
       wants: () => !st.failed && (O.on || st.form !== 'none' || st.faceK < 0.999),
