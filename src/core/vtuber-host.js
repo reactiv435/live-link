@@ -28,6 +28,12 @@ const NAMES = { ryo: 'Ryo', melanie: 'Melanie', mask: 'the Mask' };
 // V9 ROLL CALL: what the VTuber window may ask of LIVE Link ({ t: 'request', req }), by name; anything else is dropped
 // unread (the VTuber repo's one-click.js HOST_REQUESTS is the same list). main.js answers 'rollcall-start' (core/rollcall.js).
 const REQUESTS = ['rollcall-start'];
+// OBS CONTROL (Dec 10): may the VTuber's show board switch the host's OBS scenes? The host's own switch (Settings,
+// "OBS control"), OFF until he turns it on. LIVE Link keeps the choice and writes it to ONE small file in the VTuber's
+// data folder; the VTuber (its obs-control.js) only ever READS that file, each time its board asks, so a flip here
+// counts at once, with the VTuber open or closed, and nothing in the VTuber's window can switch it on. LIVE Link itself
+// never connects to OBS: the VTuber's process uses the OBS link it already has (obs-link.js), and only for this when on.
+const OBS_CONTROL_FILE = 'obs-control.json';
 
 /**
  * The card on the main screen, in plain words: { show, tone: 'off' | 'wait' | 'ok' | 'on' | 'fix', title, text, button }.
@@ -121,6 +127,31 @@ class VtuberHost extends EventEmitter {
   }
 
   get entry() { return path.join(this.dir || '', 'livelink-host.js'); }
+
+  /** where the host's "OBS control" choice is kept for the VTuber to read ('' without a data folder) */
+  get obsControlFile() { return this.dataDir ? path.join(this.dataDir, OBS_CONTROL_FILE) : ''; }
+  /** what the VTuber reads right now: true only for a readable { "on": true } */
+  obsControl() {
+    try { const j = JSON.parse(fs.readFileSync(this.obsControlFile, 'utf8')); return !!j && typeof j === 'object' && j.on === true; } catch { return false; }
+  }
+  /**
+   * Keeps the host's choice for the VTuber (written whole, then swapped in). Anything but true = off. Returns what the
+   * VTuber now reads. When an "off" cannot be written, the file is removed instead (no file = off).
+   */
+  setObsControl(on) {
+    const file = this.obsControlFile;
+    if (!file) return false;
+    const want = on === true;
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+      fs.writeFileSync(file + '.tmp', JSON.stringify({ on: want }));
+      fs.renameSync(file + '.tmp', file);
+    } catch (e) {
+      this.log('warn', `VTuber: the OBS control choice could not be kept (${(e && e.code) || 'error'})`);
+      if (!want) { try { fs.unlinkSync(file); } catch {} }
+    }
+    return this.obsControl();
+  }
   get installed() { try { return fs.statSync(this.entry).isFile(); } catch { return false; } }
   get running() { return this.status === 'running' && !!this.child; }
   /** ON right now: the character covers the host's camera in OBS (an update must not restart LIVE Link then) */
@@ -256,4 +287,4 @@ class VtuberHost extends EventEmitter {
   kill() { const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
 }
 
-module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS };
+module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, OBS_CONTROL_FILE };

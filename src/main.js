@@ -562,6 +562,9 @@ app.whenReady().then(async () => {
       return { post: (m) => child.postMessage(m), onMessage: (fn) => child.on('message', fn), onExit: (fn) => child.on('exit', fn), kill: () => child.kill() };
     },
   });
+  // OBS CONTROL (Dec 10): the host's switch (Settings), off unless he turned it on. Written for the VTuber to read on
+  // every start of LIVE Link, so the file always says what Settings shows (core/vtuber-host.js).
+  vtHost.setObsControl(store.get('obsControl') === true);
   vtHost.on('state', () => { syncPuppetKeys(); sendVtuber(); if (updater) updater.poke(); });
   vtHost.on('front', showVtuberWindow);
   // its process ended (closed, or crashed): the window goes too, and the card offers "Open VTuber" again
@@ -815,6 +818,8 @@ app.whenReady().then(async () => {
     // 2.1.0
     alertSound: store.get('alertSound') !== false,
     autoUpdate: store.get('autoUpdate') !== false,
+    // OBS CONTROL (Dec 10): what the VTuber reads right now (off by default)
+    obsControl: !!(vtHost && vtHost.obsControl()),
   }));
   ipcMain.handle('show:get', () => showState());
   ipcMain.handle('show:mark', () => markMoment('button'));
@@ -879,6 +884,13 @@ app.whenReady().then(async () => {
       syncMomentKey(show.recorder.active);
       show._emit();
       return { ok: momentKeyOk };
+    }
+    else if (key === 'obsControl') {
+      // the host's own click in Settings: kept, and written for the VTuber's board (it reads it at once)
+      const on = vtHost ? vtHost.setObsControl(value === true) : false;
+      store.set('obsControl', on);
+      log('info', `OBS control: ${on ? 'on (the VTuber show board may switch OBS scenes)' : 'off'}`);
+      return { ok: true, enabled: on };
     }
     else if (key === 'captureEnabled') return { ok: true, enabled: show.setCaptureEnabled(!!value) };
     else if (key === 'captureSource') return { ok: true, source: show.setCaptureSource(value == null ? null : String(value)) };

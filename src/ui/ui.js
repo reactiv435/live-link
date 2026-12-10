@@ -344,6 +344,7 @@
     $('s-momentkey').value = st.momentKey || 'F8';
     momentKeyNote(st.momentKeyOk !== false);
     renderTikTokSetting(!!st.tiktokSignedIn);
+    if ($('s-obscontrol')) $('s-obscontrol').checked = st.obsControl === true;      // OBS CONTROL: off unless the host turned it on
     $('s-capture').checked = !!st.captureEnabled;
     $('s-capture').disabled = st.captureAvailable === false;
     $('s-capture-note').textContent = st.captureAvailable === false ? 'Not available in this copy of LIVE Link.'
@@ -430,6 +431,7 @@
   }
   $('s-tiktok-btn').addEventListener('click', tiktokSignInClick);
   if (bridge.onTikTok) bridge.onTikTok((s) => { noteSignedIn(!!(s && s.signedIn)); ttNote = (s && s.note) || null; renderTikTokSetting(!!(s && s.signedIn), s && s.note); });
+  if ($('s-obscontrol')) $('s-obscontrol').addEventListener('change', async (e) => { const r = await bridge.setSetting('obsControl', e.target.checked === true); e.target.checked = !!(r && r.ok === true && r.enabled === true); });
   $('s-capture').addEventListener('change', async (e) => { const r = await bridge.setSetting('captureEnabled', e.target.checked); if (r && r.ok === true) e.target.checked = !!r.enabled; });
   $('s-capture-pick').addEventListener('click', async () => {
     const box = $('capture-pick'), ol = $('capture-pick-list');
