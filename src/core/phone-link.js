@@ -102,6 +102,7 @@ class PhoneClock {
   at(phoneNs) { return this.offset === null ? null : Number(phoneNs) / 1e6 + this.offset; }
 }
 
+const CLOCK_SANE_MS = 5000;          // a capture time further than this from now is on the wrong clock
 const THERMAL = ['cool', 'warm', 'getting hot', 'hot', 'too hot', 'too hot', 'too hot'];
 
 /**
@@ -172,6 +173,10 @@ class PhoneLink extends EventEmitter {
     this.problem = null;                              // proto | auth
     this.hello = null; this.status = null; this.videoConfig = null;
     this.clock = new PhoneClock();
+    // the phone's OTHER clock (PONG carries both: boot time and monotonic). A stream stamped on the clock HELLO does
+    // not name (seen on the first real phone: the video encoder's stamps) lands hours off; it is then read on this one.
+    this.clockAlt = new PhoneClock();
+    this.altClock = { t: false, v: false };
     this.wallDelta = null;                            // wall clock - mono clock, ms (the largest seen in the window: Date.now() rounds down)
     this._wallSamples = [];
     this.c = { t: this._newConn('t'), v: this._newConn('v') };
@@ -192,7 +197,7 @@ class PhoneLink extends EventEmitter {
   getState() {
     return {
       on: this.on_, adb: this.adb, serial: this.serial ? this.serial.slice(0, 4) + '...' : '', problem: this.problem, live: this.live, tries: this.tries,
-      track: this.c.t.state, video: this.c.v.state, rates: { ...this.rates }, delayMs: this.delayMs, rttMs: this.clock.rtt,
+      track: this.c.t.state, video: this.c.v.state, rates: { ...this.rates }, delayMs: this.delayMs, rttMs: this.clock.rtt, altClock: { ...this.altClock },
       status: this.status ? { ...this.status } : null,
       phone: this.hello ? { device: String(this.hello.device || '').slice(0, 40), version: String(this.hello.version || '').slice(0, 20), fps: this.hello.camera && this.hello.camera.fps, clock: this.hello.clock } : null,
       videoConfig: this.videoConfig ? { ...this.videoConfig } : null, total: { ...this.total },
@@ -225,7 +230,7 @@ class PhoneLink extends EventEmitter {
     for (const k of Object.keys(this._timers)) { clearInterval(this._timers[k]); delete this._timers[k]; }
     for (const c of [this.c.t, this.c.v]) { clearTimeout(c.timer); c.timer = null; if (c.sock) { try { c.sock.destroy(); } catch { /* gone */ } } c.sock = null; c.state = 'off'; c.fails = 0; }
     this.adb = this.useAdb ? 'idle' : 'direct'; this.forwarded = ''; this.hello = null; this.status = null; this.videoConfig = null;
-    this.clock.reset(); this._pings.clear(); this.rates = { face: 0, hands: 0, video: 0, mbps: 0 }; this.delayMs = null;
+    this.clock.reset(); this.clockAlt.reset(); this._pings.clear(); this.rates = { face: 0, hands: 0, video: 0, mbps: 0 }; this.delayMs = null;
     this._send('t', relay(T.BYE, 0, Buffer.from('{"reason":"off"}')));      // the tracker goes back to the PC camera at once
     this.log('info', 'Phone: switched off');
     this._changed();
@@ -280,7 +285,7 @@ class PhoneLink extends EventEmitter {
       try { sock.setNoDelay(true); } catch { /* not a TCP socket (tests) */ }
       c.state = 'open'; c.lastAt = this.mono(); c.openedAt = c.lastAt;
       if (this.auth) sock.write(json(T.AUTH, this.auth));
-      if (c.ch === 't') { this.clock.reset(); this._pings.clear(); this._ping(); }
+      if (c.ch === 't') { this.clock.reset(); this.clockAlt.reset(); this._pings.clear(); this._ping(); }
       else { c.gotHello = true; }
       this._changed();
     });
@@ -292,7 +297,7 @@ class PhoneLink extends EventEmitter {
     if (sock && c.sock !== sock) return;
     const wasLive = c.state === 'open' && c.gotHello && c.ch === 't';
     c.sock = null; c.state = 'off';
-    if (c.ch === 't') { this.hello = null; this.status = null; this.clock.reset(); if (wasLive) { this.total.reconnects++; this.log('info', 'Phone: connection lost, trying again'); this._send('t', relay(T.BYE, 0, Buffer.from('{"reason":"lost"}'))); } }
+    if (c.ch === 't') { this.hello = null; this.status = null; this.clock.reset(); this.clockAlt.reset(); if (wasLive) { this.total.reconnects++; this.log('info', 'Phone: connection lost, trying again'); this._send('t', relay(T.BYE, 0, Buffer.from('{"reason":"lost"}'))); } }
     else { this.videoConfig = null; this._sticky.vcfg = this._sticky.csd = null; }
     if (c.ch === 't') this._sticky.hello = null;
     if (!this.on_) return;
@@ -308,9 +313,17 @@ class PhoneLink extends EventEmitter {
   _send(ch, buf) { if (!this.sink) return; try { this.sink(ch, buf); } catch { this.total.sinkErrors++; } }
 
   /** capture time in the phone clock -> this PC's wall clock (ms epoch), or null before the clocks are matched */
-  atOf(captureNs) {
+  atOf(captureNs, ch = 't') {
     const m = this.clock.at(captureNs);
-    return m === null || this.wallDelta === null ? null : m + this.wallDelta;
+    if (m === null || this.wallDelta === null) return null;
+    const at = m + this.wallDelta, now = this.wall();
+    if (Math.abs(now - at) <= CLOCK_SANE_MS) return at;
+    const a = this.clockAlt.at(captureNs);
+    if (a !== null && Math.abs(now - (a + this.wallDelta)) <= CLOCK_SANE_MS) {
+      if (!this.altClock[ch]) { this.altClock[ch] = true; this.log('warn', 'Phone: the ' + (ch === 'v' ? 'video' : 'tracking') + ' stamps are on the phone\'s other clock; read on that one'); }
+      return a + this.wallDelta;
+    }
+    return at;
   }
   _message(c, type, p) {
     if (c.ch === 't') {
@@ -326,9 +339,10 @@ class PhoneLink extends EventEmitter {
         const id = p.readUInt32LE(0), t0 = this._pings.get(id);
         if (t0 === undefined) return;
         this._pings.delete(id);
-        const ns = this.hello && this.hello.clock === 'monotonic' ? p.readBigInt64LE(20) : p.readBigInt64LE(12);
+        const mono = !!(this.hello && this.hello.clock === 'monotonic'), t3 = this.mono();
         const was = this.clock.offset === null;
-        this.clock.add(t0, this.mono(), ns);
+        this.clock.add(t0, t3, mono ? p.readBigInt64LE(20) : p.readBigInt64LE(12));
+        this.clockAlt.add(t0, t3, mono ? p.readBigInt64LE(12) : p.readBigInt64LE(20));
         if (was && this.clock.offset !== null) this._changed();
       } else if (type === T.HELLO) {
         let h = null; try { h = JSON.parse(p.toString('utf8')); } catch { h = null; }
@@ -352,7 +366,7 @@ class PhoneLink extends EventEmitter {
     // the video connection
     if (type === T.VIDEO_FRAME) {
       if (p.length < 9) return;
-      const at = this.atOf(p.readBigInt64LE(0));
+      const at = this.atOf(p.readBigInt64LE(0), 'v');
       this.n.video++; this.n.vbytes += p.length - 9; this.total.video++;
       c.fails = 0;
       this._send('v', relay(type, at === null ? 0 : at, p));

@@ -137,7 +137,7 @@ function handsFrame(i, w, h, fps = 60, count = 2) {
 const i16 = (v) => Math.max(-32768, Math.min(32767, Math.round(v)));
 /**
  * FACE payload. Head: u32 seq, i64 captureNs, u16 w, u16 h, u8 flags, u8 reserved, u16 inferMs*10, u16 latencyMs*10
- * = 22 bytes (the fields PROTOCOL.md lists; its text says "20 B", which the fields do not fit: see docs/PHONE-LINK.md).
+ * = 22 bytes (PROTOCOL.md: 22 B head, 190 B without the mesh, 3058 B with it).
  * opts.head = 20 writes the short head (no latency field), for the receiver's test of both.
  */
 function encodeFace(seq, captureNs, w, h, face, opts = {}) {
@@ -255,7 +255,8 @@ class FakePhone {
         const out = Buffer.alloc(28);
         p.copy(out, 0, 0, 12);
         const ns = this.nowNs();
-        out.writeBigInt64LE(ns, 12); out.writeBigInt64LE(ns, 20);
+        // (videoSkewMs: this pretend phone slept that long since it was switched on, so its monotonic clock is behind)
+        out.writeBigInt64LE(ns, 12); out.writeBigInt64LE(ns - BigInt(Math.round((this.o.videoSkewMs || 0) * 1e6)), 20);
         sock.write(frame(T.PONG, out));
       } else if (type === T.CONFIG) {
         let m = null; try { m = JSON.parse(p.toString('utf8')); } catch { m = null; }
@@ -307,7 +308,7 @@ class FakePhone {
       this.vIndex = (this.vIndex + 1) % units.length;
       if (v.writableLength > 4 * 1024 * 1024) { this.vWaitKey = true; this.videoDropped = (this.videoDropped || 0) + 1; return; }      // the PC fell behind: drop, resume at a key frame
       const head = Buffer.alloc(9);
-      head.writeBigInt64LE(ns, 0); head.writeUInt8(u.key ? 1 : 0, 8);
+      head.writeBigInt64LE(ns - BigInt(Math.round((o.videoSkewMs || 0) * 1e6)), 0); head.writeUInt8(u.key ? 1 : 0, 8);      // (videoSkewMs: the encoder stamps on the monotonic clock)
       const vb = frame(T.VIDEO_FRAME, Buffer.concat([head, u.data]));
       this._later(o.videoLateMs, () => { if (!v.destroyed) { v.write(vb); this.videoFrames++; this.videoBytes += u.data.length; } });
     }

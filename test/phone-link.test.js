@@ -117,6 +117,22 @@ test('the phone drops (a pulled cable) and comes back: the link reconnects by it
   } finally { link.stop(); await phone.stop(); }
 });
 
+test('video stamped on the phone\'s other clock (the first real phone did this) still gets its true capture time', async () => {
+  const phone = new FakePhone({ fps: 60, h264: H264, videoSkewMs: 6954742 });      // 1.9 hours asleep since it was switched on
+  const ports = await phone.start();
+  const out = collect();
+  const logs = [];
+  const link = new PhoneLink({ adb: false, trackPort: ports.track, videoPort: ports.video, sink: out.sink, log: (l, t) => logs.push(t) });
+  try {
+    link.start();
+    await until(() => link.live && out.got.v.filter((b) => b.readUInt8(0) === T.VIDEO_FRAME).length >= 20 && out.types('t').filter((t) => t === T.FACE).length >= 20, 6000, 'frames');
+    for (const b of out.got.v.filter((x) => x.readUInt8(0) === T.VIDEO_FRAME).slice(-10)) assert.ok(Math.abs(Date.now() - b.readDoubleLE(1)) < 1500, 'video capture time: ' + (Date.now() - b.readDoubleLE(1)));
+    for (const b of out.got.t.filter((x) => x.readUInt8(0) === T.FACE).slice(-10)) assert.ok(Math.abs(Date.now() - b.readDoubleLE(1)) < 1500);
+    assert.deepEqual(link.getState().altClock, { t: false, v: true });
+    assert.equal(logs.filter((t) => /other clock/.test(t)).length, 1, 'said once');
+  } finally { link.stop(); await phone.stop(); }
+});
+
 test('a phone that speaks another protocol version is not used', async () => {
   const phone = new FakePhone({ fps: 30, proto: 2 });
   const ports = await phone.start();
