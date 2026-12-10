@@ -51,6 +51,10 @@ contextBridge.exposeInMainWorld('liveLink', {
   openVtuber: () => ipcRenderer.invoke('vtuber:open'),
   closeVtuber: () => ipcRenderer.invoke('vtuber:close'),
   onVtuber: (cb) => { const f = (_e, c) => cb(c); ipcRenderer.on('vtuber', f); return () => ipcRenderer.removeListener('vtuber', f); },
+  // PHONE LINK: the phone camera card
+  getPhone: () => ipcRenderer.invoke('phone:get'),
+  togglePhone: () => ipcRenderer.invoke('phone:toggle'),
+  onPhone: (cb) => { const f = (_e, c) => cb(c); ipcRenderer.on('phone', f); return () => ipcRenderer.removeListener('phone', f); },
   // V8: the puppet show keys on the VTuber card
   setPuppetKey: (id, key) => ipcRenderer.invoke('puppet:setKey', String(id), String(key)),
   setPuppetPreset: (which) => ipcRenderer.invoke('puppet:preset', String(which)),

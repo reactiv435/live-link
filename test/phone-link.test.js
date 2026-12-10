@@ -1,0 +1,212 @@
+'use strict';
+// PHONE LINK (core/phone-link.js) against a FAKE phone (test/fake-phone.js): no adb, no camera, no real face.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { PhoneLink, PhoneClock, phoneCard, parseDevices, makeReader, T, RELAY_HEAD } = require('../src/core/phone-link');
+const { FakePhone, frame, splitAnnexB } = require('./fake-phone');
+const { VtuberHost } = require('../src/core/vtuber-host');
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms, what) { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timed out: ' + what); await wait(20); } }
+// a tiny pretend H.264 file: AUD, SPS, PPS, IDR, then AUD + a P slice, twice (the bytes inside are not real video)
+const nal = (type, n) => Buffer.concat([Buffer.from([0, 0, 0, 1, type]), Buffer.alloc(n, 0x55)]);
+const H264 = Buffer.concat([nal(9, 1), nal(0x67, 6), nal(0x68, 3), nal(0x65, 40), nal(9, 1), nal(0x41, 20), nal(9, 1), nal(0x41, 20)]);
+
+function collect() {
+  const got = { t: [], v: [] };
+  return { got, sink: (ch, buf) => got[ch].push(buf), types: (ch) => got[ch].map((b) => b.readUInt8(0)) };
+}
+
+test('adb devices: the list is read as it is', () => {
+  assert.deepEqual(parseDevices('List of devices attached\nR5CX123\tdevice\n\n'), [{ serial: 'R5CX123', state: 'device' }]);
+  assert.deepEqual(parseDevices('List of devices attached\nR5CX123\tunauthorized\nemulator-5554\toffline\n'), [{ serial: 'R5CX123', state: 'unauthorized' }, { serial: 'emulator-5554', state: 'offline' }]);
+  assert.deepEqual(parseDevices('* daemon started successfully\nList of devices attached\n\n'), []);
+});
+
+test('the stream reader: messages split across chunks, and a broken length', () => {
+  const seen = []; let bad = 0;
+  const push = makeReader((type, p) => seen.push([type, p.length]), () => bad++);
+  const all = Buffer.concat([frame(1, Buffer.alloc(10)), frame(0x10, Buffer.alloc(3058)), frame(5, Buffer.alloc(0))]);
+  for (let i = 0; i < all.length; i += 7) push(all.subarray(i, Math.min(all.length, i + 7)));
+  assert.deepEqual(seen, [[1, 10], [0x10, 3058], [5, 0]]);
+  const b = Buffer.alloc(8); b.writeUInt32LE(0x7fffffff, 0);
+  push(b);
+  assert.equal(bad, 1);
+});
+
+test('the clock map keeps the answer with the shortest round trip', () => {
+  const c = new PhoneClock(10000);
+  assert.equal(c.at(5n), null);
+  c.add(1000, 1040, 500000000n);        // rtt 40: offset 1020 - 500 = 520
+  c.add(2000, 2002, 1481000000n);       // rtt 2: offset 2001 - 1481 = 520
+  c.add(3000, 3100, 2400000000n);       // rtt 100: a late answer, not used
+  assert.equal(c.rtt, 2);
+  assert.equal(c.at(2000000000n), 2520);
+  c.add(13000, 13050, 12500000000n);    // the old ones are out of the window: this one counts now
+  assert.equal(c.rtt, 50);
+});
+
+test('a fake phone: connect, clock, FACE / HANDS / STATUS / video in the relay form, capture time on the PC clock', async () => {
+  const phone = new FakePhone({ fps: 60, h264: H264 });
+  const ports = await phone.start();
+  const out = collect();
+  const logs = [];
+  const link = new PhoneLink({ adb: false, trackPort: ports.track, videoPort: ports.video, sink: out.sink, log: (l, t) => logs.push(t) });
+  try {
+    link.start();
+    await until(() => link.live && out.types('t').filter((t) => t === T.FACE).length >= 30 && out.types('t').includes(T.STATUS) && out.types('v').filter((t) => t === T.VIDEO_FRAME).length >= 6, 6000, 'messages from the fake phone');
+    const st = link.getState();
+    assert.equal(st.track, 'open'); assert.equal(st.video, 'open'); assert.equal(st.phone.device, 'FAKE-S948B');
+    assert.equal(out.types('t')[0], T.HELLO, 'HELLO goes on first');
+    // every landmark message: relay head, then the phone's payload untouched; capture time = now on this PC (the phone
+    // clock is 3 days off: only the PING / PONG match can get this right)
+    const faces = out.got.t.filter((b) => b.readUInt8(0) === T.FACE);
+    for (const b of faces.slice(-20)) {
+      const at = b.readDoubleLE(1);
+      assert.ok(Math.abs(Date.now() - at) < 1500, 'capture time is on this PC\'s clock: ' + (Date.now() - at));
+      assert.equal(b.length - RELAY_HEAD, 22 + 104 + 64 + 478 * 6, 'the whole FACE payload with the mesh');
+      assert.equal(b.readUInt8(RELAY_HEAD + 16) & 1, 1, 'face found');
+    }
+    const hands = out.got.t.filter((b) => b.readUInt8(0) === T.HANDS);
+    assert.ok(hands.length >= 30);
+    assert.equal(hands[hands.length - 1].readUInt8(RELAY_HEAD + 16), 2, 'two hands');
+    assert.equal(faces[faces.length - 1].readDoubleLE(1), hands[hands.length - 1].readDoubleLE(1), 'FACE and HANDS of one frame carry one capture time');
+    // video: config, then the SPS / PPS, then frames starting at a key frame
+    const vt = out.types('v');
+    assert.deepEqual(vt.slice(0, 3), [T.VIDEO_CONFIG, T.VIDEO_CSD, T.VIDEO_FRAME]);
+    assert.equal(out.got.v[2].readUInt8(RELAY_HEAD + 8) & 1, 1, 'the first frame is a key frame');
+    assert.deepEqual(link.getState().videoConfig, { w: 1920, h: 1080, rotation: 90, fps: 60 });
+    // the delay over a local socket is small, and never negative by more than the clock's grain
+    await until(() => link.getState().delayMs !== null && link.getState().rates.face > 40, 3000, 'rates');
+    const s = link.getState();
+    assert.ok(s.delayMs > -3 && s.delayMs < 60, 'delay ' + s.delayMs);
+    assert.ok(s.rttMs >= 0 && s.rttMs < 50);
+    // the card: one plain line with the numbers
+    const card = link.card();
+    assert.equal(card.tone, 'on'); assert.equal(card.button, 'Stop phone');
+    assert.match(card.text, /^Phone connected: camera \d+ a second, face \d+, hands \d+, video \d+, delay -?\d+ ms, 34 C\.$/);
+    // a key frame on request; settings reach the phone, unknown keys do not
+    assert.equal(link.keyframe(), true);
+    assert.equal(link.config({ mesh: false, wifi: true, nonsense: 1 }), true);
+    await until(() => phone.keyReqs === 1 && phone.configs.length === 1, 2000, 'the phone got the requests');
+    assert.deepEqual(phone.configs[0], { mesh: false });
+    await until(() => out.got.t.some((b) => b.readUInt8(0) === T.FACE && b.length - RELAY_HEAD === 22 + 104 + 64), 2000, 'FACE without the mesh');
+    assert.ok(!logs.some((t) => /landmark|\d{6,}/.test(t)), 'no data in the log');
+  } finally { link.stop(); await phone.stop(); }
+});
+
+test('the phone drops (a pulled cable) and comes back: the link reconnects by itself and says BYE in between', async () => {
+  const phone = new FakePhone({ fps: 30 });
+  const ports = await phone.start();
+  const out = collect();
+  const link = new PhoneLink({ adb: false, trackPort: ports.track, videoPort: ports.video, sink: out.sink });
+  try {
+    link.start();
+    await until(() => link.live, 4000, 'live');
+    phone.drop();
+    await until(() => out.types('t').includes(T.BYE), 3000, 'BYE to the tracker');
+    await until(() => link.live && out.types('t').lastIndexOf(T.FACE) > out.types('t').indexOf(T.BYE), 5000, 'live again, faces again');
+    assert.equal(link.getState().total.reconnects, 1);
+    // switched off: one more BYE, the card offers the button again, nothing more arrives
+    link.stop();
+    assert.equal(out.types('t').pop(), T.BYE);
+    assert.equal(link.card().button, 'Use phone');
+    const n = out.got.t.length;
+    await wait(200);
+    assert.equal(out.got.t.length, n);
+  } finally { link.stop(); await phone.stop(); }
+});
+
+test('a phone that speaks another protocol version is not used', async () => {
+  const phone = new FakePhone({ fps: 30, proto: 2 });
+  const ports = await phone.start();
+  const out = collect();
+  const link = new PhoneLink({ adb: false, trackPort: ports.track, videoPort: ports.video, sink: out.sink });
+  try {
+    link.start();
+    await until(() => link.getState().problem === 'proto', 3000, 'refused');
+    assert.equal(out.got.t.filter((b) => b.readUInt8(0) !== T.BYE).length, 0);
+    assert.equal(link.card().tone, 'fix');
+  } finally { link.stop(); await phone.stop(); }
+});
+
+test('a phone on Wi-Fi: the pairing code first, then the token', async () => {
+  const phone = new FakePhone({ fps: 30, auth: 'required' });
+  const ports = await phone.start();
+  const out = collect();
+  let token = '';
+  const link = new PhoneLink({ adb: false, trackPort: ports.track, videoPort: ports.video, sink: out.sink, auth: { code: '123456' } });
+  link.on('token', (t) => { token = t; });
+  try {
+    link.start();
+    await until(() => link.live && out.types('t').includes(T.FACE), 4000, 'live after AUTH');
+    assert.equal(token, 'fake-token');
+  } finally { link.stop(); await phone.stop(); }
+  const bad = new PhoneLink({ adb: false, trackPort: ports.track, videoPort: ports.video });
+  assert.equal(bad.auth, null);
+});
+
+test('USB: adb is asked, the ports are forwarded once, and every adb answer has its plain sentence', async () => {
+  const phone = new FakePhone({ fps: 30 });
+  const ports = await phone.start();
+  const calls = [];
+  let devices = 'List of devices attached\n\n';
+  const exec = (file, args, cb) => { calls.push(args.join(' ')); setImmediate(() => cb(null, args[0] === 'devices' ? devices : '')); };
+  const link = new PhoneLink({ adbPath: 'X:/adb.exe', exec, trackPort: ports.track, videoPort: ports.video });
+  try {
+    link.start();
+    await until(() => link.getState().adb === 'no-device', 2000, 'no phone');
+    assert.match(link.card().text, /Plug the phone/);
+    devices = 'List of devices attached\nR5CX123\tunauthorized\n';
+    await link._adbStep();
+    assert.match(link.card().text, /Tap Allow on the phone/);
+    assert.ok(!calls.some((c) => /forward/.test(c)), 'nothing is forwarded to a phone that has not allowed this PC');
+    devices = 'List of devices attached\nR5CX123\tdevice\nR5CX999\tdevice\n';
+    await link._adbStep();
+    assert.match(link.card().text, /More than one phone/);
+    devices = 'List of devices attached\nR5CX123\tdevice\n';
+    await link._adbStep();
+    await until(() => link.live, 4000, 'live over the forwarded ports');
+    const fw = calls.filter((c) => /forward/.test(c));
+    assert.deepEqual(fw, ['-s R5CX123 forward tcp:' + ports.track + ' tcp:8795', '-s R5CX123 forward tcp:' + ports.video + ' tcp:8796']);
+    const n = calls.length;
+    await link._adbStep(); await link._adbStep();
+    assert.equal(calls.length, n, 'while connected, adb is left alone');
+    assert.ok(!calls.some((c) => /kill-server|shell|install/.test(c)), 'only devices and forward are ever run');
+    assert.equal(link.getState().serial, 'R5CX...', 'the serial is not shown whole');
+  } finally { link.stop(); await phone.stop(); }
+  const none = new PhoneLink({ adbPath: 'X:/nope.exe', exec: (f, a, cb) => cb(Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }), '') });
+  none.start(); await none._adbStep();
+  assert.equal(none.getState().adb, 'missing');
+  none.stop();
+  assert.throws(() => new PhoneLink({ trackPort: 8791 }), /belongs to the show/);
+});
+
+test('the card: warnings in plain words', () => {
+  const base = { on: true, adb: 'ok', problem: null, live: true, tries: 0, rates: { face: 58, hands: 57, video: 60, mbps: 12 }, delayMs: 14.2, rttMs: 1.1, status: { camFps: 59.8, batteryC: 41.2, thermal: 0, battery: 80, plugged: true, error: '' } };
+  assert.equal(phoneCard(base).text, 'Phone connected: camera 60 a second, face 58, hands 57, video 60, delay 14 ms, 41 C.');
+  assert.equal(phoneCard(base).tone, 'on');
+  const hot = phoneCard({ ...base, status: { ...base.status, thermal: 3, plugged: false, camFps: 30 } });
+  assert.equal(hot.tone, 'fix');
+  assert.match(hot.text, /not charging/); assert.match(hot.text, /The phone is hot: give it air/); assert.match(hot.text, /camera runs at 30 a second/);
+  assert.match(phoneCard({ ...base, live: false, tries: 3 }).text, /Open RV Tracker on the phone/);
+  assert.equal(phoneCard({ ...base, on: false }).button, 'Use phone');
+  assert.equal(phoneCard(null).show, false);
+});
+
+test('the VTuber host hands phone messages to its process only while it runs', () => {
+  const posts = [];
+  const h = new VtuberHost({ spawn: () => null, dir: __dirname, dataDir: __dirname });
+  assert.equal(h.phone('t', Buffer.from([1])), false);
+  h.child = { post: (m) => posts.push(m) }; h.status = 'running';
+  assert.equal(h.phone('t', Buffer.from([1, 2])), true);
+  assert.equal(h.phone('x', Buffer.from([1])), false);
+  assert.deepEqual(posts.map((m) => [m.t, m.ch, m.buf.length]), [['phone', 't', 2]]);
+});
+
+test('the fake phone splits an H.264 file into access units', () => {
+  const v = splitAnnexB(H264);
+  assert.equal(v.units.length, 3);
+  assert.deepEqual(v.units.map((u) => u.key), [true, false, false]);
+  assert.equal(v.csd.length, 11 + 8);
+});

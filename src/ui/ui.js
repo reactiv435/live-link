@@ -1007,6 +1007,33 @@
     $('vtkeys-usual').addEventListener('click', () => { Promise.resolve(bridge.setPuppetPreset('usual')).then(after, () => {}); });
     $('vtkeys-deck').addEventListener('click', () => { Promise.resolve(bridge.setPuppetPreset('streamdeck')).then(after, () => {}); });
   }
+  // ---------------------------------------------------------------- PHONE LINK: the phone camera card
+  // Every word comes from the app (core/phone-link.js phoneCard). The five numbers are the same ones the line says.
+  const PH_PILL = { off: 'OFF', wait: 'LOOKING', ok: 'READY', on: 'CONNECTED', fix: 'FIX THIS' };
+  function renderPhone(c) {
+    const card = $('phcard');
+    if (!card) return;
+    if (!c || !c.show) { card.classList.add('hidden'); return; }
+    card.classList.remove('hidden');
+    for (const k of Object.keys(PH_PILL)) card.classList.toggle(k, c.tone === k);
+    $('phcard-pill').textContent = c.stats && c.tone === 'fix' ? 'CHECK PHONE' : PH_PILL[c.tone] || '';
+    $('phcard-text').textContent = c.text || '';
+    $('phcard-btn').textContent = c.button || '';
+    $('phcard-btn').classList.toggle('primary', !c.on); $('phcard-btn').classList.toggle('ghost', !!c.on);
+    const s = c.stats, box = $('phcard-stats');
+    box.classList.toggle('hidden', !s);
+    if (s) {
+      const n = (v) => (v === null || v === undefined ? '?' : String(Math.round(v)));
+      $('ph-cam').textContent = n(s.camFps); $('ph-face').textContent = n(s.face); $('ph-hands').textContent = n(s.hands);
+      $('ph-delay').textContent = n(s.delayMs); $('ph-heat').textContent = n(s.tempC);
+      $('ph-heat-box').classList.toggle('hot', s.thermal >= 2);
+    }
+  }
+  if (bridge.onPhone && $('phcard')) {
+    bridge.onPhone(renderPhone);
+    bridge.getPhone().then(renderPhone);
+    $('phcard-btn').addEventListener('click', () => { Promise.resolve(bridge.togglePhone()).then(renderPhone, () => {}); });
+  }
   if (bridge.onVtuber && $('vtcard')) {
     bridge.onVtuber(renderVtuber);
     bridge.getVtuber().then(renderVtuber);
@@ -1145,6 +1172,18 @@
           setPuppetPreset: async (w) => { p.rows.forEach((r, i) => { r.key = w === 'streamdeck' ? 'F' + (13 + i) : usual[i]; }); return { ok: true, puppet: p }; },
           setPuppetKeysOn: async (on) => { p.enabled = !!on; return { ok: true, puppet: p }; },
         };
+      })() : {}),
+      // ?demo=phone | phone-hot | phone-allow | phone-off: the phone camera card with pretend numbers
+      ...(/^phone/.test(pick) ? (() => {
+        const st = { camFps: 60, face: 60, hands: 60, video: 60, delayMs: 9, tempC: 34, thermal: 0, plugged: true };
+        const cards = {
+          phone: { show: true, tone: 'on', title: 'Phone camera', text: 'Phone connected: camera 60 a second, face 60, hands 60, video 60, delay 9 ms, 34 C.', button: 'Stop phone', on: true, stats: st },
+          'phone-hot': { show: true, tone: 'fix', title: 'Phone camera', text: 'Phone connected: camera 31 a second, face 30, hands 29, video 31, delay 12 ms, 43 C. The phone is not charging. The phone is hot: give it air. The phone camera runs at 31 a second.', button: 'Stop phone', on: true, stats: { ...st, camFps: 31, face: 30, hands: 29, delayMs: 12, tempC: 43, thermal: 3, plugged: false } },
+          'phone-allow': { show: true, tone: 'fix', title: 'Phone camera', text: 'Tap Allow on the phone ("Allow USB debugging?", and tick "Always allow from this computer").', button: 'Stop phone', on: true, stats: null },
+          'phone-off': { show: true, tone: 'off', title: 'Phone camera', text: 'Use your phone as the camera and tracker of your show: plug it in with its cable and open RV Tracker on it.', button: 'Use phone', on: false, stats: null },
+        };
+        const card = () => cards[pick] || cards.phone;
+        return { getPhone: async () => card(), onPhone: () => () => {}, togglePhone: async () => card() };
       })() : {}),
     };
   }

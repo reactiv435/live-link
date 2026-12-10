@@ -211,6 +211,7 @@ class VtuberHost extends EventEmitter {
       this.cameraWindow = m.none || !m.hwnd ? null : { hwnd: Number(m.hwnd), title: String(m.title || '') };
       this.emit('camera-window', this.cameraWindow);
     } else if (m.t === 'front') this.emit('front');
+    else if (m.t === 'phone-ask') { if (m.what === 'keyframe') this.emit('phone-ask', 'keyframe'); }   // PHONE LINK: a camera page joined, or could not decode
     else if (m.t === 'request') { if (typeof m.req === 'string' && REQUESTS.includes(m.req)) this.emit('request', m.req); }   // V9 roll call
     else if (m.t === 'log') this.log('info', `VTuber: ${String(m.line || '').slice(0, 400)}`);
     else if (m.t === 'failed') {
@@ -227,6 +228,15 @@ class VtuberHost extends EventEmitter {
   event(ev) {
     if (!this.running) return false;
     try { this.child.post({ t: 'event', ev }); this.stats.events++; return true; } catch { return false; }
+  }
+
+  /**
+   * PHONE LINK (core/phone-link.js): one message from the host's phone, in the relay form, for the tracker page ('t')
+   * or the camera page in OBS ('v'). False when no VTuber runs here. Never logged, never kept.
+   */
+  phone(ch, buf) {
+    if (!this.running || (ch !== 't' && ch !== 'v')) return false;
+    try { this.child.post({ t: 'phone', ch, buf }); return true; } catch { return false; }
   }
 
   /** Asks the VTuber to stop (avatar OFF in OBS first) and waits for its process to end; ends it after 9 s regardless. */

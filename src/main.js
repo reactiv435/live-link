@@ -14,6 +14,7 @@ const { TikTokSignIn, USER_AGENT: CHROME_UA, LOGIN_URL, SESSION_COOKIES, SIGNIN_
 const { pickCaptureSource, extFor, CHUNK_MS } = require('./core/capture');
 const { VtuberLink } = require('./core/vtuber-link');
 const { VtuberHost, vtuberCard, vtuberEnabled } = require('./core/vtuber-host');
+const { PhoneLink } = require('./core/phone-link');
 const { setupVtuberSession } = require('./core/vtuber-session');
 const { vtuberWindowSize, fitVtuberWindow } = require('./core/vtuber-window');
 const { ShowFeed } = require('./core/show-feed');
@@ -358,6 +359,12 @@ function syncPuppetKeys() {
   puppetKeys.setEatWanted(eatWanted(k));
   sendVtuber();
 }
+// PHONE LINK: the host's phone as camera + tracker (core/phone-link.js). One card; its state goes to the window as it changes.
+let phone = null;
+function sendPhone() {
+  if (!win || win.isDestroyed() || !phone) return;
+  try { win.webContents.send('phone', phone.card()); } catch {}
+}
 let vtCardKey = '';
 function sendVtuber() {
   if (!win || win.isDestroyed()) return;
@@ -559,6 +566,26 @@ app.whenReady().then(async () => {
   vtHost.on('front', showVtuberWindow);
   // its process ended (closed, or crashed): the window goes too, and the card offers "Open VTuber" again
   vtHost.on('exit', () => { if (vtWin && !vtWin.isDestroyed()) destroyVtWin(vtWin); sendVtuber(); });
+  // PHONE LINK: the phone's messages go to the VTuber's process as they come (never decoded, logged or kept here). A
+  // test run never runs adb: it connects only to a pretend phone it names (LIVE_LINK_PHONE_PORTS = "track,video").
+  {
+    const testPorts = TEST_RUN ? String(process.env.LIVE_LINK_PHONE_PORTS || '').split(',').map(Number).filter((n) => n > 1024 && n !== 8791 && n !== 4455) : [];
+    const adbPath = typeof store.get('adbPath') === 'string' && store.get('adbPath') ? store.get('adbPath') : undefined;
+    phone = new PhoneLink({
+      log, adbPath, sink: (ch, buf) => { if (vtHost) vtHost.phone(ch, buf); }, onChange: sendPhone,
+      ...(TEST_RUN ? { adb: false, ...(testPorts.length === 2 ? { trackPort: testPorts[0], videoPort: testPorts[1] } : {}) } : {}),
+    });
+    let vtWasRunning = false;
+    vtHost.on('state', () => { const r = vtHost.running; if (r && !vtWasRunning) { try { phone.replay(); } catch {} } vtWasRunning = r; });
+    vtHost.on('phone-ask', () => { try { phone.keyframe(); } catch {} });
+    ipcMain.handle('phone:get', () => phone.card());
+    ipcMain.handle('phone:toggle', () => {
+      if (phone.on_) { phone.stop(); store.set('phoneOn', false); }
+      else if (!TEST_RUN || testPorts.length === 2) { phone.start(); store.set('phoneOn', true); }
+      return phone.card();
+    });
+    if (store.get('phoneOn') === true && (!TEST_RUN || testPorts.length === 2)) phone.start();
+  }
   ipcMain.handle('vtuber:get', () => vtuberCardNow());
   ipcMain.handle('vtuber:open', () => openVtuber());
   ipcMain.handle('vtuber:close', () => closeVtuber());
@@ -906,7 +933,7 @@ app.on('window-all-closed', (e) => { /* stay in the tray */ });
 // Before quitting: up to 3 s for queued gifts (quitting right after a gift must not lose it), then up to 1.5 s to
 // tell the site this computer stopped watching (the dashboard shows it at once), then quit.
 let quitFlushed = false;
-app.on('will-quit', () => { try { if (puppetKeys) puppetKeys.release(); } catch {} try { if (showFeed) showFeed.stop(); } catch {} try { globalShortcut.unregisterAll(); } catch {} try { if (vtuber) vtuber.stop(); } catch {} try { if (rollcall) rollcall.stop(); } catch {} try { if (vtHost) vtHost.kill(); } catch {} });
+app.on('will-quit', () => { try { if (puppetKeys) puppetKeys.release(); } catch {} try { if (showFeed) showFeed.stop(); } catch {} try { globalShortcut.unregisterAll(); } catch {} try { if (vtuber) vtuber.stop(); } catch {} try { if (rollcall) rollcall.stop(); } catch {} try { if (phone) phone.stop(); } catch {} try { if (vtHost) vtHost.kill(); } catch {} });
 // Quitting while clips are still being made: ask first (they'd finish next time, but the host should know).
 let quitAsking = false;
 app.on('before-quit', (e) => {

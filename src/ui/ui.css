@@ -370,3 +370,18 @@ button:focus:not(:focus-visible) { outline: none; }
 .guide-steps .done .t { color: #9fdcb8; }
 .guide-steps .act { border: 1px solid var(--line2); background: transparent; border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; align-self: center; }
 .guide-steps .act:hover { background: rgba(255,255,255,.05); }
+
+/* PHONE LINK: the phone camera card (shares the VTuber card's head, pill, text and row) */
+.phcard { padding: 12px 14px; display: grid; gap: 8px; }
+.phcard h2 { margin: 0; font: 800 15px/1.2 var(--font); color: #fff; letter-spacing: .02em; }
+.phcard.on { border-color: rgba(255,90,110,.6); background: linear-gradient(180deg, rgba(224,38,63,.13), rgba(224,38,63,.03)); }
+.phcard.on .vtcard-pill { color: #fff; border-color: var(--crimson); background: var(--crimson-deep); }
+.phcard.fix { border-color: rgba(230,230,230,.5); }
+.phcard.fix .vtcard-pill { color: #fff; border-color: #e6e6e6; }
+.phcard.fix .vtcard-text { color: #fff; }
+.phcard-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.phstat { display: grid; gap: 2px; justify-items: center; padding: 7px 2px 6px; border: 1px solid var(--line2); border-radius: 9px; background: rgba(0,0,0,.28); }
+.phstat b { font: 700 19px/1 'Oxanium', var(--font); color: #fff; font-variant-numeric: tabular-nums; }
+.phstat span { font: 600 9.5px/1.1 'Chakra Petch', var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.phstat.hot { border-color: var(--crimson); }
+.phstat.hot b { color: #ff5a6e; }

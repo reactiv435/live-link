@@ -83,6 +83,19 @@
       <button class="update-big-btn ttcard-btn" id="ttcard-btn" type="button">Sign in to TikTok</button>
       <p class="ttcard-note" id="ttcard-note"></p>
     </section>
+    <!-- PHONE LINK: the host's phone as the show's camera + tracker (core/phone-link.js phoneCard: one line, one button) -->
+    <section class="phcard glass hidden" id="phcard" aria-labelledby="phcard-title">
+      <div class="vtcard-head"><h2 id="phcard-title">Phone camera</h2><span class="vtcard-pill" id="phcard-pill">OFF</span></div>
+      <div class="phcard-stats hidden" id="phcard-stats" aria-hidden="true">
+        <div class="phstat"><b id="ph-cam">0</b><span>camera / s</span></div>
+        <div class="phstat"><b id="ph-face">0</b><span>face / s</span></div>
+        <div class="phstat"><b id="ph-hands">0</b><span>hands / s</span></div>
+        <div class="phstat"><b id="ph-delay">0</b><span>delay ms</span></div>
+        <div class="phstat" id="ph-heat-box"><b id="ph-heat">0</b><span>phone &deg;C</span></div>
+      </div>
+      <p class="vtcard-text" id="phcard-text" role="status" aria-live="polite"></p>
+      <div class="vtcard-row"><button class="primary vtcard-btn" id="phcard-btn" type="button">Use phone</button></div>
+    </section>
     <!-- 2.2.0: VTuber (Ryo, Melanie, the Mask) -->
     <section class="vtcard glass hidden" id="vtcard" aria-labelledby="vtcard-title">
       <div class="vtcard-head"><h2 id="vtcard-title">VTuber</h2><span class="vtcard-pill" id="vtcard-pill">OFF</span></div>
