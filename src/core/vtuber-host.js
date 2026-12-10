@@ -28,6 +28,8 @@ const NAMES = { ryo: 'Ryo', melanie: 'Melanie', mask: 'the Mask' };
 // V9 ROLL CALL: what the VTuber window may ask of LIVE Link ({ t: 'request', req }), by name; anything else is dropped
 // unread (the VTuber repo's one-click.js HOST_REQUESTS is the same list). main.js answers 'rollcall-start' (core/rollcall.js).
 const REQUESTS = ['rollcall-start'];
+// DEC 9: ... and 'rollcall-start-<seconds>' (30 .. 900): the roll call's length is the host's (core/rollcall.js lengthOf)
+const requestOk = (req) => typeof req === 'string' && (REQUESTS.includes(req) || require('./rollcall').lengthOf(req) !== null);
 
 /**
  * The card on the main screen, in plain words: { show, tone: 'off' | 'wait' | 'ok' | 'on' | 'fix', title, text, button }.
@@ -211,7 +213,7 @@ class VtuberHost extends EventEmitter {
       this.cameraWindow = m.none || !m.hwnd ? null : { hwnd: Number(m.hwnd), title: String(m.title || '') };
       this.emit('camera-window', this.cameraWindow);
     } else if (m.t === 'front') this.emit('front');
-    else if (m.t === 'request') { if (typeof m.req === 'string' && REQUESTS.includes(m.req)) this.emit('request', m.req); }   // V9 roll call
+    else if (m.t === 'request') { if (requestOk(m.req)) this.emit('request', m.req); }   // V9 roll call
     else if (m.t === 'log') this.log('info', `VTuber: ${String(m.line || '').slice(0, 400)}`);
     else if (m.t === 'failed') {
       this.problem = m.code === 'STANDALONE' || m.code === 'NO_PORT' ? m.code : 'ERROR';
@@ -246,4 +248,4 @@ class VtuberHost extends EventEmitter {
   kill() { const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
 }
 
-module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS };
+module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, requestOk };
