@@ -1028,11 +1028,31 @@
       $('ph-delay').textContent = n(s.delayMs); $('ph-heat').textContent = n(s.tempC);
       $('ph-heat-box').classList.toggle('hot', s.thermal >= 2);
     }
+    // the OBS helper: the address to paste, a Copy button, one line (every word from core/phone-link.js phoneObs)
+    const o = c.obs, ob = $('phobs');
+    if (ob) {
+      ob.classList.toggle('hidden', !o);
+      if (o) {
+        $('phobs-url').textContent = o.url || 'the address shows when the VTuber is open';
+        $('phobs-url').classList.toggle('none', !o.url);
+        $('phobs-copy').disabled = !o.url;
+        $('phobs-note').textContent = o.text || '';
+      }
+    }
+  }
+  let phCopyTimer = null;
+  function phoneCopied(ok) {
+    const b = $('phobs-copy');
+    b.textContent = ok ? 'Copied' : 'Select it, Ctrl+C';
+    b.classList.toggle('done', !!ok);
+    clearTimeout(phCopyTimer);
+    phCopyTimer = setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('done'); }, 2500);
   }
   if (bridge.onPhone && $('phcard')) {
     bridge.onPhone(renderPhone);
     bridge.getPhone().then(renderPhone);
     $('phcard-btn').addEventListener('click', () => { Promise.resolve(bridge.togglePhone()).then(renderPhone, () => {}); });
+    if ($('phobs-copy')) $('phobs-copy').addEventListener('click', () => { Promise.resolve(bridge.copyPhoneObs ? bridge.copyPhoneObs() : false).then(phoneCopied, () => phoneCopied(false)); });
   }
   if (bridge.onVtuber && $('vtcard')) {
     bridge.onVtuber(renderVtuber);
@@ -1176,14 +1196,17 @@
       // ?demo=phone | phone-hot | phone-allow | phone-off: the phone camera card with pretend numbers
       ...(/^phone/.test(pick) ? (() => {
         const st = { camFps: 60, face: 60, hands: 60, video: 60, delayMs: 9, tempC: 34, thermal: 0, plugged: true };
+        // (the OBS helper as core/phone-link.js phoneObs words it; ?demo=phone-allow shows it before the VTuber is open)
+        const obs = { url: 'http://127.0.0.1:8791/phone-cam.html', width: 1080, height: 1920, text: 'In OBS, once: Sources, +, Browser. Paste this as the URL, width 1080, height 1920.' };
+        const obsClosed = { url: '', width: 1080, height: 1920, text: 'Press Open VTuber first: the camera\'s address for OBS shows here.' };
         const cards = {
-          phone: { show: true, tone: 'on', title: 'Phone camera', text: 'Phone connected: camera 60 a second, face 60, hands 60, video 60, delay 9 ms, 34 C.', button: 'Stop phone', on: true, stats: st },
-          'phone-hot': { show: true, tone: 'fix', title: 'Phone camera', text: 'Phone connected: camera 31 a second, face 30, hands 29, video 31, delay 12 ms, 43 C. The phone is not charging. The phone is hot: give it air. The phone camera runs at 31 a second.', button: 'Stop phone', on: true, stats: { ...st, camFps: 31, face: 30, hands: 29, delayMs: 12, tempC: 43, thermal: 3, plugged: false } },
-          'phone-allow': { show: true, tone: 'fix', title: 'Phone camera', text: 'Tap Allow on the phone ("Allow USB debugging?", and tick "Always allow from this computer").', button: 'Stop phone', on: true, stats: null },
+          phone: { show: true, tone: 'on', title: 'Phone camera', text: 'Phone connected: camera 60 a second, face 60, hands 60, video 60, delay 9 ms, 34 C.', button: 'Stop phone', on: true, stats: st, obs },
+          'phone-hot': { show: true, tone: 'fix', title: 'Phone camera', text: 'Phone connected: camera 31 a second, face 30, hands 29, video 31, delay 12 ms, 43 C. The phone is not charging. The phone is hot: give it air. The phone camera runs at 31 a second.', button: 'Stop phone', on: true, stats: { ...st, camFps: 31, face: 30, hands: 29, delayMs: 12, tempC: 43, thermal: 3, plugged: false }, obs },
+          'phone-allow': { show: true, tone: 'fix', title: 'Phone camera', text: 'Tap Allow on the phone ("Allow USB debugging?", and tick "Always allow from this computer").', button: 'Stop phone', on: true, stats: null, obs: obsClosed },
           'phone-off': { show: true, tone: 'off', title: 'Phone camera', text: 'Use your phone as the camera and tracker of your show: plug it in with its cable and open RV Tracker on it.', button: 'Use phone', on: false, stats: null },
         };
         const card = () => cards[pick] || cards.phone;
-        return { getPhone: async () => card(), onPhone: () => () => {}, togglePhone: async () => card() };
+        return { getPhone: async () => card(), onPhone: () => () => {}, togglePhone: async () => card(), copyPhoneObs: async () => { try { await navigator.clipboard.writeText(card().obs.url); return true; } catch { return false; } } };
       })() : {}),
     };
   }

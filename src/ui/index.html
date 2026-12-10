@@ -94,6 +94,12 @@
         <div class="phstat" id="ph-heat-box"><b id="ph-heat">0</b><span>phone &deg;C</span></div>
       </div>
       <p class="vtcard-text" id="phcard-text" role="status" aria-live="polite"></p>
+      <!-- the OBS helper: the camera page's exact address (core/phone-link.js phoneObs), one Copy button, one line. LIVE Link only shows it: you add the source in OBS. -->
+      <div class="phobs hidden" id="phobs">
+        <div class="phobs-head"><b>OBS</b><span>the phone's picture as a Browser Source</span></div>
+        <div class="phobs-row"><code id="phobs-url" aria-label="Address for OBS"></code><button class="ghost phobs-copy" id="phobs-copy" type="button">Copy</button></div>
+        <p class="phobs-note" id="phobs-note"></p>
+      </div>
       <div class="vtcard-row"><button class="primary vtcard-btn" id="phcard-btn" type="button">Use phone</button></div>
     </section>
     <!-- 2.2.0: VTuber (Ryo, Melanie, the Mask) -->

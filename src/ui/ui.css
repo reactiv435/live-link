@@ -385,3 +385,14 @@ button:focus:not(:focus-visible) { outline: none; }
 .phstat span { font: 600 9.5px/1.1 'Chakra Petch', var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 .phstat.hot { border-color: var(--crimson); }
 .phstat.hot b { color: #ff5a6e; }
+.phobs { display: grid; gap: 6px; padding: 9px 10px 10px; border: 1px solid var(--line2); border-radius: 10px; background: rgba(0,0,0,.28); }
+.phobs-head { display: flex; align-items: baseline; gap: 8px; }
+.phobs-head b { font: 700 12px/1 'Chakra Petch', var(--font); letter-spacing: .16em; color: #fff; }
+.phobs-head span { font-size: 11.5px; color: var(--muted); }
+.phobs-row { display: flex; gap: 8px; align-items: stretch; }
+.phobs-row code { flex: 1; min-width: 0; display: flex; align-items: center; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 9px; background: var(--bg2); color: #fff; font: 600 13px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; user-select: all; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phobs-row code.none { color: var(--dim); user-select: none; }
+.phobs-copy { padding: 8px 14px; min-width: 76px; }
+.phobs-copy.done { color: #fff; border-color: var(--crimson); background: rgba(224,38,63,.16); }
+.phobs-copy:disabled { opacity: .45; }
+.phobs-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }

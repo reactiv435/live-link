@@ -2,7 +2,7 @@
 // PHONE LINK (core/phone-link.js) against a FAKE phone (test/fake-phone.js): no adb, no camera, no real face.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { PhoneLink, PhoneClock, phoneCard, parseDevices, makeReader, T, RELAY_HEAD } = require('../src/core/phone-link');
+const { PhoneLink, PhoneClock, phoneCard, phoneObs, parseDevices, makeReader, T, RELAY_HEAD } = require('../src/core/phone-link');
 const { FakePhone, frame, splitAnnexB } = require('./fake-phone');
 const { VtuberHost } = require('../src/core/vtuber-host');
 
@@ -208,6 +208,42 @@ test('the card: warnings in plain words', () => {
   assert.match(phoneCard({ ...base, live: false, tries: 3 }).text, /Open RV Tracker on the phone/);
   assert.equal(phoneCard({ ...base, on: false }).button, 'Use phone');
   assert.equal(phoneCard(null).show, false);
+});
+
+test('the OBS helper: the exact address of the camera page, only an address', () => {
+  // the VTuber open on the show's usual place: the address OBS gets, the size, one line
+  const o = phoneObs(8791);
+  assert.equal(o.url, 'http://127.0.0.1:8791/phone-cam.html');
+  assert.equal(o.width, 1080); assert.equal(o.height, 1920);
+  assert.equal(o.text, 'In OBS, once: Sources, +, Browser. Paste this as the URL, width 1080, height 1920.');
+  // on another place the address is still exact, and the line says it may change
+  const other = phoneObs(8793);
+  assert.equal(other.url, 'http://127.0.0.1:8793/phone-cam.html');
+  assert.match(other.text, /another place than usual/);
+  // the VTuber closed (or nonsense): no address, and the line says what to press
+  for (const bad of [0, undefined, null, 'x', 80, 70000, 8791.5]) { const n = phoneObs(bad); assert.equal(n.url, ''); assert.match(n.text, /Press Open VTuber first/); }
+  // on the card: only while the phone is switched on; the address follows the VTuber's place
+  const base = { on: true, adb: 'ok', problem: null, live: false, tries: 0, rates: { face: 0, hands: 0, video: 0, mbps: 0 }, delayMs: null, rttMs: null, status: null, obsPort: 8791 };
+  assert.equal(phoneCard(base).obs.url, 'http://127.0.0.1:8791/phone-cam.html');
+  assert.equal(phoneCard({ ...base, adb: 'no-device' }).obs.url, 'http://127.0.0.1:8791/phone-cam.html');
+  assert.equal(phoneCard({ ...base, obsPort: 0 }).obs.url, '');
+  assert.equal(phoneCard({ ...base, on: false }).obs, null);
+  // the link is told the place; the card changes with it (and says so once)
+  let changes = 0;
+  const link = new PhoneLink({ adb: false, onChange: () => { changes++; }, connect: () => { throw new Error('no phone in this test'); } });
+  assert.equal(link.card().obs, null);
+  link.on_ = true;                                   // (switched on, without timers or sockets)
+  assert.equal(link.card().obs.url, '');
+  link.setObsPort(8792); link.setObsPort(8792);
+  assert.equal(changes, 1);
+  assert.equal(link.card().obs.url, 'http://127.0.0.1:8792/phone-cam.html');
+  assert.equal(link.getState().obsPort, 8792);
+  link.setObsPort(0);
+  assert.equal(link.card().obs.url, '');
+  link.on_ = false;
+  // the helper never names OBS's own port or files: it is a web address on this PC and nothing else
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'core', 'phone-link.js'), 'utf8');
+  assert.equal(/obs-studio|obs-websocket|ws:\/\/|require\('ws'\)/i.test(src), false);
 });
 
 test('the VTuber host hands phone messages to its process only while it runs', () => {

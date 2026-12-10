@@ -1,6 +1,6 @@
 'use strict';
 // ReactivVibe LIVE Link: Electron main process. Owns the TikTok link, the site client, the tray and one window.
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, safeStorage, nativeImage, Notification, powerMonitor, dialog, globalShortcut, session, desktopCapturer, utilityProcess, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, safeStorage, nativeImage, Notification, powerMonitor, dialog, globalShortcut, session, desktopCapturer, utilityProcess, screen, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -576,7 +576,15 @@ app.whenReady().then(async () => {
       ...(TEST_RUN ? { adb: false, ...(testPorts.length === 2 ? { trackPort: testPorts[0], videoPort: testPorts[1] } : {}) } : {}),
     });
     let vtWasRunning = false;
-    vtHost.on('state', () => { const r = vtHost.running; if (r && !vtWasRunning) { try { phone.replay(); } catch {} } vtWasRunning = r; });
+    phone.setObsPort(vtHost.running ? vtHost.port : 0);
+    vtHost.on('state', () => { const r = vtHost.running; if (r && !vtWasRunning) { try { phone.replay(); } catch {} } vtWasRunning = r; phone.setObsPort(r ? vtHost.port : 0); });
+    vtHost.on('exit', () => phone.setObsPort(0));
+    // the OBS helper's Copy button: the camera page's address onto the clipboard. (That is all: OBS itself is never touched.)
+    ipcMain.handle('phone:copy-obs', () => {
+      const obs = phone.card().obs;
+      if (!obs || !obs.url) return false;
+      try { clipboard.writeText(obs.url); return true; } catch { return false; }
+    });
     vtHost.on('phone-ask', () => { try { phone.keyframe(); } catch {} });
     ipcMain.handle('phone:get', () => phone.card());
     ipcMain.handle('phone:toggle', () => {

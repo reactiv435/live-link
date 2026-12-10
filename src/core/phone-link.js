@@ -17,7 +17,10 @@
 //    channel 't' (HELLO, STATUS, FACE, HANDS) and channel 'v' (VIDEO_CONFIG, VIDEO_CSD, VIDEO_FRAME). main.js gives
 //    them to the VTuber's process (core/vtuber-host.js phone()), which serves them to the tracker page and to the
 //    camera page in OBS (the VTuber repo's phone-relay.js).
-//  * One card (phoneCard): connected or not, the rates, the phone's heat, one button.
+//  * One card (phoneCard): connected or not, the rates, the phone's heat, one button; and the OBS helper (phoneObs):
+//    the exact address of the camera page (the VTuber's phone-cam.html) for an OBS Browser Source, to copy and paste.
+//    That is all it does for OBS: it shows an address. It never connects to OBS and never reads or writes OBS's files;
+//    the host adds the source himself, once.
 //  * Logs the rates once a minute. Never a landmark, never a picture.
 //
 // The relay form (one message = one buffer):
@@ -102,6 +105,21 @@ class PhoneClock {
   at(phoneNs) { return this.offset === null ? null : Number(phoneNs) / 1e6 + this.offset; }
 }
 
+/**
+ * The OBS helper: where the phone's camera picture is served on this PC, for the host to paste into OBS as a Browser
+ * Source. port = the place the VTuber inside LIVE Link listens on (0 = it is not open).
+ * -> { url, width, height, text }   (url '' while the VTuber is closed)
+ */
+const OBS_PAGE = 'phone-cam.html', OBS_W = 1080, OBS_H = 1920, SHOW_PORT = 8791;
+function phoneObs(port) {
+  const p = Number(port);
+  if (!Number.isInteger(p) || p < 1024 || p > 65535) return { url: '', width: OBS_W, height: OBS_H, text: 'Press Open VTuber first: the camera\'s address for OBS shows here.' };
+  const url = 'http://127.0.0.1:' + p + '/' + OBS_PAGE;
+  let text = 'In OBS, once: Sources, +, Browser. Paste this as the URL, width ' + OBS_W + ', height ' + OBS_H + '.';
+  if (p !== SHOW_PORT) text += ' The VTuber is on another place than usual this time: if the picture stays empty next show, paste the address again.';
+  return { url, width: OBS_W, height: OBS_H, text };
+}
+
 const CLOCK_SANE_MS = 5000;          // a capture time further than this from now is on the wrong clock
 const THERMAL = ['cool', 'warm', 'getting hot', 'hot', 'too hot', 'too hot', 'too hot'];
 
@@ -110,7 +128,8 @@ const THERMAL = ['cool', 'warm', 'getting hot', 'hot', 'too hot', 'too hot', 'to
  * s = PhoneLink.getState(). One line, one button.
  */
 function phoneCard(s) {
-  const card = (tone, text, button) => ({ show: true, tone, title: 'Phone camera', text, button, on: !!(s && s.on), stats: s && s.live ? statsOf(s) : null });
+  // (the OBS helper shows while the phone is switched on: that is when the host sets the picture up)
+  const card = (tone, text, button) => ({ show: true, tone, title: 'Phone camera', text, button, on: !!(s && s.on), stats: s && s.live ? statsOf(s) : null, obs: s && s.on ? phoneObs(s.obsPort) : null });
   if (!s) return { show: false };
   if (!s.on) return card('off', 'Use your phone as the show\'s camera and tracker: plug it in with its cable and open RV Tracker on it.', 'Use phone');
   const stop = 'Stop phone';
@@ -167,6 +186,7 @@ class PhoneLink extends EventEmitter {
     this.wall = opts.wall || (() => Date.now());
     this.mono = opts.mono || (() => performance.timeOrigin + performance.now());
     this.on_ = false;
+    this.obsPort = 0;                                 // the VTuber's place on this PC (for the OBS helper's address only)
     this.adb = this.useAdb ? 'idle' : 'direct';      // idle | missing | no-device | unauthorized | offline | many | ok | direct
     this.serial = '';
     this.forwarded = '';
@@ -193,10 +213,12 @@ class PhoneLink extends EventEmitter {
   }
   _newConn(ch) { return { ch, sock: null, state: 'off', lastAt: 0, fails: 0, timer: null, gotHello: false, authed: false }; }
   setSink(fn) { this.sink = typeof fn === 'function' ? fn : null; }
+  /** where the VTuber listens now (0 = closed): only ever shown as the OBS address on the card */
+  setObsPort(port) { const p = Number(port) || 0; if (p === this.obsPort) return; this.obsPort = p; this._changed(); }
   get live() { return this.c.t.state === 'open' && this.c.t.gotHello && this.clock.offset !== null; }
   getState() {
     return {
-      on: this.on_, adb: this.adb, serial: this.serial ? this.serial.slice(0, 4) + '...' : '', problem: this.problem, live: this.live, tries: this.tries,
+      on: this.on_, obsPort: this.obsPort, adb: this.adb, serial: this.serial ? this.serial.slice(0, 4) + '...' : '', problem: this.problem, live: this.live, tries: this.tries,
       track: this.c.t.state, video: this.c.v.state, rates: { ...this.rates }, delayMs: this.delayMs, rttMs: this.clock.rtt, altClock: { ...this.altClock },
       status: this.status ? { ...this.status } : null,
       phone: this.hello ? { device: String(this.hello.device || '').slice(0, 40), version: String(this.hello.version || '').slice(0, 20), fps: this.hello.camera && this.hello.camera.fps, clock: this.hello.clock } : null,
@@ -389,7 +411,7 @@ class PhoneLink extends EventEmitter {
   keyframe() { const s = this.c.v.sock; if (s && this.c.v.state === 'open') { try { s.write(frame(T.KEYFRAME_REQ)); return true; } catch { /* closing */ } } return false; }
   /** settings for the phone (PROTOCOL.md CONFIG keys); unknown keys are dropped here */
   config(patch) {
-    const KEYS = ['fps', 'bitrate', 'exposure', 'shutterUs', 'iso', 'portrait', 'mesh', 'analysisLong'], out = {};
+    const KEYS = ['fps', 'bitrate', 'exposure', 'shutterUs', 'iso', 'portrait', 'mesh', 'analysisLong', 'cameraId', 'videoHeight', 'delegate'], out = {};
     for (const k of KEYS) if (patch && patch[k] !== undefined) out[k] = patch[k];
     const s = this.c.t.sock;
     if (!Object.keys(out).length || !s || this.c.t.state !== 'open') return false;
@@ -432,4 +454,4 @@ class PhoneLink extends EventEmitter {
   }
 }
 
-module.exports = { PhoneLink, PhoneClock, phoneCard, parseDevices, makeReader, relay, frame, T, PROTO, TRACK_PORT, VIDEO_PORT, DEFAULT_ADB, RELAY_HEAD };
+module.exports = { PhoneLink, PhoneClock, phoneCard, phoneObs, parseDevices, makeReader, relay, frame, T, PROTO, TRACK_PORT, VIDEO_PORT, DEFAULT_ADB, RELAY_HEAD };
