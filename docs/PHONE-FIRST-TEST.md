@@ -65,4 +65,22 @@ Stop the probe with Ctrl+C.
 The LIVE Link build with the **Phone camera** card is on the branch `dec9-phone` and is not released. When it is, the
 whole of B to D becomes: plug the phone in, open RV Tracker, press **Use phone** in LIVE Link.
 
+## G. App 0.2.0: the new screen and the two fixes (about 10 minutes more, same install command)
+
+PHONE (Ryan looks, says what he sees):
+1. The icon on the home screen is the atom. The app opens on a black screen with the atom, **RV TRACKER**, a camera
+   picture, four big numbers and one big button.
+2. The **camera picture** moves with you and reads `BACK  MAIN` and `LIVE`. With your face and a hand in view it reads
+   `FACE ON   HANDS 1`.
+3. Under **CAMERA**: which names are listed (write them down), which one says **IN USE**. Tap **FRONT  SELFIE**: the
+   picture changes to the front camera (as a mirror). Tap **BACK  MAIN** again.
+4. **PICTURE** 720p, then 1080p; **SPEED** 30, then 60. The grey line under them says what the phone really gives.
+5. Close the app, open it again: the same camera, picture and speed are still chosen.
+
+PC (main session), with the probe or LIVE Link running:
+6. STATUS: `camMs`, `prepMs`, `faceMs`, `handMs`, `sendMs` (where the phone's delay goes) and `videoClockMs`
+   (about 0 = picture and tracking on one clock). LIVE Link's log must NOT say "stamps are on the phone's other clock".
+7. Compare the delay with `delegate` = `gpu` (as shipped), `split`, `cpu` (CONFIG from the PC; no rebuild).
+8. The card's **OBS** box: press **Copy**, in OBS add Sources > + > Browser, paste, 1080 x 1920. (Ryan does this one.)
+
 To undo everything: on the phone, long-press RV Tracker > Uninstall; Settings > Developer options > off.
