@@ -27,7 +27,16 @@ const START_WAIT_MS = 90000;
 const NAMES = { ryo: 'Ryo', melanie: 'Melanie', mask: 'the Mask' };
 // V9 ROLL CALL: what the VTuber window may ask of LIVE Link ({ t: 'request', req }), by name; anything else is dropped
 // unread (the VTuber repo's one-click.js HOST_REQUESTS is the same list). main.js answers 'rollcall-start' (core/rollcall.js).
-const REQUESTS = ['rollcall-start'];
+const REQUESTS = ['rollcall-start', 'songnext-candidates', 'songnext-move'];      // DEC 9: the song-next vote's two (with one checked argument)
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** a request's argument, checked again here (the VTuber checked it too): null = the request is dropped */
+function requestArg(req, arg) {
+  if (req === 'rollcall-start') return {};
+  if (!arg || typeof arg !== 'object') return null;
+  if (req === 'songnext-candidates') return typeof arg.ask === 'string' && /^[a-z0-9-]{1,24}$/.test(arg.ask) ? { ask: arg.ask } : null;
+  if (req === 'songnext-move') return UUID_RE.test(String(arg.vote)) && UUID_RE.test(String(arg.song)) ? { vote: String(arg.vote).toLowerCase(), song: String(arg.song).toLowerCase() } : null;
+  return null;
+}
 
 /**
  * The card on the main screen, in plain words: { show, tone: 'off' | 'wait' | 'ok' | 'on' | 'fix', title, text, button }.
@@ -211,7 +220,7 @@ class VtuberHost extends EventEmitter {
       this.cameraWindow = m.none || !m.hwnd ? null : { hwnd: Number(m.hwnd), title: String(m.title || '') };
       this.emit('camera-window', this.cameraWindow);
     } else if (m.t === 'front') this.emit('front');
-    else if (m.t === 'request') { if (typeof m.req === 'string' && REQUESTS.includes(m.req)) this.emit('request', m.req); }   // V9 roll call
+    else if (m.t === 'request') { if (typeof m.req === 'string' && REQUESTS.includes(m.req)) { const arg = requestArg(m.req, m.arg); if (arg) this.emit('request', m.req, arg); } }   // V9 roll call (DEC 9: + the song-next vote, with its argument)
     else if (m.t === 'log') this.log('info', `VTuber: ${String(m.line || '').slice(0, 400)}`);
     else if (m.t === 'failed') {
       this.problem = m.code === 'STANDALONE' || m.code === 'NO_PORT' ? m.code : 'ERROR';
@@ -246,4 +255,4 @@ class VtuberHost extends EventEmitter {
   kill() { const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
 }
 
-module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS };
+module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, requestArg };
