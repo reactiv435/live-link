@@ -28,7 +28,15 @@
 //    error whose endsAt is now: the board ends there). The same when not live on TikTok (no call of any kind).
 //  * Link codes: once a minute per viewer and code, 30 a minute in all (the site's own limit); a refusal shows nothing.
 //  * comment() never throws (it runs inside the TikTok feed's listener). Names and comments are never logged or kept.
-const DURATION_MS = 90000;
+const DURATION_MS = 90000;          // the plain request (an older VTuber window): 90 s, as before
+// DEC 9 (the owner: "roll call is too short"): the VTuber window asks for a length ('rollcall-start-<seconds>': 5 minutes as
+// standard, his own 30 s .. 15 min). The site is asked for it (`duration_seconds` in the start's body) and ITS answer is the
+// length (never longer than asked). A site that refuses the field (400 / 422) gets the plain start once more.
+const MIN_MS = 30000, MAX_MS = 900000;
+const LEN_RE = /^rollcall-start-([1-9][0-9]{1,2})$/;
+/** the length in a request's name, in seconds (30 .. 900), or null (the plain request, or not a request) */
+function lengthOf(req) { const m = typeof req === 'string' ? LEN_RE.exec(req) : null, s = m ? Number(m[1]) : 0; return s >= MIN_MS / 1000 && s <= MAX_MS / 1000 ? s : null; }
+const clockOf = (ms) => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const TICK_MS = 2000;
 const END_LAG_MS = 2000;            // TikTok's chat runs a little late: comments made right at zero still count; then check-in closes
 const SITE_GRACE_MS = 5000;         // the site takes check-ins up to 5 s after its zero (never worth waiting past that for a last batch)
@@ -140,15 +148,23 @@ function createRollCall(opts = {}) {
   // ---------------------------------------------------------------- the start
   async function startCall(r) {
     r.busy = true;
-    const res = await call('live-link-rollcall-start', {});
+    const withLen = r.asked && !r.plain;
+    const res = await call('live-link-rollcall-start', withLen ? { duration_seconds: Math.round(r.lenMs / 1000) } : {});
     r.busy = false;
     if (run !== r || stopped) return;
     const b = res.body;
+    if (withLen && (res.http === 400 || res.http === 422)) {
+      // the site does not take a length (yet): the plain start, once; nothing on stream
+      r.plain = true;
+      log('warn', 'Roll call: ReactivVibe did not take a length (' + res.http + '); starting its standard roll call');
+      return startCall(r);
+    }
     if (res.http >= 200 && res.http < 300 && b.rollcall_id) {
       r.id = String(b.rollcall_id);
       const diff = msOf(b.ends_at) - msOf(b.server_time), t = now();
       const ends = t + diff;
-      if (Number.isFinite(diff) && ends >= t + 1000 && ends <= r.startAt + DURATION_MS + 1500) setEnds(r, ends);
+      if (Number.isFinite(diff) && ends >= t + 1000 && ends <= r.startAt + r.lenMs + 1500) setEnds(r, ends);
+      if (r.asked && r.endsAt < r.startAt + r.lenMs - 5000) log('info', 'Roll call: asked for ' + clockOf(r.lenMs) + ', ReactivVibe ran ' + clockOf(r.endsAt - r.startAt) + ' (the site sets the length)');
       r.shown = '';
       out('rollcall', { phase: 'update', endsAt: r.endsAt, status: '' });
       log('info', 'Roll call: running on ReactivVibe');
@@ -263,10 +279,12 @@ function createRollCall(opts = {}) {
 
   return {
     /** the host pressed "Roll call": true when one starts now, false when one already runs */
-    start() {
+    start(o) {
       if (stopped || run) return false;
       const t = now();
-      const r = run = { id: null, startAt: t, endsAt: t + DURATION_MS, buf: [], busy: false, dead: '', shown: '', backoffUntil: 0, closed: false, ending: false, lastSent: false, endCalled: false, endTries: 0, count: 0, retried: new WeakSet(), tickT: null, zeroT: null, endT: null, aliveT: null };
+      const secs = o && typeof o.seconds === 'number' && Number.isFinite(o.seconds) ? o.seconds : null;
+      const lenMs = secs === null ? DURATION_MS : Math.max(MIN_MS, Math.min(MAX_MS, Math.round(secs) * 1000));
+      const r = run = { id: null, startAt: t, endsAt: t + lenMs, lenMs, asked: secs !== null, plain: false, buf: [], busy: false, dead: '', shown: '', backoffUntil: 0, closed: false, ending: false, lastSent: false, endCalled: false, endTries: 0, count: 0, retried: new WeakSet(), tickT: null, zeroT: null, endT: null, aliveT: null };
       setEnds(r, r.endsAt);
       if (!live()) {
         r.dead = LINES.notLive; r.shown = r.dead;
@@ -302,4 +320,4 @@ function createRollCall(opts = {}) {
   };
 }
 
-module.exports = { matchLinkCode, createRollCall, liveNow, DURATION_MS, TICK_MS, END_LAG_MS, REFUSED_MS, ALIVE_MS, MAX_BATCH, MAX_TEXT, LINES };
+module.exports = { matchLinkCode, createRollCall, liveNow, lengthOf, MIN_MS, MAX_MS, DURATION_MS, TICK_MS, END_LAG_MS, REFUSED_MS, ALIVE_MS, MAX_BATCH, MAX_TEXT, LINES };

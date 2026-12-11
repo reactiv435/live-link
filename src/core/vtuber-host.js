@@ -34,6 +34,8 @@ const REQUESTS = ['rollcall-start'];
 // counts at once, with the VTuber open or closed, and nothing in the VTuber's window can switch it on. LIVE Link itself
 // never connects to OBS: the VTuber's process uses the OBS link it already has (obs-link.js), and only for this when on.
 const OBS_CONTROL_FILE = 'obs-control.json';
+// DEC 9: ... and 'rollcall-start-<seconds>' (30 .. 900): the roll call's length is the host's (core/rollcall.js lengthOf)
+const requestOk = (req) => typeof req === 'string' && (REQUESTS.includes(req) || require('./rollcall').lengthOf(req) !== null);
 
 /**
  * The card on the main screen, in plain words: { show, tone: 'off' | 'wait' | 'ok' | 'on' | 'fix', title, text, button }.
@@ -243,7 +245,7 @@ class VtuberHost extends EventEmitter {
       this.emit('camera-window', this.cameraWindow);
     } else if (m.t === 'front') this.emit('front');
     else if (m.t === 'phone-ask') { if (m.what === 'keyframe') this.emit('phone-ask', 'keyframe'); }   // PHONE LINK: a camera page joined, or could not decode
-    else if (m.t === 'request') { if (typeof m.req === 'string' && REQUESTS.includes(m.req)) this.emit('request', m.req); }   // V9 roll call
+    else if (m.t === 'request') { if (requestOk(m.req)) this.emit('request', m.req); }   // V9 roll call
     else if (m.t === 'log') this.log('info', `VTuber: ${String(m.line || '').slice(0, 400)}`);
     else if (m.t === 'failed') {
       this.problem = m.code === 'STANDALONE' || m.code === 'NO_PORT' ? m.code : 'ERROR';
@@ -287,4 +289,4 @@ class VtuberHost extends EventEmitter {
   kill() { const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
 }
 
-module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, OBS_CONTROL_FILE };
+module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, requestOk, OBS_CONTROL_FILE };
