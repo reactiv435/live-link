@@ -282,7 +282,7 @@ async function main() {
   if (/ ERROR |uncaught|unhandled/.test(logText)) problem('errors in the app log');
   R.phoneLogLines = logText.split('\n').filter((l) => /phone|adb/i.test(l)).slice(0, 12);
   if (!fakePhone && logText.split('\n').some((l) => /Phone|adb/.test(l) && !/hotspot/i.test(l))) problem('a host with no phone has phone lines in the log: ' + R.phoneLogLines.join(' | '));
-  R.missingFiles = [...logText.matchAll(/a file the page asked for is not there: (\S+)/g)].map((m) => m[1]).filter((p) => !/calib-owner\.json$/.test(p));
+  R.missingFiles = [...logText.matchAll(/a file the page asked for is not there: (\S+)/g)].map((m) => m[1]).filter((p) => !/calib-owner\.json$/.test(p) && !/^\/mask\/v9\/worlds3d\/helix3d\/(studio\.hdr|gyro\.glb)$/.test(p));   // (2.6.0: Helix Tunnel's two optional extras: without them its shader paints the same, js/v9/worlds3d/helix3d.js loadEnv / loadModels)
   if (R.missingFiles.length) problem('files the page asked for are not in the copy: ' + [...new Set(R.missingFiles)].join(', '));
 }
 
