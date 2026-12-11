@@ -17,6 +17,7 @@ const { VtuberHost, vtuberCard, vtuberEnabled } = require('./core/vtuber-host');
 const { PhoneLink } = require('./core/phone-link');
 const { findAdb } = require('./core/adb-path');
 const { createPhoneHeal } = require('./core/phone-heal');
+const { execFileSync } = require('child_process');
 const { setupVtuberSession } = require('./core/vtuber-session');
 const { vtuberWindowSize, fitVtuberWindow } = require('./core/vtuber-window');
 const { ShowFeed } = require('./core/show-feed');
@@ -82,6 +83,7 @@ process.on('unhandledRejection', (e) => log('error', `unhandled: ${e && e.stack 
 let win = null, tray = null, ctl = null, store = null, show = null, vtuber = null;
 let vtHost = null, vtWin = null, vtSession = null, vtOpening = null;
 let showFeed = null, puppetKeys = null;   // V8: the show state for the Mask, and the keys for its puppet moves
+let phoneAdbUsed = false;                 // 2.6.0: adb ran this session (the phone was switched on): its server is ended at quit
 let phoneHeal = null;                     // 2.6.0: the phone's start messages for a VTuber that was still starting (core/phone-heal.js)
 let songNext = null;                      // DEC 9: "Whose song is up next?" (core/song-next.js)
 let rollcall = null;                      // V9: the roll call the host starts from the VTuber window (core/rollcall.js)
@@ -603,10 +605,10 @@ app.whenReady().then(async () => {
     ipcMain.handle('phone:get', () => phone.card());
     ipcMain.handle('phone:toggle', () => {
       if (phone.on_) { phone.stop(); phoneHeal.stop(); store.set('phoneOn', false); }
-      else if (!TEST_RUN || testPorts.length === 2) { phone.start(); phoneHeal.start(); store.set('phoneOn', true); }
+      else if (!TEST_RUN || testPorts.length === 2) { phone.start(); phoneHeal.start(); phoneAdbUsed = phoneAdbUsed || !TEST_RUN; store.set('phoneOn', true); }
       return phone.card();
     });
-    if (store.get('phoneOn') === true && (!TEST_RUN || testPorts.length === 2)) { phone.start(); phoneHeal.start(); }
+    if (store.get('phoneOn') === true && (!TEST_RUN || testPorts.length === 2)) { phone.start(); phoneHeal.start(); phoneAdbUsed = !TEST_RUN; }
   }
   ipcMain.handle('vtuber:get', () => vtuberCardNow());
   ipcMain.handle('vtuber:open', () => openVtuber());
@@ -965,10 +967,18 @@ app.on('second-instance', showWindow);
 let skipActivate = true;
 app.on('activate', () => { if (skipActivate && START_HIDDEN) { skipActivate = false; return; } skipActivate = false; showWindow(); });
 app.on('window-all-closed', (e) => { /* stay in the tray */ });
+// 2.6.0: adb leaves a server process running after its first command. One that LIVE Link's own adb started would keep
+// resources/adb/win32-x64/adb.exe open, so the next update or an uninstall could not replace it. So at quit, and only
+// when the phone was switched on this session, that adb is asked to end its server (at most 3 s; never in a test run).
+function endAdbServer() {
+  if (!phoneAdbUsed || TEST_RUN || !phone || !phone.adbPath) return;
+  phoneAdbUsed = false;
+  try { execFileSync(phone.adbPath, ['kill-server'], { timeout: 3000, windowsHide: true, stdio: 'ignore' }); } catch { /* not running, or already gone */ }
+}
 // Before quitting: up to 3 s for queued gifts (quitting right after a gift must not lose it), then up to 1.5 s to
 // tell the site this computer stopped watching (the dashboard shows it at once), then quit.
 let quitFlushed = false;
-app.on('will-quit', () => { try { if (puppetKeys) puppetKeys.release(); } catch {} try { if (showFeed) showFeed.stop(); } catch {} try { globalShortcut.unregisterAll(); } catch {} try { if (vtuber) vtuber.stop(); } catch {} try { if (rollcall) rollcall.stop(); } catch {} try { if (songNext) songNext.stop(); } catch {} try { if (phoneHeal) phoneHeal.stop(); } catch {} try { if (phone) phone.stop(); } catch {} try { if (vtHost) vtHost.kill(); } catch {} });
+app.on('will-quit', () => { try { if (puppetKeys) puppetKeys.release(); } catch {} try { if (showFeed) showFeed.stop(); } catch {} try { globalShortcut.unregisterAll(); } catch {} try { if (vtuber) vtuber.stop(); } catch {} try { if (rollcall) rollcall.stop(); } catch {} try { if (songNext) songNext.stop(); } catch {} try { if (phoneHeal) phoneHeal.stop(); } catch {} try { if (phone) phone.stop(); } catch {} try { endAdbServer(); } catch {} try { if (vtHost) vtHost.kill(); } catch {} });
 // Quitting while clips are still being made: ask first (they'd finish next time, but the host should know).
 let quitAsking = false;
 app.on('before-quit', (e) => {
