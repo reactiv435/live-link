@@ -34,6 +34,12 @@ const REQUESTS = ['rollcall-start', 'songnext-candidates', 'songnext-move'];    
 // counts at once, with the VTuber open or closed, and nothing in the VTuber's window can switch it on. LIVE Link itself
 // never connects to OBS: the VTuber's process uses the OBS link it already has (obs-link.js), and only for this when on.
 const OBS_CONTROL_FILE = 'obs-control.json';
+// 2.6.0 PHONE LINK: LIVE Link holds the phone (core/phone-link.js) and hands its messages to the VTuber's process. So:
+//  * the VTuber's own phone link (one-click.js 'PHONE ON ITS OWN', for the desktop-shortcut VTuber) is switched off in
+//    the process LIVE Link starts (VTUBER_PHONE=0): one PC end per phone, never two taking turns throwing each other off;
+//  * its places are 8791 - 8794, never 8795: 8795 / 8796 are where adb forwards the phone's two ports on this PC.
+const REAL_PORTS = [8791, 8792, 8793, 8794];
+const CHILD_ENV = { VTUBER_PHONE: '0' };
 // DEC 9: ... and 'rollcall-start-<seconds>' (30 .. 900): the roll call's length is the host's (core/rollcall.js lengthOf)
 const requestOk = (req) => typeof req === 'string' && (REQUESTS.includes(req) || require('./rollcall').lengthOf(req) !== null);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -178,6 +184,7 @@ class VtuberHost extends EventEmitter {
     const cfg = { dataDir: this.dataDir };
     // First version on a Mac: the camera is read through OBS's own pictures, so macOS never asks for Screen Recording.
     cfg.windowCapture = this.platform === 'win32';
+    cfg.ports = REAL_PORTS.slice();                      // (2.6.0: never 8795, the phone's; a test names its own below)
     if (this.test) {
       const t = this.testConfig || {};
       let u = null;
@@ -201,7 +208,7 @@ class VtuberHost extends EventEmitter {
     if (!cfg) { this.log('warn', 'VTuber: a test run without a pretend OBS: not started'); return fail('TEST'); }
     try { fs.mkdirSync(this.dataDir, { recursive: true }); } catch {}
     let child;
-    try { child = this.spawn(this.entry, { VTUBER_HOST_CONFIG: JSON.stringify(cfg) }); }
+    try { child = this.spawn(this.entry, { ...CHILD_ENV, VTUBER_HOST_CONFIG: JSON.stringify(cfg) }); }
     catch (e) { this.log('warn', `VTuber: could not start its process (${e && e.message})`); return fail('ERROR'); }
     this.child = child;
     this.status = 'starting'; this.problem = null; this.port = 0; this.vt = null; this.cameraWindow = null;
@@ -298,4 +305,4 @@ class VtuberHost extends EventEmitter {
   kill() { const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
 }
 
-module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, requestOk, requestArg, OBS_CONTROL_FILE };
+module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, requestOk, requestArg, OBS_CONTROL_FILE, REAL_PORTS, CHILD_ENV };

@@ -27,6 +27,8 @@ This app is free software under the GNU Affero General Public License v3.0 (see 
 It includes tiktok-live-connector and tiktok-live-proto (AGPL-3.0-only), plus MIT-licensed libraries.
 It bundles FFmpeg (GPL-3.0) to record LIVEs and cut review clips: see Resources/ffmpeg/*/FFMPEG-NOTICE.txt for its
 source. The clip font Chakra Petch is under the SIL Open Font License (assets/fonts/OFL.txt).
+On Windows it bundles adb from Google's Android platform-tools (Resources/adb; Apache License 2.0, built from the Android
+Open Source Project, https://android.googlesource.com/platform/packages/modules/adb), unchanged: see ADB-NOTICE.txt.
 The VTuber (Resources/vtuber; vendor/vtuber in the zip) is part of this app and under the same licence. It includes
 Babylon.js and MediaPipe (Apache-2.0) and ws (MIT). The characters' art (Ryo, Melanie, the backgrounds) is brand art,
 all rights reserved, and is NOT under the AGPL; it and the unchanged MediaPipe model / WebAssembly binaries are not in

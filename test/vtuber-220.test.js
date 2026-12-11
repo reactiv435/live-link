@@ -158,7 +158,8 @@ test('2.2.0 a test run never starts a VTuber that could reach the real OBS or th
   assert.equal(ok.test, true); assert.deepEqual(ok.ports, [8899]); assert.equal(ok.obsUrl, good.obsUrl);
   // a real run names no OBS and no ports (the VTuber finds the host's own OBS and its own place); a Mac reads the camera the slower way
   const real = new VtuberHost({ dir: VT, dataDir: path.join(WORK, 'real'), platform: 'darwin' }).config();
-  assert.deepEqual(real, { dataDir: path.join(WORK, 'real'), windowCapture: false });
+  // (2.6.0: its places are 8791 - 8794 in order, never 8795: that is where adb forwards the phone's tracking port)
+  assert.deepEqual(real, { dataDir: path.join(WORK, 'real'), windowCapture: false, ports: [8791, 8792, 8793, 8794] });
   assert.equal(new VtuberHost({ dir: VT, dataDir: 'x', platform: 'win32' }).config().windowCapture, true);
   // a missing install says so instead of failing in the dark
   const none = new VtuberHost({ dir: path.join(WORK, 'nowhere'), dataDir: 'x', spawn: () => { throw new Error('no'); } });

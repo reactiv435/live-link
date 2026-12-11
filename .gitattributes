@@ -6,3 +6,8 @@ test/vtuber-dev/** -text
 vendor/vtuber/assets/** -text export-ignore
 vendor/vtuber/tracking/vendor/models/** -text export-ignore
 vendor/vtuber/tracking/vendor/tasks-vision/wasm/*.wasm -text export-ignore
+# 2.6.0: the adb LIVE Link carries on Windows (scripts/fetch-adb.js pins its exact bytes); Google's unchanged binaries
+# are left out of the source zip like the other third-party binaries (its NOTICE stays in)
+vendor/adb/** -text
+vendor/adb/**/*.exe export-ignore
+vendor/adb/**/*.dll export-ignore

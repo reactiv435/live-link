@@ -15,6 +15,8 @@ const { pickCaptureSource, extFor, CHUNK_MS } = require('./core/capture');
 const { VtuberLink } = require('./core/vtuber-link');
 const { VtuberHost, vtuberCard, vtuberEnabled } = require('./core/vtuber-host');
 const { PhoneLink } = require('./core/phone-link');
+const { findAdb } = require('./core/adb-path');
+const { createPhoneHeal } = require('./core/phone-heal');
 const { setupVtuberSession } = require('./core/vtuber-session');
 const { vtuberWindowSize, fitVtuberWindow } = require('./core/vtuber-window');
 const { ShowFeed } = require('./core/show-feed');
@@ -80,6 +82,7 @@ process.on('unhandledRejection', (e) => log('error', `unhandled: ${e && e.stack 
 let win = null, tray = null, ctl = null, store = null, show = null, vtuber = null;
 let vtHost = null, vtWin = null, vtSession = null, vtOpening = null;
 let showFeed = null, puppetKeys = null;   // V8: the show state for the Mask, and the keys for its puppet moves
+let phoneHeal = null;                     // 2.6.0: the phone's start messages for a VTuber that was still starting (core/phone-heal.js)
 let songNext = null;                      // DEC 9: "Whose song is up next?" (core/song-next.js)
 let rollcall = null;                      // V9: the roll call the host starts from the VTuber window (core/rollcall.js)
 let trayKind = '';
@@ -575,11 +578,17 @@ app.whenReady().then(async () => {
   // test run never runs adb: it connects only to a pretend phone it names (LIVE_LINK_PHONE_PORTS = "track,video").
   {
     const testPorts = TEST_RUN ? String(process.env.LIVE_LINK_PHONE_PORTS || '').split(',').map(Number).filter((n) => n > 1024 && n !== 8791 && n !== 4455) : [];
-    const adbPath = typeof store.get('adbPath') === 'string' && store.get('adbPath') ? store.get('adbPath') : undefined;
+    // 2.6.0: the adb LIVE Link carries (Windows), else the usual places (core/adb-path.js); a saved adbPath still wins.
+    // Only a path is worked out here: adb itself runs only while the host has "Use phone" switched on.
+    const found = findAdb({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, devRoot: path.join(__dirname, '..'), home: app.getPath('home'), localAppData: process.env.LOCALAPPDATA });
+    const adbPath = typeof store.get('adbPath') === 'string' && store.get('adbPath') ? store.get('adbPath') : found.path;
     phone = new PhoneLink({
       log, adbPath, sink: (ch, buf) => { if (vtHost) vtHost.phone(ch, buf); }, onChange: sendPhone,
       ...(TEST_RUN ? { adb: false, ...(testPorts.length === 2 ? { trackPort: testPorts[0], videoPort: testPorts[1] } : {}) } : {}),
     });
+    // 2.6.0: the phone's start messages reach a VTuber that was still starting (core/phone-heal.js); runs only while
+    // the phone is switched on, and asks the VTuber only while the phone is connected
+    phoneHeal = createPhoneHeal({ phone, host: vtHost, log });
     let vtWasRunning = false;
     phone.setObsPort(vtHost.running ? vtHost.port : 0);
     vtHost.on('state', () => { const r = vtHost.running; if (r && !vtWasRunning) { try { phone.replay(); } catch {} } vtWasRunning = r; phone.setObsPort(r ? vtHost.port : 0); });
@@ -593,11 +602,11 @@ app.whenReady().then(async () => {
     vtHost.on('phone-ask', () => { try { phone.keyframe(); } catch {} });
     ipcMain.handle('phone:get', () => phone.card());
     ipcMain.handle('phone:toggle', () => {
-      if (phone.on_) { phone.stop(); store.set('phoneOn', false); }
-      else if (!TEST_RUN || testPorts.length === 2) { phone.start(); store.set('phoneOn', true); }
+      if (phone.on_) { phone.stop(); phoneHeal.stop(); store.set('phoneOn', false); }
+      else if (!TEST_RUN || testPorts.length === 2) { phone.start(); phoneHeal.start(); store.set('phoneOn', true); }
       return phone.card();
     });
-    if (store.get('phoneOn') === true && (!TEST_RUN || testPorts.length === 2)) phone.start();
+    if (store.get('phoneOn') === true && (!TEST_RUN || testPorts.length === 2)) { phone.start(); phoneHeal.start(); }
   }
   ipcMain.handle('vtuber:get', () => vtuberCardNow());
   ipcMain.handle('vtuber:open', () => openVtuber());
@@ -959,7 +968,7 @@ app.on('window-all-closed', (e) => { /* stay in the tray */ });
 // Before quitting: up to 3 s for queued gifts (quitting right after a gift must not lose it), then up to 1.5 s to
 // tell the site this computer stopped watching (the dashboard shows it at once), then quit.
 let quitFlushed = false;
-app.on('will-quit', () => { try { if (puppetKeys) puppetKeys.release(); } catch {} try { if (showFeed) showFeed.stop(); } catch {} try { globalShortcut.unregisterAll(); } catch {} try { if (vtuber) vtuber.stop(); } catch {} try { if (rollcall) rollcall.stop(); } catch {} try { if (songNext) songNext.stop(); } catch {} try { if (phone) phone.stop(); } catch {} try { if (vtHost) vtHost.kill(); } catch {} });
+app.on('will-quit', () => { try { if (puppetKeys) puppetKeys.release(); } catch {} try { if (showFeed) showFeed.stop(); } catch {} try { globalShortcut.unregisterAll(); } catch {} try { if (vtuber) vtuber.stop(); } catch {} try { if (rollcall) rollcall.stop(); } catch {} try { if (songNext) songNext.stop(); } catch {} try { if (phoneHeal) phoneHeal.stop(); } catch {} try { if (phone) phone.stop(); } catch {} try { if (vtHost) vtHost.kill(); } catch {} });
 // Quitting while clips are still being made: ask first (they'd finish next time, but the host should know).
 let quitAsking = false;
 app.on('before-quit', (e) => {

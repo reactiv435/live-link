@@ -1,0 +1,10 @@
+{
+ "about": "Written by scripts/fetch-adb.js. Google platform-tools adb for Windows, unchanged (Apache-2.0, ADB-NOTICE.txt).",
+ "platformTools": "37.0.3",
+ "files": {
+  "adb.exe": "bae5ce98846b19caa74a34900850caa8b21d01976932b2ad83baeb5de5651aee",
+  "AdbWinApi.dll": "ed20abfb8b423029a2278d3947c1a1235774afd1b0e0e08405591e6f1d237a49",
+  "AdbWinUsbApi.dll": "ac658211ac7991ce581f4f2efff86358abdca8eb1bc0f38d7686cbf4215f7c1f",
+  "ADB-NOTICE.txt": "50ba5419a9e1f9e1236dec2aabb18c0a179d225e29155567c9b0baf2fc94a302"
+ }
+}
