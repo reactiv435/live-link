@@ -202,7 +202,11 @@ test('the card: warnings in plain words', () => {
   const base = { on: true, adb: 'ok', problem: null, live: true, tries: 0, rates: { face: 58, hands: 57, video: 60, mbps: 12 }, delayMs: 14.2, rttMs: 1.1, status: { camFps: 59.8, batteryC: 41.2, thermal: 0, battery: 80, plugged: true, error: '' } };
   assert.equal(phoneCard(base).text, 'Phone connected: camera 60 a second, face 58, hands 57, video 60, delay 14 ms, 41 C.');
   assert.equal(phoneCard(base).tone, 'on');
-  const hot = phoneCard({ ...base, status: { ...base.status, thermal: 3, plugged: false, camFps: 30 } });
+  // 2.6.0: the camera rate is held to what the phone chose (HELLO): app 0.2.1's 30 a second is fine, 60 asked and 30 given is not
+  assert.equal(phoneCard({ ...base, phone: { fps: 30 }, status: { ...base.status, camFps: 29.6 } }).tone, 'on');
+  assert.equal(phoneCard({ ...base, status: { ...base.status, camFps: 29.6 } }).tone, 'on', 'a phone that names no rate is held to 30');
+  assert.equal(phoneCard({ ...base, phone: { fps: 30 }, status: { ...base.status, camFps: 18 } }).tone, 'fix');
+  const hot = phoneCard({ ...base, phone: { fps: 60 }, status: { ...base.status, thermal: 3, plugged: false, camFps: 30 } });
   assert.equal(hot.tone, 'fix');
   assert.match(hot.text, /not charging/); assert.match(hot.text, /The phone is hot: give it air/); assert.match(hot.text, /camera runs at 30 a second/);
   assert.match(phoneCard({ ...base, live: false, tries: 3 }).text, /Open RV Tracker on the phone/);

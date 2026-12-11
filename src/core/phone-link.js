@@ -144,7 +144,10 @@ function phoneCard(s) {
   const st = statsOf(s), warn = [];
   if (st.plugged === false) warn.push('The phone is not charging.');
   if (st.thermal >= 2) warn.push('The phone is ' + THERMAL[Math.min(6, st.thermal)] + ': give it air.');
-  if (st.camFps !== null && st.camFps < 50) warn.push('The phone camera runs at ' + Math.round(st.camFps) + ' a second.');
+  // (2.6.0: measured against the rate the phone itself chose, from its HELLO: app 0.2.1's show set-up is 30 a second, so
+  //  30 is no warning there; 60 asked and 30 given is. A phone that names none is held to 30.)
+  const wantFps = s.phone && Number(s.phone.fps) > 0 ? Number(s.phone.fps) : 30;
+  if (st.camFps !== null && st.camFps < wantFps * 0.8) warn.push('The phone camera runs at ' + Math.round(st.camFps) + ' a second.');
   if (st.error) warn.push('The phone says: ' + String(st.error).slice(0, 80));
   const parts = ['camera ' + (st.camFps === null ? '?' : Math.round(st.camFps)) + ' a second', 'face ' + Math.round(st.face), 'hands ' + Math.round(st.hands)];
   if (st.video > 0) parts.push('video ' + Math.round(st.video));
