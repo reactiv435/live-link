@@ -62,6 +62,7 @@ if (!parentPort) process.on('disconnect', () => end('the parent is gone', 0));
 const onMessage = (m) => {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'event') { if (vt && !ending) { try { vt.event(m.ev); } catch { /* one event lost, nothing else */ } } }
+  else if (m.t === 'phone') { if (vt && !ending && m.buf) { try { vt.phone(m.ch, m.buf); } catch { /* one message lost, nothing else */ } } }   // PHONE LINK
   else if (m.t === 'stop') end('LIVE Link closed the VTuber', 0);
 };
 if (parentPort) parentPort.on('message', (e) => onMessage(e && e.data));

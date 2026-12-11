@@ -60,15 +60,20 @@
 <script src="mask/mask-looks.js"></script>
 <script src="mask/mask-mood.js"></script>
 <script src="mask/v9/worlds.js"></script>      <!-- V9 BACKGROUNDS: the newer backgrounds (nothing made until one is picked) -->
+<script src="mask/v9/worlds-dec9.js"></script>      <!-- DEC 9 WORLDS: Abyss Club and the other new worlds (nothing made until one is picked) -->
+<script src="js/v9/world3d-bus.js"></script><script src="js/v9/world3d-host.js"></script><script src="js/v9/world-prewarm.js"></script>      <!-- 3D WORLDS: the input bus and the host of the real-time 3D worlds (js/v9/worlds3d/README.md; nothing made until one is picked) -->
 <script src="mask/mask-fx.js"></script>
 <script src="mask/mask-sfx.js"></script>
 <!-- V8: the puppet show: the stage (drawn into the Mask), the 2D layer, the four engines, the show's brain -->
 <script src="mask/mask-hype.js"></script>
 <script src="mask/mask-v8.js"></script>
 <script src="mask/mask-hud.js"></script>
+<script src="mask/mask-vote-card.js"></script>
 <script src="js/v8/face-triggers.js"></script>
 <script src="js/v8/boss-engine.js"></script>
 <script src="js/v8/votes.js"></script>
+<script src="js/v8/vote-pool.js"></script>
+<script src="js/v8/song-next.js"></script>
 <script src="js/v8/hand-puppets.js"></script>
 <script src="js/v8-show.js"></script>
 <!-- V9: the styles on top of the Mask (nothing of them runs until one is picked) -->
@@ -81,6 +86,9 @@
 <script src="js/v9/hand-gestures.js"></script>
 <script src="js/v9/mask-hands.js"></script>
 <script src="js/v9/fx-particle-play.js"></script>
+<script src="js/v9/hand-powers.js"></script><script src="js/v9/fx-hand-powers.js"></script><script src="js/v9/hands-card.js"></script><script src="js/v9/crowd-powers.js"></script>
+<!-- SHOW TAB (Dec 11): the Mask's FACE MOVES live (until now only the render tools had them); `faceMoves: true` in the avatar message turns them on -->
+<script src="js/face/one-euro.js"></script><script src="js/face/face-fidelity.js"></script><script src="js/face/face-moves.js"></script><script src="js/face/mask-face-morph.js"></script><script src="js/v9/face-moves-live.js"></script>      <!-- DEC 9 HANDS v2: the hand powers (the default hand effect; Particle Play stays the fallback) and the Hands card's apply() -->
 <script src="js/v9/hand-skin.js"></script><script src="js/v9/stream-sprite.js"></script><script src="js/v9/quantum-stream.js"></script>
 <script src="js/v9/fx-quantum-stream.js"></script>
 <!-- V9 GALAXY (js/v9/galaxy.js is its host: nothing of it is drawn until his key calls it up) -->
@@ -91,12 +99,16 @@
 <!-- V9 CAMERA MODE (nothing of it runs until it is switched on) -->
 <script src="mask/mask-cam.js"></script>
 <script src="js/v9/boss-hands.js"></script>
+<script src="js/v9/hyper-fx.js"></script>
 <script src="js/v9/boss-cam.js"></script>
 <script src="js/v9/galaxy-cam.js"></script>
+<script src="js/v9/hand-ar.js"></script><script src="js/v9/hand-ar-gl.js"></script><script src="js/v9/hand-ar-cam.js"></script>
+<script src="js/v9/face-cam.js"></script><script src="js/v9/fx-face-cam-art.js"></script><script src="js/v9/fx-face-cam.js"></script><script src="js/v9/face-cam-cam.js"></script>      <!-- DEC 11 FACE CAM: face gestures -> effects on his real face (camera mode); hand powers when hands-v3 loads js/v9/hand-powers.js + js/v9/fx-hand-powers.js -->
 <!-- V9 Matrix Link: a second cable look (its own files; nothing of it runs until it is picked) -->
 <script src="js/v9/matrix-link.js"></script><script src="js/v9/matrix-data.js"></script><script src="js/v9/fx-matrix-link.js"></script>
 <script src="js/v9/mask-ethereal.js"></script><script src="js/v9/fx-ethereal-bind.js"></script><!-- V9 ETHEREAL BIND -->
 <script src="js/v9/mask-scarecrow.js"></script><script src="js/v9/fx-scarecrow.js"></script><!-- V9 SPECTRAL SCARECROW (nothing of it runs until it is picked) -->
+<script src="js/v9/mask-skin.js"></script><script src="js/v9/mask-hostskin.js"></script><script src="js/v9/mask-hostmasks.js"></script><script src="js/v9/fx-hostmasks.js"></script><!-- V9 HOST MASKS: Neon Kitty, Toxic Glitch Cat, The Conjure Man (nothing of them runs until one is picked) -->
 <script src="js/v9/boss-music.js"></script>
 <script src="mask/mask-melt.js"></script>
 <script src="mask/v9/journey.js"></script><script src="mask/v9/journey-wormhole.js"></script><script src="mask/v9/journey-ember.js"></script><script src="mask/v9/journey-chrome.js"></script><!-- V9 JOURNEY: the visual systems the face transforms into (before mask-live.js) -->
@@ -107,6 +119,7 @@
 <script src="js/v9-show-card.js"></script>
 <script src="js/v9-countdown.js"></script>
 <script src="js/v9-countdown-card.js"></script>
+<script src="js/v9/hatter-countdown.js"></script><script src="js/v9/hatter-countdown-gl.js"></script><script src="js/v9/hatter-countdown-card.js"></script><!-- THE HATTER COUNTDOWN (Dec 12): the show opening; nothing of it runs until a countdown starts -->
 <!-- countdown music: his song under the countdown, its drop on the zero (nothing of it runs until a countdown asks for it); the Mask hears it through mask/audio-features.js -->
 <script src="mask/audio-features.js"></script>
 <script src="js/v9-countdown-music.js"></script>
@@ -118,11 +131,17 @@
 <!-- V9 roll call: the 90 s board + the "Linked: @handle" toast (nothing of it exists on the page until LIVE Link sends its first event) -->
 <script src="js/v9/rollcall-board.js"></script>
 <script src="js/v9/theme.js"></script><script src="js/v9-theme-page.js"></script>
+<script src="js/showpack/seq.js"></script><script src="js/showpack/layer.js"></script><!-- DEC 9 SHOW PACK: the run of show (opener, drop, transitions, next song, score, clip, outro) + the idle face when tracking drops. Nothing is made until the first press. ?showpack=0 = none of it -->
 <script src="js/mask-page.js"></script>
+<script src="js/showpack/page.js"></script>
 <script src="js/v9/journey-engine.js"></script><script src="js/v9/journey-page.js"></script><!-- V9 JOURNEY: the Journey button's sequencer on this page (after the transforms and the Mask's page) -->
 <!-- V9 show sign + live overlay: nothing of them exists on the page until the VTuber window switches one on -->
 <script src="js/v9-sign.js"></script>
 <script src="js/v9-sign-layer.js"></script>
+<!-- V9 SHOW BOARD SOUNDS (Dec 9): the board's own sounds (assets/sfx), played here so they go out with the stream audio like the countdown music -->
+<script src="js/v9-board-logic.js"></script>
+<script src="js/v9-board-sfx.js"></script>
+<script src="js/v9/fx-tune.js"></script>      <!-- V9 SHOW BOARD fine controls: each effect's strength / size / speed / colour (today's look until a slider moves) -->
 <script src="vendor/babylon.js"></script>
 <script src="vendor/babylon.glTF2FileLoader.min.js"></script>
 <!-- V9 GIFT MISSILES: the logic, then its Babylon drawing (js/mask-page.js makes them once the Mask is on screen) -->

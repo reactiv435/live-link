@@ -58,8 +58,8 @@
   }
 
   const smoother = (x) => x * x * x * (x * (x * 6 - 15) + 10);
-  const NUM = ['u', 'v', 's', 'roll', 'yaw', 'pitch', 'on'];
-  const REST = { u: 0, v: 3.2, s: 0.42, c: [0.35, 0.4, 0.45, 0.5], th: [1, 0, 0], roll: 0, yaw: 0, pitch: 0, on: 0 };
+  const NUM = ['u', 'v', 's', 'roll', 'yaw', 'pitch', 'on', 'orb'];
+  const REST = { u: 0, v: 3.2, s: 0.42, c: [0.35, 0.4, 0.45, 0.5], th: [1, 0, 0], roll: 0, yaw: 0, pitch: 0, on: 0, orb: 0, orf: 1 };
   /** the value of one hand's keys at time t: each key = { t, ...numbers } and holds what it does not name from the key before */
   function at(keys, t) {
     let a = null, b = null; const full = [];
@@ -69,6 +69,7 @@
     if (!a) return full[0]; if (!b) return a;
     const f = smoother(clamp((t - a.t) / Math.max(1e-6, b.t - a.t), 0, 1)), o = { c: [], th: [] };
     for (const n of NUM) o[n] = a[n] + (b[n] - a[n]) * f;
+    o.orf = a.orf; o.orm = a.orm || 0;                                           // (DEC 9: a circle the hand draws: `orb` face widths wide, `orf` turns a second)
     for (let i = 0; i < 4; i++) o.c[i] = a.c[i] + (b.c[i] - a.c[i]) * f;
     for (let i = 0; i < 3; i++) o.th[i] = a.th[i] + (b.th[i] - a.th[i]) * f;
     return o;
@@ -80,6 +81,7 @@
     const gauss = () => { let a = 0; for (let i = 0; i < 4; i++) a += rnd(); return (a - 2) * 1.73; };
     for (const [key, sd] of [['R', 1], ['L', -1]]) {
       const k = at(script.keys[key], t); if (!(k.on > 0.5)) continue;
+      if (k.orb) { const th = 2 * Math.PI * (k.orf || 1) * t * sd; if (k.orm === 8) { k.u += k.orb * 1.25 * Math.sin(th); k.v += k.orb * 0.6 * Math.sin(2 * th); } else { k.u += k.orb * Math.cos(th); k.v += k.orb * Math.sin(th); } }      // (orm 8: a figure-8)
       const ph = sd > 0 ? 0 : 1.9;
       const h = hand({
         side: sd,
@@ -145,5 +147,80 @@
     },
   };
 
-  return { hand, play, at, local, DEMO, POSES: { OPEN, RELAX, CLAW, FIST, PINCH, POINT }, K, REST };
+  // ---------------------------------------------------------------- DEC 9 HANDS: the three signs, the palm held up, and the powers demo
+  const PEACE = { c: [0.03, 0.03, 1, 1], th: [0, 1, 0] }, HORNS = { c: [0.03, 1, 1, 0.05], th: [0, 1, 0] }, THUMBUP = { c: [1, 1, 1, 1], th: [1, 0, 0] };
+  const R0 = { roll: 0.2, yaw: 0, pitch: 0, s: 0.54, orb: 0 }, L0 = { roll: -0.2, yaw: 0, pitch: 0, s: 0.54, orb: 0 };
+  /** 30 s: every gesture of the powers map in turn (js/v9/hand-powers.js), named on screen */
+  const POWERS = {
+    seconds: 30,
+    labels: [
+      [1.0, 3.6, 'OPEN HANDS MOVING', 'LIGHT TRAILS', 'move'], [3.6, 7.4, 'WRIST CIRCLES', 'POI', 'spin'], [7.4, 10.0, 'PALM UP', 'FIRE BENDING', 'palmup'],
+      [10.0, 11.5, 'PALM PUSH', 'FIREBALL', 'push'], [11.5, 13.1, 'TWIST', 'FLAME WHIP', 'twist'], [13.1, 16.2, 'FIST, THEN OPEN', 'CHARGE + SHOCKWAVE', 'fist'],
+      [16.2, 17.5, 'PALM PULL', 'MAGNET', 'pull'], [17.5, 19.3, 'POINT', 'FINGERTIP LASER', 'point'], [19.3, 20.9, 'PINCH', 'GRAB THE ORB', 'pinch'],
+      [20.9, 22.6, 'HANDS APART', 'SUMMON THE GALAXY', 'apart'], [22.6, 24.3, 'CLAP', 'THE DROP', 'clap'], [24.3, 25.9, 'PEACE SIGN', 'CONFETTI', 'peace'],
+      [25.9, 27.5, 'THUMBS UP', 'HYPE BURST', 'thumb'], [27.5, 29.6, 'ROCK HORNS', 'FLAME PILLARS', 'horns'],
+    ],
+    keys: {
+      R: [
+        K(0, RELAX, Object.assign({ u: -1.0, v: 3.0, on: 0 }, R0)), K(0.3, RELAX, { on: 1, v: 2.4 }), K(1.0, OPEN, { u: -0.9, v: 1.5 }),
+        // trails: big sweeps of the open hand
+        K(1.5, OPEN, { u: -0.35, v: 0.55, roll: -0.3 }), K(2.0, OPEN, { u: -1.0, v: 1.6, roll: 0.5 }), K(2.5, OPEN, { u: -0.4, v: 2.0, roll: 0.1 }), K(3.0, OPEN, { u: -1.0, v: 0.7, roll: 0.5 }), K(3.5, CLAW, { u: -0.72, v: 1.25, roll: 0.3 }),
+        // poi: circles
+        K(3.9, CLAW, { orb: 0.42, orf: 1.25 }), K(6.9, CLAW, { orb: 0.42, u: -0.70, v: 1.2 }), K(7.3, OPEN, { orb: 0, u: -0.75, v: 1.5, roll: 0.1 }),
+        // palm up: the flame; the wrist turns and the hand drifts
+        K(7.75, OPEN, { pitch: -1.2, u: -0.70, v: 1.55, roll: 0.0 }), K(8.5, OPEN, { roll: 0.45, u: -0.55, v: 1.45 }), K(9.2, OPEN, { roll: -0.35, u: -0.85, v: 1.5 }), K(9.8, OPEN, { roll: 0.1, pitch: -1.2, u: -0.75, v: 1.5 }),
+        // push: the fireball
+        K(10.15, OPEN, { pitch: 0, u: -0.78, v: 1.2, roll: 0.15, s: 0.54 }), K(10.95, OPEN, { s: 0.54 }), K(11.2, OPEN, { s: 0.86, u: -0.80, v: 1.12 }), K(11.6, OPEN, { s: 0.56, u: -0.80, v: 1.22, yaw: 0 }),
+        // twist: the whip
+        K(12.1, OPEN, { yaw: 0 }), K(12.45, OPEN, { yaw: 3.0 }), K(12.85, OPEN, { yaw: 3.0 }), K(13.15, OPEN, { yaw: 0 }),
+        // fist: charge, then open
+        K(13.5, FIST, { u: -0.55, v: 1.25, roll: 0.3 }), K(15.5, FIST, { u: -0.50, v: 1.2 }), K(15.8, OPEN, { u: -0.75, v: 1.1, roll: 0.2, s: 0.56 }),
+        // pull
+        K(16.75, OPEN, { s: 0.58 }), K(17.02, OPEN, { s: 0.38, u: -0.72, v: 1.2 }), K(17.5, CLAW, { s: 0.54, u: -0.80, v: 1.25 }),
+        // point: sweeping
+        K(17.85, POINT, { u: -0.80, v: 1.35, roll: 0.9 }), K(18.5, POINT, { roll: 0.3 }), K(19.2, POINT, { roll: 1.1 }),
+        // pinch: drag the orb
+        K(19.55, PINCH, { u: -0.50, v: 1.2, roll: 0.25 }), K(20.2, PINCH, { u: -0.9, v: 0.6 }), K(20.75, PINCH, { u: -0.4, v: 1.3 }),
+        // together, then apart
+        K(21.3, OPEN, { u: -0.28, v: 1.3, roll: 0.15 }), K(21.55, OPEN, { u: -0.28 }), K(21.95, OPEN, { u: -1.0, v: 1.15 }), K(22.6, OPEN, { u: -0.95, v: 1.25 }),
+        // clap
+        K(23.0, OPEN, { u: -0.92, v: 1.3 }), K(23.22, OPEN, { u: -0.27, v: 1.3 }), K(23.5, OPEN, { u: -0.30 }), K(24.2, RELAX, { u: -0.85, v: 1.1 }),
+        // the signs
+        K(24.55, PEACE, { u: -0.85, v: 0.95, roll: 0.1 }), K(25.6, PEACE, {}), K(26.15, THUMBUP, { roll: 0.86, u: -0.85, v: 1.0 }), K(27.2, THUMBUP, {}),
+        K(27.75, HORNS, { roll: 0.1, u: -0.85, v: 0.9 }), K(29.2, HORNS, {}), K(29.6, RELAX, { v: 2.2 }), K(29.9, RELAX, { v: 3.4, on: 1 }), K(29.95, RELAX, { on: 0 }),
+      ],
+      L: [
+        K(0, RELAX, Object.assign({ u: 1.0, v: 3.0, on: 0 }, L0)), K(0.4, RELAX, { on: 1, v: 2.4 }), K(1.05, OPEN, { u: 0.9, v: 1.5 }),
+        K(1.6, OPEN, { u: 1.0, v: 0.7, roll: -0.5 }), K(2.1, OPEN, { u: 0.4, v: 1.9, roll: -0.1 }), K(2.6, OPEN, { u: 1.0, v: 1.5, roll: -0.5 }), K(3.1, OPEN, { u: 0.35, v: 0.6, roll: 0.3 }), K(3.55, CLAW, { u: 0.72, v: 1.25, roll: -0.3 }),
+        K(4.3, CLAW, { orb: 0.42, orf: 1.25 }), K(6.9, CLAW, { orb: 0.42, u: 0.70, v: 1.2 }), K(7.3, RELAX, { orb: 0, u: 0.95, v: 2.0 }),
+        K(10.0, RELAX, { u: 0.95, v: 2.0 }), K(13.2, RELAX, { u: 0.95, v: 2.0 }), K(13.55, FIST, { u: 0.55, v: 1.27, roll: -0.3 }), K(15.5, FIST, { u: 0.50, v: 1.22 }), K(15.85, OPEN, { u: 0.75, v: 1.1, roll: -0.2 }),
+        K(16.6, RELAX, { u: 0.95, v: 2.0 }), K(20.2, RELAX, { u: 0.95, v: 2.0 }),
+        K(21.3, OPEN, { u: 0.28, v: 1.3, roll: -0.15 }), K(21.57, OPEN, { u: 0.28 }), K(21.97, OPEN, { u: 1.0, v: 1.15 }), K(22.6, OPEN, { u: 0.95, v: 1.25 }),
+        K(23.0, OPEN, { u: 0.92, v: 1.3 }), K(23.22, OPEN, { u: 0.27, v: 1.3 }), K(23.5, OPEN, { u: 0.30 }), K(24.2, RELAX, { u: 0.95, v: 2.0 }),
+        K(27.4, RELAX, { u: 0.95, v: 2.0 }), K(27.8, HORNS, { roll: -0.1, u: 0.85, v: 0.9 }), K(29.2, HORNS, {}), K(29.6, RELAX, { v: 2.2 }), K(29.9, RELAX, { v: 3.4, on: 1 }), K(29.95, RELAX, { on: 0 }),
+      ],
+    },
+  };
+
+  /** (DEC 11, v2 heroes) the same 30 s and the same gestures, PERFORMED the way he does it on the show: the hands raised in
+   *  front of his chest and face (not low at the corners), a little nearer the camera, bigger poi circles at shoulder height */
+  const PERFORMER = (() => {
+    const lift = (k) => { const o = Object.assign({}, k); if (o.v !== undefined) o.v = o.v >= 2.0 ? Math.min(o.v, 2.6) : 0.25 + (o.v - 0.6) * 0.55; if (o.u !== undefined) o.u = o.u * 0.85; if (o.s !== undefined) o.s = o.s * 1.25; if (o.orb) o.orb = o.orb * 1.35; return o; };
+    // the palm-up flame is held in front of his chest, beside his jaw (not out at the frame edge, not over his face), so the fire climbs up the side of his face
+    const R = POWERS.keys.R.map(lift).map((k) => (k.t >= 7.4 && k.t <= 10.0 && k.u !== undefined ? Object.assign({}, k, { u: k.u * 0.76, v: k.v + 0.15 }) : k))
+      .map((k) => (k.t >= 16.7 && k.t <= 17.6 ? Object.assign({}, k, { t: k.t + 0.3 }, k.s !== undefined && k.s < 0.5 ? { s: k.s * 0.8 } : {}) : k));      // the pull waits out the shockwave's rest (a push 1.3 s before blocks it), and goes further away
+    return { seconds: POWERS.seconds, labels: POWERS.labels, keys: { R, L: POWERS.keys.L.map(lift) } };
+  })();
+
+  /** (DEC 11) 8 s of flow-art for the trails proof: open hands in front of him draw big circles, then figure-8s */
+  const FLOW = {
+    seconds: 8,
+    labels: [[0.6, 4.0, 'CIRCLES', 'FLOW TRAILS', 'move'], [4.0, 7.6, 'FIGURE-8s', 'FLOW TRAILS', 'move']],
+    keys: {
+      R: [K(0, OPEN, { u: -0.75, v: 1.0, on: 1, roll: 0.2, s: 0.62, orb: 0 }), K(0.5, OPEN, { orb: 0.55, orf: 0.9 }), K(3.9, OPEN, { orb: 0.55, orf: 0.9 }), K(4.1, OPEN, { orb: 0.6, orf: 0.75, orm: 8, u: -0.65 }), K(7.8, OPEN, { orb: 0.6 })],
+      L: [K(0, OPEN, { u: 0.75, v: 1.0, on: 1, roll: -0.2, s: 0.62, orb: 0 }), K(0.5, OPEN, { orb: 0.55, orf: 0.9 }), K(3.9, OPEN, { orb: 0.55, orf: 0.9 }), K(4.1, OPEN, { orb: 0.6, orf: 0.75, orm: 8, u: 0.65 }), K(7.8, OPEN, { orb: 0.6 })],
+    },
+  };
+
+  return { hand, play, at, local, DEMO, POWERS, PERFORMER, FLOW, POSES: { OPEN, RELAX, CLAW, FIST, PINCH, POINT, PEACE, HORNS, THUMBUP }, K, REST };
 });

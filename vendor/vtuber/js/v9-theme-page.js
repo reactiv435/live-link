@@ -34,7 +34,7 @@
   if (!T || !doc) return;
   const KILL = new URLSearchParams(root.location.search).get('theme') === '0';      // avatar.html?theme=0: none of it (Crimson, no strobe)
   const run = T.createRunner(), strobe = T.createStrobe({ maxPerSec: T.STROBE_MAX });
-  const G = { built: false, wash: null, hit: null, lamp: null, beams: null, streak: null, blind: null, anims: [], flashes: 0, last: null, mask: null, got: false, calm: false };
+  const G = { built: false, wash: null, hit: null, lamp: null, beams: null, streak: null, blind: null, anims: [], flashes: 0, beats: 0, last: null, mask: null, got: false, calm: false };
   try { const mq = root.matchMedia ? root.matchMedia('(prefers-reduced-motion: reduce)') : null; if (mq) { G.calm = !!mq.matches; if (mq.addEventListener) mq.addEventListener('change', (e) => { G.calm = !!e.matches; }); } } catch (e) { G.calm = false; }
   const sign = () => (root.VTSignLayer && root.VTSignLayer.setAccent ? root.VTSignLayer : null);
   const targets = (mask) => ({ mask: mask || null, sign: sign() });
@@ -63,7 +63,7 @@
       if (!kept || KILL) return;                            // no theme was ever picked: nothing to step
       msg(kept, now);
     }
-    if (run.fading(now) || G.fadeEnd) { run.paint(targets(G.mask), now); G.fadeEnd = run.fading(now); }      // (one more paint after the fade: its exact end)
+    if (run.fading(now) || G.fadeEnd || run.moving(now)) { run.paint(targets(G.mask), now); G.fadeEnd = run.fading(now); }      // (DEC 9: ... and while a beat colour mode moves the colour or the light)      // (one more paint after the fade: its exact end)
   }
 
   // ---------------------------------------------------------------- the strobe's two layers
@@ -127,10 +127,14 @@
   function audio(f, now, src, who) {
     if (KILL || !G.got || !f) return;
     const st = run.status();
-    if (!st.strobe || st.intensity <= 0 || !f.kick) return;
+    if (!f.kick) return;
     if (src !== 'pc' && src !== 'obs') return;              // real music only: never his voice
     const hero = who === 'hero';                            // a hero face: no Mask canvas to check (the strobe lights the page)
     if (doc.hidden || (!hero && !showing())) return;
+    // DEC 9, item 5: the beat colour modes (COLOUR BEAT, GRADIENT SHIFT) take the same beat; the Mask's own colour and light
+    // move (js/v9/theme.js), nothing is laid over the picture, so nothing here can light his camera
+    if (!hero && (st.cbeat || st.gshift) && run.beat(now)) G.beats++;
+    if (!st.strobe || st.intensity <= 0) return;
     const L = ledger();
     if (L && !L.allows('strobe')) return;                  // V9 FIX (I-1): another flash is on this second: the strobe yields (its own cap not spent)
     const fl = strobe.step(true, now, st.intensity, Math.min(1, Math.max(0.2, Number(f.kick) || 0)));      // THE CAP: 3 a second, whatever comes
@@ -139,7 +143,7 @@
 
   root.VTThemePage = {
     msg, paint, frame, audio, locked: () => run.locked(),
-    status: () => (KILL ? null : { ...run.status(), flashes: G.flashes }),
+    status: () => (KILL ? null : { ...run.status(), flashes: G.flashes, ...(G.beats ? { beats: G.beats } : null) }),
     debug: { G, run, strobe },                              // read-only state for the checks (every flash goes through audio(): the cap)
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

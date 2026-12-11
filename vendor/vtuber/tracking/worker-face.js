@@ -14,6 +14,9 @@ importScripts('./lib/worker-common.js', './lib/scheduler.js');
 let Wire = null;
 try { importScripts('../js/mask-wire.js'); Wire = self.VTMaskWire || null; } catch (e) { Wire = null; }   // the Mask's raw points; without the file only the Mask is lost
 const { epoch, loadVision, glRenderer, makeTask, warmUp } = self.VTW;
+// PHONE LINK: a face result the host's phone already worked out ({ t: 'result' } from tracking/phone-hub.js)
+let PS = null;
+try { importScripts('./lib/phone-source.js'); PS = self.VTPhoneSource || null; } catch (e) { PS = null; }
 
 // the FACE agent's module; the stand-in only when that file is missing or broken
 let FS = null, stub = false, stubWhy = '';
@@ -125,10 +128,14 @@ async function build(why) {
 }
 
 function onFrame(m) {
-  const frame = m.frame;
-  let res = null, part = null;
+  const frame = m.frame || null;
+  let res = null, part = null, phone = null;
   const a = performance.now();
-  if (task && st.ready) {
+  if (m.buf) {
+    // PHONE LINK: the phone's model already ran on this picture; its result takes the model's place, the rest is the same
+    try { phone = PS ? PS.decodeFace(new Uint8Array(m.buf)) : null; } catch (e) { phone = null; }
+    if (phone) res = phone.res;
+  } else if (task && st.ready) {
     try {
       if (t0ms === null) t0ms = m.at;
       const ts = Math.max(lastTs + 1, Math.round(m.at - t0ms));   // strictly rising ms, taken from the capture time
@@ -147,7 +154,7 @@ function onFrame(m) {
     catch (e) { st.signalErrors++; st.lastSignalError = String(e && e.message ? e.message : e); part = null; }
   }
   const c = performance.now();
-  try { frame.close(); } catch (e) { /* ignore */ }
+  if (frame) { try { frame.close(); } catch (e) { /* ignore */ } }
   // the Mask: the result as MediaPipe gave it (un-mirrored points, its own score order, its matrix), about 6 kB
   let raw = null;
   if (Wire && res && (rawOn || (restFrames && found))) {
@@ -158,8 +165,10 @@ function onFrame(m) {
       if (rawOn) raw = one;
     } catch (e) { raw = null; }
   }
-  if (raw) hub.postMessage({ t: 'face', seq: m.seq, at: m.at, ok: true, face: part, found, ms: [b - a, c - b], raw }, [raw]);
-  else hub.postMessage({ t: 'face', seq: m.seq, at: m.at, ok: res !== null, face: part, found, ms: [b - a, c - b] });
+  const ms = phone ? [phone.inferMs, c - a] : [b - a, c - b];
+  const more = phone ? { phone: true, latency: phone.latencyMs } : null;
+  if (raw) hub.postMessage({ t: 'face', seq: m.seq, at: m.at, ok: true, face: part, found, ms, raw, ...more }, [raw]);
+  else hub.postMessage({ t: 'face', seq: m.seq, at: m.at, ok: res !== null, face: part, found, ms, ...more });
   if (capWatch) watchCapture(true);
   if (preview && found && c - lastPv > 90) {
     lastPv = c;
@@ -169,6 +178,7 @@ function onFrame(m) {
     self.postMessage({ t: 'pv', who: 'F', lm, at: m.at }, [lm.buffer]);
   } else if (preview && !found && c - lastPv > 250) { lastPv = c; self.postMessage({ t: 'pv', who: 'F', lm: null, at: m.at }); }
   // watchdogs: repeated errors, or the model's time creeping up (research 8.1)
+  if (m.buf) return;                              // the PC's model did not run: nothing for its watchdogs
   const now = epoch();
   if (res) drift.add(b - a, now, found);          // only frames with a face count: an empty picture is quicker and says nothing
   if (st.fails >= 3) {
@@ -179,7 +189,7 @@ function onFrame(m) {
 
 function onHub(ev) {
   const m = ev.data;
-  if (m.t === 'frame') onFrame(m);
+  if (m.t === 'frame' || m.t === 'result') onFrame(m);
   else if (m.t === 'mirror') { cfg.mirror = !!m.on; if (signal) signal.setMirror(cfg.mirror); }
   else if (m.t === 'raw') rawOn = !!m.on;
 }

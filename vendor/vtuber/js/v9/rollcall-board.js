@@ -25,7 +25,14 @@
   root.VTRollcall = api;
 })(typeof globalThis !== 'undefined' ? globalThis : self, function (root) {
   'use strict';
-  const DURATION_MS = 90000;      // a roll call
+  const DURATION_MS = 90000;      // a roll call whose length LIVE Link did not say (an older LIVE Link: 90 s)
+  // DEC 9 (the owner: "roll call is too short"): the length is the host's now (5 minutes as standard, his own up to 15),
+  // LIVE Link says it in `endsAt`; the board draws whatever it is told, never longer than MAX_MS.
+  const MAX_MS = 900000;
+  /** the clock's figure: seconds up to 99, minutes:seconds above */
+  const clockText = (sec) => { const s = Math.max(0, Math.round(Number(sec) || 0)); return s > 99 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : String(s); };
+  /** how many of the ring's 90 ticks are lit with `frac` of the time left (a 90 s roll call: one a second, as before) */
+  const ticksLit = (frac) => Math.max(0, Math.min(90, Math.ceil((Number(frac) || 0) * 90 - 1e-6)));
   const FALLBACK_MS = 15000;      // no word from LIVE Link this long past the zero (or past its last word while it ends): the board closes its own roll call
   const FALLBACK_CAP_MS = 60000;  // ... and never later than this past the zero, whatever LIVE Link says
   const END_BEAT_MS = 9000;       // how long the end beat holds before the Mask comes back
@@ -44,7 +51,7 @@
     let off = false;              // the deck's switch is off: no new board, no toast
     const api = { starts: 0 };
     const open = (t, endsAt, status) => {
-      const ok = typeof endsAt === 'number' && endsAt > t + 3000 && endsAt <= t + DURATION_MS + 1500;
+      const ok = typeof endsAt === 'number' && endsAt > t + 3000 && endsAt <= t + MAX_MS + 1500;
       run = { startAt: t, endsAt: ok ? endsAt : t + DURATION_MS, heardAt: t, names: [], count: 0, moved: 0, status: status || '', doneAt: 0, endKind: '', beat: END_BEAT_MS };
       api.starts++;
     };
@@ -109,7 +116,7 @@
       if (typeof e.status === 'string') run.status = e.status;
       if (e.phase === 'update') {
         // the site's own clock (a little off ours) is taken; never longer than a roll call, never already over
-        if (typeof e.endsAt === 'number' && t < run.endsAt && e.endsAt > t + 1000 && e.endsAt <= run.startAt + DURATION_MS + 1500) run.endsAt = e.endsAt;
+        if (typeof e.endsAt === 'number' && t < run.endsAt && e.endsAt > t + 1000 && e.endsAt <= run.startAt + MAX_MS + 1500) run.endsAt = e.endsAt;
         return true;
       }
       if (typeof e.moved === 'number') run.moved = e.moved;
@@ -451,8 +458,9 @@
         q('rc-head2').style.opacity = v.phase === 'run' ? '1' : '0';
         if (sec !== S.sec) {
           S.sec = sec;
-          const b = q('rc-num').firstChild; b.textContent = String(sec); flip(b, 'flip');
-          q('rc-lit').setAttribute('stroke-dasharray', sec + ' 90');
+          const b = q('rc-num').firstChild; b.textContent = clockText(sec); flip(b, 'flip');
+          b.style.fontSize = sec > 99 ? 'calc(var(--rc-n, 9em) * .62)' : ''; q('rc-num').lastChild.textContent = sec > 99 ? 'MIN' : 'SEC';      // (DEC 9: "4:59 MIN" fits the ring; "59 SEC" as before)
+          q('rc-lit').setAttribute('stroke-dasharray', ticksLit(v.phase === 'run' ? v.frac : 0) + ' 90');
           const hot = v.phase === 'run' && sec <= 10;
           if (hot !== S.hot) { S.hot = hot; el.classList.toggle('rc-hot', hot); }
           if (hot) { for (const c of ['rc-ping', 'rc-beat']) { const n = q(c); n.classList.remove('a', 'b'); n.classList.add(S.flip ? 'a' : 'b'); } }
@@ -535,5 +543,5 @@
     return api;
   }
 
-  return { DURATION_MS, FALLBACK_MS, FALLBACK_CAP_MS, END_BEAT_MS, SHORT_BEAT_MS, EXIT_MS, TOAST_MS, TOAST_QUEUE, LINK_URL, PLACES, createModel, rowsFor, endLine, endParts, layer, createLayer: doc ? createLayer : null };
+  return { DURATION_MS, MAX_MS, clockText, ticksLit, FALLBACK_MS, FALLBACK_CAP_MS, END_BEAT_MS, SHORT_BEAT_MS, EXIT_MS, TOAST_MS, TOAST_QUEUE, LINK_URL, PLACES, createModel, rowsFor, endLine, endParts, layer, createLayer: doc ? createLayer : null };
 });

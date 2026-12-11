@@ -44,11 +44,13 @@
   // V7: the kill switches (?place=0, ?colour=0, ?shuffle=0, ?pv=0) and shuffle to the beat. `look` = what the Mask shows
   // right now (his own picks, or what the shuffle changed them to); sh = the clock + director while shuffle is on.
   const Stage = window.VTStage || { KILL: {}, picture: () => null }, Beat = window.VTBeat || null;
+  const W3D = window.VTWorld3D && window.VTWorld3D.bus ? window.VTWorld3D.bus : null;      // 3D WORLDS: the input bus (null on a page without the host)
   const look = { mode: 'face', bg: 'black', viz: 'orb', colour: 'auto' };
   const SH = { sh: null, amount: '', pick: 0, changes: 0, last: null };
   const active = () => !!(S.a && S.a.on && S.a.mask);
   const BURN = !!(L && L.v9Shows && L.v9Shows('bgburn'));   // V9 INTEGRATION: a change of background burns in behind a scan line while js/logic.js V9_SHOW names 'bgburn'
   const SP = window.VTShowPage || null;                    // V9 show opening (js/v9-show-page.js; not loaded or ?showopen=0 = none of it)
+  const PK = () => window.VTShowPackPage || null;         // DEC 9 SHOW PACK (js/showpack/page.js, loaded after this file; not loaded or ?showpack=0 = none of it): transitions, the idle face, the held hand
   const TF = window.VTFaceTfPage || null;                  // V9 transforms between faces (js/v9/face-tf-page.js; not loaded or ?tf=0 = none of it)
   // COUNTDOWN MUSIC (js/v9-countdown-music.js): while his countdown song plays, the Mask hears it from this page (WebAudio), not the loopback
   if (SP && SP.onMusic) SP.onMusic((f) => onAudio({ s: 'pc', own: true, f: [f.bass, f.mid, f.high, f.beat, f.kick, f.hit, f.level, f.bright] }));
@@ -122,7 +124,8 @@
         if (C && C.state === 'loading') C.eat = () => bite(C);                      // still on its way: when it is there (2.5 s at most)
         else bite(C);
       } else if (x.do === 'songOff') { V8.airId = ''; try { m.songOff(); } catch (e) { /* nothing on */ } }
-      else if (x.do === 'over') { V8.over = { zoom: x.zoom || 0, colour: x.colour || '', until: performance.now() + (x.secs || 20) * 1000, ck: S.applied.colourOwn || '' }; S.applied.place = S.applied.colour = undefined; apply(); }
+      else if (x.do === 'over') { const a0 = S.a || {}; V8.over = { zoom: x.zoom || 0, colour: x.colour || '', bg: x.bg || '', bk: a0.maskBg || '', style: x.style || '', sk: a0.maskStyle || 'classic', until: performance.now() + (x.secs || 20) * 1000, ck: S.applied.colourOwn || '' }; S.applied.place = S.applied.colour = undefined; apply(); }      // (DEC 9: chat's world / look for 90 s; his own pick wins at once)
+      else if (x.do === 'power') { try { const h = window.VTVoteHooks; if (h && typeof h.power === 'function') h.power(x.name); } catch (e) { /* a power this page does not have */ } }      // DEC 9: a hand power from the design lane (window.VTVoteHooks)
       else if (x.do === 'flare') { try { m.flare(); } catch (e) { /* no stage */ } }
       else if (x.do === 'galaxy') galaxyKey(x.name);      // V9 GALAXY: his key (the window's O / D / N, LIVE Link's Ctrl+Alt+9)
     }
@@ -138,11 +141,23 @@
     V8.costMs += (performance.now() - b - V8.costMs) * 0.05;
     if (!st) return;
     V8.status = st;
+    if (!(now - (V8.picksAt || -1e9) < 5000)) { V8.picksAt = now; try { show.setPicks(votePicks()); } catch (e) { /* the lists next time */ } }      // DEC 9: what chat may pick
     // told at once when something he can see on his buttons changed (a move, the fight, a vote, the song), at most 5 a second
-    const key = [st.eat ? st.eat.state + (st.eat.busy ? 'b' : '') + (st.eat.eaten ? 'e' : '') : '', st.on, st.song, st.songSrc, st.attack, st.fight ? st.fight.phase + (st.fight.winner || '') : '', st.vote ? st.vote.active + st.vote.id : '', st.note, MOVES8.map((k) => (st.moves[k].on ? 'o' : st.moves[k].cool > 0 ? 'c' : '-') + st.moves[k].why).join('')].join('|');
+    const key = [st.eat ? st.eat.state + (st.eat.busy ? 'b' : '') + (st.eat.eaten ? 'e' : '') : '', st.on, st.song, st.songSrc, st.attack, st.fight ? st.fight.phase + (st.fight.winner || '') : '', st.vote ? st.vote.active + st.vote.id + st.vote.kind : '', st.songNext ? st.songNext.ask + (st.songNext.move ? st.songNext.move.vote : '') : '', st.predict ? 'p' : '', st.note, MOVES8.map((k) => (st.moves[k].on ? 'o' : st.moves[k].cool > 0 ? 'c' : '-') + st.moves[k].why).join('')].join('|');
     if (key !== V8.key && now - V8.ackAt > 200) { V8.key = key; V8.ackAt = now; ack(); }
   }
   const MOVES8 = ['goo', 'fire', 'melt', 'crack', 'eat'];
+  /** DEC 9: the lists a "pick" vote offers chat: the worlds this Mask has, the looks this build offers, the hand powers */
+  const titleOf = (n) => String(n).split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ').slice(0, 22);
+  const LOOK_NAMES = { classic: 'Classic Mask', core: 'Core', quantum: 'Quantum Flow', matrix: 'Matrix Cables' };
+  const POWER_NAMES = { galaxy: 'Galaxy', blackhole: 'Black Hole', supernova: 'Supernova', goo: 'Goo', fire: 'Fire Head', melt: 'Melt', crack: 'Crack Open' };
+  function votePicks() {
+    const a = S.a || {}, bgs = (bgNames() || L.MASK_BACKGROUNDS || []).filter((n) => n !== a.maskBg);
+    const looks = (typeof L.maskStylesOffered === 'function' ? L.maskStylesOffered() : ['classic']).filter((n) => n !== (a.maskStyle || 'classic'));
+    let powers = Object.keys(POWER_NAMES).map((n) => ({ label: POWER_NAMES[n], ref: n }));
+    try { const h = window.VTVoteHooks; if (h && Array.isArray(h.powers)) powers = powers.concat(h.powers.filter((p) => p && p.label && p.ref)); } catch (e) { /* the built-in ones */ }
+    return { world: bgs.map((n) => ({ label: titleOf(n), ref: n })), look: looks.map((n) => ({ label: LOOK_NAMES[n] || titleOf(n), ref: n })), power: powers };
+  }
   const FIGHT_DUCK = 0.55;      // V9: how loud the fight's own sounds are while a song plays (1 = as tuned between songs): under the music, never louder
   function ack() { const a = S.a; if (!a || !a.mask || Boot.MANUAL) return; Boot.send({ t: 'avatar-ack', ready: true, on: a.on, character: a.character, mask: window.VTMaskPage.status(), fps: S.fps, w: canvas.width, h: canvas.height, at: Date.now() }); }
 
@@ -194,8 +209,11 @@
       if (window.VTBossCam) { try { CAM.bc = window.VTBossCam.create({ avatarOf: (v) => { const p = V8.pics.get(v.id); return p && p.state === 'ok' ? p.c : null; } }); CAM.bc.attach(c); } catch (e) { CAM.bc = null; } }
       CAM.bh = window.VTBossHands ? window.VTBossHands.create() : null; CAM.g = window.VTHandGestures ? window.VTHandGestures.create() : null;
       // V9 GALAXY: his galaxy and the deck's Hand effect on his real camera (js/v9/galaxy-cam.js): it hangs on camera mode's layer too
+      CAM.ha = null;      // DEC 9 CAMERA HANDS: made by camHandsApply the first time one of its switches is on
       if (window.VTGalaxyCam) { try { CAM.gc = window.VTGalaxyCam.create({ host: () => (GX.gx && GX.of === S.mask ? GX.gx : null), hands: () => (S.mask && typeof S.mask.handsState === 'function' ? S.mask.handsState() : null) }); CAM.gc.attach(c); } catch (e) { CAM.gc = null; } }
     }
+    camHandsApply(a, m);
+    faceCamApply(a);      // DEC 11 FACE CAM (js/v9/face-cam-cam.js)
     const c = CAM.c, ak = JSON.stringify(a.camAlign || null);
     if (CAM.ak !== ak) { CAM.ak = ak; c.align(a.camAlign || null); }
     // (camera mode already on when the page comes up: the Mask is never shown first, so there is nothing to fade from)
@@ -204,6 +222,42 @@
     if (want !== CAM.on) { CAM.on = want; c.set(want, m.clock() - (want && !S.drawnOnce ? 5 : 0)); if (want && SP && SP.musicStop) SP.musicStop(); if (window.VTSignLayer && window.VTSignLayer.clearTriggers) window.VTSignLayer.clearTriggers(want); }      // (V9 INTEGRATION, the pair v9-cam x countdown music: camera mode on mid-countdown, the Mask and its card fade, so its song fades too, 0.5 s, as when the Mask is switched off)
     const sh = a.camShow || 0;
     if (sh !== CAM.show) { CAM.show = sh; if (want) c.showAlign(m.clock(), 8); }      // the Align button: a thin outline on his tracked face for 8 s
+  }
+  // ---------------------------------------------------------------- DEC 10, THE HYPER BEAM IN THE MASK'S WORLD
+  // Outside a fight the hyper beam is his in the Mask's world too (js/v8-show.js: bs.v9.hyper.world). It is drawn by the same
+  // layer as camera mode's (js/v9/boss-cam.js + js/v9/hyper-fx.js), from the Mask's own mouth, on a canvas of its own over the
+  // Mask's. The Mask's finished picture is handed to it, so the heat really bends the world, the recoil shakes it, the colours
+  // split and the Mask and the room are lit by it. The canvas is on the page only while a beam is: nothing is paid otherwise
+  // but the making of the plasma, a little per idle frame. OFF until asked for: ?worldbeam=1 on the page, or worldBeam: true in the show's settings (the Mask's beam was a fight move only: his call). A fight's own beam is the Mask's, as before.
+  // WB_UNIT / WB_MOUTH: the Mask's head in the layer's units (its mouth, in head units: x right, y up, z at the viewer).
+  const WB_UNIT = 0.8, WB_MOUTH = [0, -0.62, 0.5], WB_HOLD = 3.4;      // (WB_HOLD: boss-cam's HYPER_FX + 0.7 s of afterglow, with a little over)
+  const WB = { el: null, ctx: null, bc: null, on: false, beat: 0, a: null, want: /[?&]worldbeam=1/.test(String(window.location && window.location.search || '')) };
+  function worldBeam(m, drew) {
+    WB.beat *= 0.86;
+    if (!window.VTBossCam || !window.VTHyperFx || !(WB.want || (S.a && S.a.v8 && S.a.v8.worldBeam === true))) { if (WB.on) { WB.on = false; WB.el.style.display = 'none'; } return; }
+    const bs = !CAM.on && V8.show ? V8.show.state.bs : null, hy = bs && bs.phase === 'idle' && bs.v9 && bs.v9.hyper && bs.v9.hyper.world === true && bs.v9.hyper.free === true ? bs.v9.hyper : null;
+    const live = !!(hy && S.drawnOnce && active() && (hy.charging || (hy.firedAge >= 0 && hy.firedAge < WB_HOLD)));
+    if (!WB.bc) {
+      if (!S.drawnOnce) return;
+      const el = document.createElement('canvas'); el.id = 'maskbeam'; el.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:none;z-index:3;pointer-events:none';
+      canvas.parentNode.insertBefore(el, canvas.nextSibling);      // (over the Mask, under its 2D layer and the names)
+      WB.el = el; WB.ctx = el.getContext('2d'); WB.bc = window.VTBossCam.create({});
+    }
+    if (!live && !WB.on && WB.bc.warmed()) return;      // (nothing to draw and nothing left to warm: nothing is done)
+    const el = WB.el, c = WB.ctx, mir = !!(S.a && S.a.mirror);
+    if (el.width !== canvas.width || el.height !== canvas.height) { el.width = canvas.width; el.height = canvas.height; }
+    let h = null; try { h = m.headState({ mirror: mir }); } catch (e) { h = null; }
+    if (h && (h.ok || !WB.a)) {      // (his head lost for a moment: where it was)
+      const s = el.width / Math.max(1, canvas.clientWidth || el.width), U = Math.max(8, h.scale * s * WB_UNIT), X = h.x * s, Y = h.y * s, R = h.R;
+      const proj = (p) => [X + U * (R[0] * p[0] + R[1] * p[1] + R[2] * p[2]), Y - U * (R[3] * p[0] + R[4] * p[1] + R[5] * p[2])];
+      WB.a = { x: X, y: Y, unit: U, rx: U * 1.2, ry: U * 1.55, top: Y - U * 1.7, proj, HC: [0, 0, 0], W: el.width, H: el.height, sx: 1, mouth: proj(WB_MOUTH), clearK: () => 1, safe: (p) => p, zones: [], iris: [proj([-0.4, 0.1, 0.5]), proj([0.4, 0.1, 0.5])] };
+    }
+    if (!WB.a) return;
+    WB.bc.state(live ? bs : null); WB.bc.beat(WB.beat > 0.02 ? WB.beat : S.src === 'pc' || S.src === 'obs' ? 0 : null); WB.bc.backdrop(drew ? canvas : null, mir);
+    if (live !== WB.on) { WB.on = live; el.style.display = live ? 'block' : 'none'; }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, el.width, el.height);
+    WB.bc.draw(c, WB.a, m.clock(), 1);      // (no beam: the plasma is made and every kind of its drawing is warmed, unseen, a little per frame)
+    const cu = WB.bc.takeCues(); if (live && cu.length) m.cues(cu);      // the same sounds as camera mode's
   }
   /** after each drawn frame: the Mask's own canvas (and the show's 2D layer) fade with the change, the effects canvas shows */
   function camFade(m) {
@@ -231,14 +285,45 @@
   // V9 HANDS IN THE SHOW: the deck's Hand effect (`handFx` in the avatar message) = Particle Play between his hands, on the Mask's
   // hands layer. A cable look (Quantum Flow) brings its own stream on that layer and has it while it is picked; ours comes back after.
   // While his galaxy is out the layer draws the galaxy instead (js/v9/mask-hands.js), so the two never draw at once.
-  const HF = { on: false, of: null };
+  // DEC 9 HANDS v2 (show build, Dec 11): the effect is the HAND POWERS (js/v9/fx-hand-powers.js: gestures fire powers) by default;
+  // `handFxKind: 'particle'` in the message = Particle Play as before (the fallback). `handPowers` = the Hands card's map
+  // (js/v9/hands-card.js), `handTest` = { action, n }: a Test press on the card (fired once per new n).
+  const HF = { on: false, of: null, kind: '', mapKey: '', testN: -1 };
   function handFxApply(a, m) {
     if (typeof m.handsFx !== 'function') return;
+    handPowersApply(a);
     if (S.cableLook) { HF.on = false; HF.of = m; return; }
-    const want = a.handFx === true;
-    if (HF.of === m && HF.on === want) return;
-    if (want || HF.of === m) { try { m.handsFx(want, want ? { effect: 'particle-play' } : undefined); } catch (e) { /* no hands layer on this page */ } }
-    HF.on = want; HF.of = m;
+    const want = a.handFx === true, kind = a.handFxKind === 'particle' || !window.VTHandPowersFx ? 'particle-play' : 'hand-powers';
+    if (HF.of === m && HF.on === want && (!want || HF.kind === kind)) return;
+    if (want || HF.of === m) { try { m.handsFx(want, want ? { effect: kind } : undefined); } catch (e) { /* no hands layer on this page */ } }
+    HF.on = want; HF.of = m; HF.kind = kind;
+  }
+  // SHOW TAB extra, CROWD POWERS (js/v9/crowd-powers.js): `crowdPowers: true` in the avatar message + the hand powers on = a gift
+  // or a like storm fires a hand power (confetti / hype / flame pillars), one at a time, never in a boss fight (his hands are the fight's)
+  const CP = { cp: null, n: 0 };
+  // SHOW TAB SAFE MODE, GIFT CAP (`giftCap` 1..8 in the avatar message): a gift / like effect lasts about 3 s; with `giftCap` of them
+  // still on screen the next one is not drawn (the show's meters, votes and the fight still get it). No field = no cap, as before.
+  const GC = { at: [], capped: 0 };
+  function giftCapped(e) {
+    const cap = S.a && S.a.giftCap; if (!cap || !e || (e.type !== 'gift' && e.type !== 'like')) return false;
+    const t = performance.now(); while (GC.at.length && t - GC.at[0] > 3000) GC.at.shift();
+    if (GC.at.length >= cap) { GC.capped++; return true; }
+    GC.at.push(t); return false;
+  }
+  // SHOW TAB, FACE MOVES LIVE (js/v9/face-moves-live.js): made on first use; drawn on its own see-through canvas over the Mask
+  let fmLive = null;
+  const FM = () => (fmLive || (fmLive = window.VTFaceMovesLive ? window.VTFaceMovesLive.attach({ canvas, mask: () => S.mask, mirror: () => !!(S.a && S.a.mirror) }) : null));
+  function crowdPower(e) {
+    const a = S.a; if (!a || a.crowdPowers !== true || !HF.on || HF.kind !== 'hand-powers' || HF.of !== S.mask || !window.VTCrowdPowers || !window.VTHandPowersFx) return;
+    if (V8.show && V8.show.boss && V8.show.boss.phase === 'fight') return;
+    if (!CP.cp) CP.cp = window.VTCrowdPowers.create();
+    const act = CP.cp.event(e, performance.now() / 1000);
+    if (act) { CP.n++; try { window.VTHandPowersFx.fire(act); } catch (x) { /* the next one */ } }
+  }
+  function handPowersApply(a) {
+    const HC = window.VTHandsCard; if (!HC || !window.VTHandPowersFx) return;
+    if (a.handPowers && typeof a.handPowers === 'object') { const k = JSON.stringify(a.handPowers); if (k !== HF.mapKey) { HF.mapKey = k; try { HC.apply({ type: HC.LINE, map: a.handPowers }); } catch (e) { /* a bad map: the last good one stays */ } } }
+    const t = a.handTest; if (t && typeof t.action === 'string' && Number.isFinite(t.n) && t.n !== HF.testN) { const first = HF.testN < 0; HF.testN = t.n; if (!first) { try { HC.apply({ type: HC.LINE, test: t.action }); } catch (e) { /* not fired */ } } }
   }
   // (galaxy fix 1, I4) his galaxy is made on the graphics card AHEAD of his key: after a drawn frame, while the page is idle, one
   // small step at a time (mask-live handsWarm). Done = looked at again every 2 s (a Mask made anew is a new Mask here; a graphics
@@ -252,9 +337,40 @@
     if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(step, { timeout: 250 }); else setTimeout(step, 0);
   }
   function galaxyKey(name) { if (GX.gx && S.mask && GX.of === S.mask && active()) { try { GX.gx.key(name, S.mask.clock()); } catch (e) { /* one press lost */ } } }
-  function camDrop() { if (CAM.bc) { try { CAM.bc.detach(); } catch (e) { /* gone */ } } if (CAM.gc) { try { CAM.gc.detach(); } catch (e) { /* gone */ } } CAM.c = null; CAM.bc = CAM.bh = CAM.g = CAM.hr = CAM.gc = null; CAM.on = false; CAM.op = ''; if (camEl) camEl.style.display = 'none'; if (hudEl) hudEl.style.opacity = ''; }
+  // DEC 9 CAMERA HANDS (js/v9/hand-ar*.js): `camHands: { album, viz, hole, trails, fire }` in the avatar message: the album card,
+  // the visualizer, the black hole, fire and fingertip light trails that his real hands make on his real camera. No field, or all
+  // five off = nothing of it is made. It rests during a boss fight (the fight owns his hands then).
+  function camHandsApply(a, m) {
+    const v = a.camHands && typeof a.camHands === 'object' ? a.camHands : null, anyOn = !!v && ['album', 'viz', 'hole', 'trails', 'fire'].some((k) => v[k] === true);
+    if (!CAM.ha) {
+      if (!anyOn || !CAM.c || !window.VTHandARCam) return;
+      try {
+        CAM.ha = window.VTHandARCam.create({
+          audio: () => (S.mask && typeof S.mask.audioNow === 'function' ? S.mask.audioNow() : null),
+          song: () => { const ls = V8.lastShow; return ls && ls.s && ls.s.song && ls.s.onAir !== false && Date.now() - ls.rx < 30000 ? ls.s.song : null; },
+          quiet: () => !!(V8.show && V8.show.boss && V8.show.boss.phase === 'fight'), share: true,
+        });
+        if (CAM.ha) CAM.ha.attach(CAM.c);
+      } catch (e) { CAM.ha = null; }
+    }
+    if (CAM.ha) CAM.ha.set(v || {});
+  }
+  function camDrop() { if (CAM.fc) { try { CAM.fc.detach(); } catch (e) { /* gone */ } } CAM.fc = null; if (CAM.ha) { try { CAM.ha.detach(); } catch (e) { /* gone */ } } CAM.ha = null; if (CAM.bc) { try { CAM.bc.detach(); } catch (e) { /* gone */ } } if (CAM.gc) { try { CAM.gc.detach(); } catch (e) { /* gone */ } } CAM.c = null; CAM.bc = CAM.bh = CAM.g = CAM.hr = CAM.gc = null; CAM.on = false; CAM.op = ''; if (camEl) camEl.style.display = 'none'; if (hudEl) hudEl.style.opacity = ''; }
+  // DEC 11 FACE CAM (js/v9/face-cam*.js, docs/FACECAM-HOOK.patch): `faceCam: { on, glow, map, preset?, hands?, test? }` in the avatar
+  // message (kept by js/logic.js): his face gestures fire effects on his real face, on camera mode's layer, and his hands get the
+  // hand powers (their see-through host, when this page loads them) or Camera Hands' fire + trails. No field = nothing of it is made.
+  function faceCamApply(a) {
+    const v = a.faceCam && a.faceCam.on === true ? a.faceCam : null;
+    if (!CAM.fc) {
+      if (!v || !CAM.c || !window.VTFaceCamCam) return;
+      try { CAM.fc = window.VTFaceCamCam.create({ audio: () => (S.mask && typeof S.mask.audioNow === 'function' ? S.mask.audioNow() : null) }); if (CAM.fc) CAM.fc.attach(CAM.c); } catch (e) { CAM.fc = null; }
+    }
+    if (CAM.fc) { try { CAM.fc.set(v || { on: false }); } catch (e) { /* the next message */ } }
+  }
   /** camera mode, a fight: the hand model's result -> the gesture reader (branch v9-hands) -> the fight's adapter -> the director */
   function camHands(list, aspect, t) {
+    if (CAM.on && CAM.ha) { try { CAM.ha.hands(list, aspect, t); } catch (e) { /* the next one */ } }      // DEC 9 CAMERA HANDS
+    if (CAM.on && CAM.fc) { try { CAM.fc.hands(list, aspect, t); } catch (e) { /* the next one */ } }      // DEC 11 FACE CAM: the hand powers (or Camera Hands)
     if (!CAM.on || !CAM.c || !CAM.bh || !CAM.g || !V8.show || !CAM.bc) return;
     const an = CAM.c.anchor(), bs = V8.show.state.bs; if (!an || !an.to) return;
     const g = CAM.g.step(t, list, { aspect });
@@ -295,6 +411,26 @@
     MS.gifts++; MS.units += n;
     try { mslCredit(e); } catch (er) { mslErr(er); }      // (its own try: the turret has the gift, a gold line that fails never plays it twice)
     return true;
+  }
+  // DEC 9, item 6: a gift DURING A BOSS FIGHT. It was the fight's alone: a weapon from a random side of the picture, the
+  // turret never shown. Now the gatling turret rises out of its rift, locks on and shoots for it too (one missile per gift,
+  // all of them land: eating and swatting are his fight moves), and the fight's own gift weapon leaves the turret's muzzle
+  // once it is up. The fight's bars, damage and credit are the fight's, unchanged. Turret not usable (Gift missiles off,
+  // camera mode, not made): the fight as it was.
+  function mslFight(e) {
+    const boss = V8.show && V8.show.boss;
+    if (!e || e.type !== 'gift' || !boss || boss.phase !== 'fight' || typeof boss.giftFrom !== 'function') { try { if (MS.logic) MS.logic.sure(false); } catch (er) { mslErr(er); } return false; }
+    if (!mslReady()) { try { boss.giftFrom(null); } catch (er) { mslErr(er); } return false; }
+    let o = [-2.4, -3.2, 2.4], arm = 2.4;
+    try {
+      const h = S.mask.headState({ mirror: !!(S.a && S.a.mirror) }), mz = MS.scene.env().muzzle, c = (v) => Math.min(4.6, Math.max(-4.6, v));
+      if (h && h.ok && h.scale > 1 && mz && Number.isFinite(mz.x) && Number.isFinite(mz.y)) o = [c((mz.x - h.x) / h.scale), c(-(mz.y - h.y) / h.scale), 2.4];
+      const st = MS.logic.turret().state; if (st === 'firing' || st === 'hold') arm = 0.25;
+      boss.giftFrom(o, arm); MS.logic.sure(true);
+    } catch (er) { mslErr(er); }
+    const ok = mslGift(e);
+    if (ok) MS.fightGifts = (MS.fightGifts || 0) + 1;
+    return ok;
   }
   // The gold "<name> sent <gift>" line is the Mask's, pushed by its own gift effect, which a gift the turret takes skips: the
   // page keeps the line for those (review I2), by the Mask's own rule: the row of its gift list (the gift's name first, else
@@ -406,7 +542,7 @@
       if (V8.on && hudEl) {
         hudEl.width = sz.width; hudEl.height = sz.height;
         V8.hud = window.VTMaskHud.create(hudEl, { layout: 'stack' });
-        V8.show = window.VTShow.create({ mask: S.mask, engines: { VTBoss: window.VTBoss, VTFaceTriggers: window.VTFaceTriggers, VTVotes: window.VTVotes, VTHandPuppets: window.VTHandPuppets }, bsNames: W.BS_NAMES, seed: (Date.now() & 0x7fffffff) || 1, pictureOf, bossParams: window.__v8BossParams || null, voteSeconds: Number(window.__v8VoteSecs) || 0 });      // (the two window.__v8... values: proof tools only, e.g. a shorter fight for a clip; never set by the product)
+        V8.show = window.VTShow.create({ mask: S.mask, engines: { VTBoss: window.VTBoss, VTFaceTriggers: window.VTFaceTriggers, VTVotes: window.VTVotes, VTHandPuppets: window.VTHandPuppets, VTVotePool: window.VTVotePool, VTSongNext: window.VTSongNext }, bsNames: W.BS_NAMES, seed: (Date.now() & 0x7fffffff) || 1, pictureOf, bossParams: window.__v8BossParams || null, voteSeconds: Number(window.__v8VoteSecs) || 0 });      // (the two window.__v8... values: proof tools only, e.g. a shorter fight for a clip; never set by the product)
         if (V8.lastShow && Date.now() - V8.lastShow.rx < 15000) V8.show.setShow(V8.lastShow.s, S.mask.clock());
       } else if (hudEl) { try { hudEl.getContext('2d').clearRect(0, 0, hudEl.width, hudEl.height); } catch (e) { /* nothing drawn */ } }
       S.error = ''; S.drawnOnce = false;
@@ -468,7 +604,7 @@
     const ap = S.applied;
     if (V8.show) {
       const v = a.v8 || {}, vk = [v.on, v.chat, v.hands, v.rand, v.bars, v.swap, v.orbit, !!a.mirror, v.fightSong, v.handMoves, a.camMode === true].join('|');
-      if (ap.v8 !== vk) { ap.v8 = vk; V8.show.settings({ ...v, cam: a.camMode === true });      // (V9: camera mode = the fight is on his real face, the puppet moves and votes rest)
+      if (ap.v8 !== vk) { ap.v8 = vk; V8.show.settings({ ...v, cam: a.camMode === true }); if (WB.want) V8.show.settings({ worldBeam: true });      // (V9: camera mode = the fight is on his real face, the puppet moves and votes rest)
         try { m.setBars(v.bars || 0); m.setMirror(!!a.mirror); } catch (e) { /* an older mask */ } }
     }
     // V7: he picked something himself while shuffle runs (`pick` went up), or shuffle was switched on / off: everything
@@ -480,7 +616,14 @@
       ap.mode = ap.bg = ap.viz = ap.colour = undefined;
     }
     if (ap.mode !== a.maskMode) { ap.mode = a.maskMode; m.setMode(a.maskMode); look.mode = a.maskMode; }
-    if (ap.bg !== a.maskBg) { const first = ap.bg === undefined, to = a.maskBg; ap.bg = to; bgGo(to, !first); look.bg = to; }      // (V9 show opening: a change of background burns in behind a scan line, never a cut)
+    const ovr = V8.over; if (ovr && ovr.bg && a.maskBg !== ovr.bk) ovr.bg = ''; if (ovr && ovr.style && (a.maskStyle || 'classic') !== ovr.sk) ovr.style = '';      // DEC 9: he picked his own: chat's pick is dropped
+    const wantBg = ovr && ovr.bg ? ovr.bg : a.maskBg;
+    // DEC 11 (owner): the Hatter opening holds the look (js/v9-show-page.js holdsLook): plain black, no world, galaxy or hand layer, from
+    // the press through the void. 'release' = his own pick after the void (or Stop): everything he picked is applied again.
+    let hold = false; try { hold = SP && typeof SP.holdsLook === 'function' ? SP.holdsLook(a) : false; } catch (e) { hold = false; }
+    if (hold === 'release') { ap.bg = undefined; ap.style = '-'; HF.on = false; HF.of = null; GX.key = ''; }
+    S.lookHeld = hold === true; if (S.lookHeld) BGW.want = null;
+    if (!S.lookHeld && ap.bg !== wantBg) { const first = ap.bg === undefined, to = wantBg; ap.bg = to; bgGo(to, !first); look.bg = to; }      // (V9 show opening: a change of background burns in behind a scan line, never a cut)
     // V7: where the face sits and how big (the canvas is flipped as a whole when Mirror is on, so left-right is flipped back)
     // V8: a vote's winner may change his size ("shrink him to an inch", "make him HUGE") or his colour for a while (V8.over)
     const ov = V8.over, oz = ov && ov.zoom ? ov.zoom : 0;
@@ -500,11 +643,12 @@
     // V9 HYPE: the look of the hype-bar ranks (no field = Aura to Nebula, the show's own; 'classic' = the old ladder)
     const hys = a.hypeStyle || 'nebula';
     if (ap.hype !== hys && typeof m.setHypeStyle === 'function') { ap.hype = hys; try { m.setHypeStyle(hys); } catch (e) { /* a mask without the hype looks */ } }      // (what really draws is told back: status().hype)
-    const stl = a.maskStyle || 'classic';
-    if ((ap.style || 'classic') !== stl && typeof m.setStyle === 'function') { ap.style = stl; try { m.setStyle(stl); } catch (e) { /* a style this mask does not have */ }
+    const stl = V8.over && V8.over.style ? V8.over.style : a.maskStyle || 'classic';
+    if (!S.lookHeld && (ap.style || 'classic') !== stl && typeof m.setStyle === 'function') { ap.style = stl; try { m.setStyle(stl); } catch (e) { /* a style this mask does not have */ }
       // V9 cables: a cable look brings the stream between his hands (the hands layer's effect; it floats at the chest when no hand is up)
       // (V9 SPECTRAL SCARECROW: its smoke between his hands is a hands-layer effect too, js/v9/fx-scarecrow.js)
-      const cab = window.VTMaskScarecrow && window.VTMaskScarecrow.LOOKS[stl] ? window.VTMaskScarecrow.LOOKS[stl] : window.VTMaskCables && window.VTMaskCables.LOOKS[stl] ? window.VTMaskCables.LOOKS[stl] : null;
+      if (window.VTHostMasks && !window.VTHostMasks.mask) window.VTHostMasks.mask = m;      // (V9 HOST MASKS: its setLook() picks through this Mask)
+      const cab0 = window.VTHostMasks && window.VTHostMasks.LOOKS[stl] ? window.VTHostMasks.LOOKS[stl] : window.VTMaskScarecrow && window.VTMaskScarecrow.LOOKS[stl] ? window.VTMaskScarecrow.LOOKS[stl] : window.VTMaskCables && window.VTMaskCables.LOOKS[stl] ? window.VTMaskCables.LOOKS[stl] : null, cab = cab0 && cab0.effect ? cab0 : null;      // DEC 11 (owner): a look with no hand effect of its own (the Hatter, effect null) is not a cable look: the deck's Hand effect (handFx) drives his hands
       if (typeof m.handsFx === 'function' && (cab || S.cableLook)) { try { m.handsFx(!!cab, cab ? { effect: cab.effect } : undefined); } catch (e) { /* no hands layer on this page */ } }
       if (cab && cab.effect === 'scarecrow-smoke' && typeof m.handsWarm === 'function') { try { m.handsWarm(); } catch (e) { /* its first hand frame makes them then */ } }      // (V9 SPECTRAL SCARECROW, fix round 1: the hands layer is made ready at the pick)
       S.cableLook = !!cab;
@@ -513,8 +657,15 @@
     const camOn = a.maskCam === 'smart';
     if (!!ap.cam !== camOn && typeof m.smartCam === 'function') { ap.cam = camOn; try { S.cam = m.smartCam(camOn); } catch (e) { S.cam = null; /* a mask without the camera */ } }
     camApply(a, m);                                        // V9 CAMERA MODE (no `camMode` field ever = nothing of it is made)
+    if (S.lookHeld) {      // DEC 11 (owner): the opening holds: no galaxy, no hand layer (given back with his next pick)
+      if (GX.gx && GX.of === m) { try { GX.gx.setOptions({ on: false }); } catch (e) { /* as it is */ } GX.key = ''; }
+      try { if (typeof m.handsStats === 'function' && m.handsStats().on) m.handsFx(false); } catch (e) { /* no hands layer */ }
+      HF.on = false; HF.of = m;
+    } else {
     galaxyApply(a, m);                                     // V9 GALAXY (no `galaxy` field ever = nothing of it is made)
     handFxApply(a, m);                                     // V9 HANDS IN THE SHOW (no `handFx` field ever = the hands layer as before)
+    }
+    if (FM()) { try { FM().apply(a); } catch (e) { /* the Mask goes on without its face moves */ } }      // SHOW TAB: the face moves (no `faceMoves` field = nothing made)
     // the Visualizer's style (a newer hook of mask/*, used when it is there). The mask alone is shown: no head round it (his pick).
     if (a.maskViz && ap.viz !== a.maskViz && typeof m.setVisualizer === 'function') { ap.viz = a.maskViz; try { m.setVisualizer(a.maskViz); look.viz = a.maskViz; } catch (e) { /* a name this mask does not have */ } }
     if (a.maskGifts && a.maskGifts !== S.giftsRev) {
@@ -535,11 +686,15 @@
     if (!S.mask || !S.a || !S.a.mask) return;
     let ok = false;
     const held = !!(SP && SP.holdsFace && SP.holdsFace());  // countdown 2.0: while the Mask sleeps it wears the sleeping face (js/v9-show-page.js)
-    if (!held) { try { ok = S.mask.frame(f.lm, f.bs, f.mat, { width: f.w || 1, height: f.h || 1 }, f.at); } catch (e) { ok = false; } }
+    const pk = PK(), g = pk && !CAM.on && !held ? pk.face(f) || f : f;      // DEC 9 SHOW PACK: his own frame; on the way back from the idle face it is blended (no snap)
+    if (!held) { try { ok = ((f) => S.mask.frame(f.lm, f.bs, f.mat, { width: f.w || 1, height: f.h || 1 }, f.at))(g); } catch (e) { ok = false; } }
+    if (W3D) W3D.face(f.lm ? f.bs : null, f.lm ? f.mat : null);      // 3D WORLDS: his head turn, mouth and blink for the world that is on
     if (SP) SP.face(f.lm, f.w, f.h, f.bs, f.mat);           // V9 show opening: where his real face is (only kept while it is needed)
     if (CAM.on && CAM.c && f.lm) { try { CAM.c.face(f.lm, f.w || 1, f.h || 1); } catch (e) { /* the outline only */ } }      // V9 camera mode: the raw points, for the Align outline
+    if (CAM.on && CAM.fc) { try { CAM.fc.face(f.lm, f.bs, f.mat, f.w || 1, f.h || 1, S.mask.clock()); } catch (e) { /* the next frame */ } }      // DEC 11 FACE CAM: his face gestures
     if (ok) { S.faces++; S.faceN++; S.newFaceAt = f.at; if (S.log && S.log.faces.length < 20000) S.log.faces.push([f.at, epoch(), f.lm[3], f.lm[4]]); }
     // V8: his REAL face is the boss's controller (mouth wide = eat, a head turn = dodge, a pucker = the shield ...)
+    if (fmLive && !held) { try { fmLive.face(f); } catch (e) { /* the next frame */ } }      // SHOW TAB: the face moves read his face (only while switched on)
     if (V8.show) { try { V8.nose = f.lm ? [f.lm[3], f.lm[4]] : null; V8.show.face(f.lm ? { bs: f.bs, mat: f.mat, lm: f.lm } : null, S.mask.clock()); } catch (e) { /* the next frame */ } }
   };
 
@@ -562,6 +717,7 @@
     S.src = m.s === 'pc' || m.s === 'obs' ? m.s : 'voice'; S.srcAt = now;
     if (TH && S.a && S.a.on && !S.a.mask && Array.isArray(m.f) && m.f.length >= 8) TH.audio(fromList(m.f), now, S.src, 'hero');      // V9 COLOURS: a hero's face gets the strobe too (a page layer)
     if (!Array.isArray(m.f) || m.f.length < 8 || !S.mask || !active()) return;
+    WB.beat = Math.max(WB.beat, Math.min(1, Math.max(Number(m.f[3]) || 0, Number(m.f[4]) || 0)));      // DEC 10: the music's pulse for the hyper beam in the Mask's world
     // V8: the Mask's own ear for "is a song playing?" (only used while LIVE Link says nothing): the PC's sound level,
     // never while one of the Mask's own sounds is playing, nor while its boss music is (V9)
     if (V8.show && !ownSound(now) && !bossHeard(now)) V8.show.ear(Number(m.f[6]) || 0, S.src, S.mask.clock());
@@ -607,8 +763,13 @@
     S.target = f; if (f.kick) S.kick = Math.max(S.kick, f.kick);
   }
 
+  // SHOW TAB, WORLD PREWARM (js/v9/world-prewarm.js): `show-prewarm` = make these 3D worlds now, off screen, so the first switch on air is instant
+  let PW3 = null;
+  const prewarm = () => (PW3 || (PW3 = window.VTWorldPrewarm && window.VTWorld3D && window.VTWorld3D.host ? window.VTWorldPrewarm.create(window.VTWorld3D.host, () => [canvas.width || 1080, canvas.height || 1920], () => (S.a && S.a.maskBg) || '') : null));
   Boot.onAny = (m) => {
+    if (m && m.t === 'show-prewarm' && Array.isArray(m.worlds)) { try { const p = prewarm(); if (p) p.ask(m.worlds.slice(0, 8)); } catch (e) { /* the world warms when picked, as before */ } return; }
     if (!m || typeof m !== 'object') return;
+    if (W3D && (m.t === 'mask-event' || m.t === 'v8-hands' || m.t === 'mask-audio') && S.mask && active()) { try { W3D.message(m); } catch (e) { /* one message lost */ } }      // 3D WORLDS: gifts, votes, chat commands, his hands and the spectrum reach the world that is on (js/v9/world3d-bus.js)
     if (m.t === 'avatar') { RC.off = m.rollcall === false; if (RC.layer) RC.layer.off(RC.off); }   // V9 ROLL CALL: the deck's switch (off = no board, no toast)
     if (m.t === 'avatar') { const a = L.readAvatarMessage(m); if (a) { const was = active(); S.a = a; apply(); if (active() && !was) loop(); } }
     else if (m.t === 'mask-audio') onAudio(m);
@@ -616,6 +777,7 @@
     // V9 ROLL CALL: LIVE Link's board events go to the board (a layer over the whole page: the Mask, Ryo or Melanie steps
     // into its corner; in camera mode the board is glass), never to the Mask's effects or the puppet show
     else if (m.t === 'mask-event' && m.e && (m.e.type === 'rollcall' || m.e.type === 'linked')) { if (S.a && S.a.on) { try { const b = RC.get(); if (b) b.event(m.e, { cam: CAM.on, off: RC.off }); } catch (e) { /* the board's next event */ } } }
+    else if (m.t === 'mask-event' && m.e && m.e.type === 'songnext') { if (V8.show && S.mask && active()) { try { V8.show.songNext(m.e, S.mask.clock()); } catch (e) { /* the vote's next answer */ } } }      // DEC 9: LIVE Link's answers for "Whose song is up next?"
     else if (m.t === 'v9-theme') { if (TH) { TH.msg(m, performance.now()); look.colour = 'auto'; } }      // V9 COLOURS: the deck's theme / strobe / intensity
     else if (m.t === 'mask-event') {
       if (!S.mask || !active() || !m.e || typeof m.e !== 'object') return;
@@ -624,11 +786,15 @@
       // or a move); `v4` says whether the Mask's older gift effect plays as well (not in a fight)
       let v4 = true;
       if (SP) SP.event(m.e);                               // V9 show opening: taps and gifts charge the countdown card's meter
+      if (SP && SP.ownsEvents && SP.ownsEvents()) return;  // HATTER COUNTDOWN: while it runs, the room's taps, gifts and names go into its tubes only (no missiles, banners or gift boxes over the opening)
       if (GX.gx && GX.of === S.mask) { try { GX.gx.event(m.e, S.mask.clock()); } catch (e) { /* one event lost */ } }      // V9 GALAXY: chat plays with his galaxy (only while it is out and the card lets chat)
       if (V8.show && m.e.type === 'gift' && typeof V8.show.giftMoves === 'function') { try { V8.show.giftMoves(!mslReady()); } catch (e) { /* its gift moves as before */ } }      // V9 FIX, Dec 4 (final review I-2): a gift the turret will take is the missile's alone, no puppet move as well; Gift missiles off (or not up): as before
       if (V8.show) { try { v4 = V8.show.event(m.e, S.mask.clock()).v4 !== false; } catch (e) { v4 = true; } }      // (V9 camera mode: outside a fight the effect plays as ever; in a fight a tap is a missile at his real face)
+      if (giftCapped(m.e)) { crowdPower(m.e); return; }      // SHOW TAB SAFE MODE: too many effects on screen already: this one counts (meters, votes, the fight) but is not drawn
+      if (m.e.type === 'gift') mslFight(m.e);              // DEC 9, item 6: in a boss fight the gatling turret rises and shoots for the gift too
       if (v4 && mslGift(m.e)) v4 = false;                 // V9 GIFT MISSILES: a gift goes to the turret when it can take it (then not to the Mask's own gift effect)
       if (v4) { try { S.mask.fire(m.e); } catch (e) { /* an event the mask does not know */ } }
+      crowdPower(m.e);                                     // SHOW TAB extra: a gift / a like storm fires one of his hand powers (only with its switch on)
     }
     // V8: a button / key on the VTuber window, or one of LIVE Link's global keys. (Release A: EAT IT comes this way too and
     // works with the Puppet show switched off: the show's brain is there whenever the Mask is, and takes 'eat' first.)
@@ -641,10 +807,11 @@
     else if (m.t === 'v8-show') { if (m.s && typeof m.s === 'object' && typeof m.rx === 'number' && Date.now() - m.rx < 15000) { V8.lastShow = { s: m.s, rx: m.rx }; if (SP) SP.show(m.s); if (V8.show && S.mask) V8.show.setShow(m.s, S.mask.clock()); } }
     // V9 SHOW OPENING (js/v9-show-page.js): the countdown card, the transform between his real face and the Mask
     else if (m.t === 'show-cmd') { if (SP && S.mask && active() && L.v9Shows('countdown') && !CAM.on) {      // (V9 INTEGRATION: not in camera mode: the card and the transform need the Mask's own picture, which camera mode does not draw)
-      try { SP.cmd(m, S.mask, canvas, { neutral: S.neutral, bsNames: W.BS_NAMES }); } catch (e) { /* one press lost */ } } }
+      try { SP.cmd(m, S.mask, canvas, { neutral: S.neutral, bsNames: W.BS_NAMES }); } catch (e) { /* one press lost */ }
+      if ((m.do === 'countdown' || m.do === 'stop') && S.a) { try { apply(); } catch (e) { /* the next message */ } } } }      // DEC 11 (owner): the opening's look hold starts / ends now, not at his next message
     // V8: the hand model's raw result, for the angel / devil puppets (the tracker sends it only while the switch is on)
-    else if (m.t === 'v8-hands') { if ((S.cableLook || (HF.on && HF.of === S.mask) || (GX.gx && GX.of === S.mask && GX.gx.wants())) && S.mask && active() && Array.isArray(m.hands) && typeof S.mask.handsInput === 'function') { try { S.mask.handsInput(m.hands.slice(0, 2), { aspect: m.w && m.h ? m.w / m.h : 0.5625 }); } catch (e) { /* the next one */ } }      // V9 cables: his hands drive the stream
-      if (V8.show && S.mask && active() && Array.isArray(m.hands)) { try { V8.show.hands(m.hands.slice(0, 2), { aspect: m.w && m.h ? m.w / m.h : 0.5625, face: V8.nose }, S.mask.clock()); camHands(m.hands.slice(0, 2), m.w && m.h ? m.w / m.h : 0.5625, S.mask.clock()); } catch (e) { /* the next one */ } } }
+    else if (m.t === 'v8-hands') { if ((S.cableLook || (HF.on && HF.of === S.mask) || (GX.gx && GX.of === S.mask && GX.gx.wants())) && S.mask && active() && Array.isArray(m.hands) && typeof S.mask.handsInput === 'function') { try { S.mask.handsInput(m.hands.slice(0, 2), { aspect: m.w && m.h ? m.w / m.h : 0.5625, at: m.at }); } catch (e) { /* the next one */ } }      // V9 cables: his hands drive the stream
+      if (V8.show && S.mask && active() && Array.isArray(m.hands)) { try { if (PK()) m.hands = PK().hands(m.hands); /* DEC 9 SHOW PACK: a hand lost for a moment is held and fades */ V8.show.hands(m.hands.slice(0, 2), { aspect: m.w && m.h ? m.w / m.h : 0.5625, face: V8.nose }, S.mask.clock()); camHands(m.hands.slice(0, 2), m.w && m.h ? m.w / m.h : 0.5625, S.mask.clock()); } catch (e) { /* the next one */ } } }
     // COUNTDOWN MUSIC: the Mask is OFF (V9 INTEGRATION: or in camera mode, which drops the other show commands): Stop, "Fade music out" and the music switch still reach its song (and never start it)
     if (m.t === 'show-cmd' && SP && (!(S.mask && active()) || CAM.on) && (m.do === 'stop' || m.do === 'music' || m.do === 'musicFade')) { try { if (S.mask) SP.cmd(m, S.mask, canvas, { neutral: S.neutral, bsNames: W.BS_NAMES, maskOff: true }); else if (SP.musicStop && !(m.do === 'music' && m.on === true)) SP.musicStop(); } catch (e) { /* one press lost */ } }
     // V9 PACK, Dec 3: the boss fight's hand-move keys (J swat, P palm blast, L face laser) knock live gift missiles away too; the press goes on to the show as before
@@ -692,6 +859,7 @@
     try { const st = V8.status; if (typeof m.setDuck === 'function') m.setDuck(st && st.song && st.fight ? FIGHT_DUCK : 1); } catch (e) { /* an older mask */ }
     if (S.applied.cam && S.cam && S.cam.on) camCountdown(now);      // V9 SMART CAMERA: straight on while a countdown runs
     let drew = false;
+    { const pk = PK(); if (pk && !CAM.on && !(SP && SP.holdsFace && SP.holdsFace())) { try { const i = pk.idle(now); if (i) m.frame(i.lm, i.bs, i.mat, { width: i.w || 1, height: i.h || 1 }, Date.now()); } catch (e) { /* the Mask holds its last face, as before */ } } }      // DEC 9 SHOW PACK: the tracker lost him for over 0.5 s: the breathing idle face, eased in and out
     if (SP && SP.beforeDraw) { try { SP.beforeDraw(m); } catch (e) { /* his own face then */ } }      // countdown 2.0: the sleeping face goes in (nothing unless it sleeps)
     try {      // V9 FIX, Dec 4 (final review M-1): a theme step that throws is skipped this frame; the Mask still draws
     if (TH) TH.frame(m, now);                              // V9 COLOURS: a theme's 300 ms crossfade steps (nothing when still)
@@ -699,7 +867,7 @@
     try { drew = m.draw() !== false; S.drawRun = 0; S.remakeRun = 0; } catch (e) { if (drawFailed(e)) return; }      // V9 FREEZE (fix round 2): a throw skips this frame only (it was S.error, and the Mask stayed frozen until it was made again)
     if (drew && SP) { try { SP.afterDraw(m, canvas, { mirror: !!(S.a && S.a.mirror) }); } catch (e) { /* the Mask goes on without the show layer */ } }      // V9 show opening (does nothing until a show-cmd came)
     if (drew && TF) { try { TF.afterMask(m, canvas); } catch (e) { /* a change of face then cuts */ } }      // V9 transforms: the finished picture, while one runs (nothing otherwise)
-    if (BGW.want && drew) bgGo(BGW.want, BGW.burn);      // V9 BACKGROUNDS: a background still getting ready comes in once it can draw
+    if (BGW.want && drew && !S.lookHeld) bgGo(BGW.want, BGW.burn);      // V9 BACKGROUNDS: a background still getting ready comes in once it can draw
     try {      // V9 FIX, Dec 4 (final review M-1): Face's World asking or coming in that throws is skipped this frame; the rest of the frame goes on
     if (drew && !CAM.on && !showBusy() && now - (S.worldAsk || 0) > 3000 && typeof m.worldDue === 'function' && m.worldDue()) { S.worldAsk = now; const go = () => { S.worldAsk = 0; m.worldTake(); }; if (SP && BURN && S.drawnOnce) SP.swap(go); else go(); }      // V9 BACKGROUNDS: Face's World follows a new style in, behind the same burn
     } catch (e) { /* asked again next time */ }
@@ -715,6 +883,8 @@
     if (drew) galaxyWarm(m, now);                          // (galaxy fix 1, I4: between frames, never in one)
     if (CAM.bc) { try { const cu = CAM.bc.takeCues(); if (cu.length) m.cues(cu); } catch (e) { /* silent */ } }      // V9: the sounds of the fight on his face
     camFade(m);                                            // V9 camera mode: the Mask's canvas fades out / in with the change
+    try { worldBeam(m, drew); } catch (e) { /* the Mask goes on without the beam */ }
+    if (fmLive) { try { fmLive.frame(drew && !CAM.on); } catch (e) { /* the Mask goes on without its face moves */ } }      // SHOW TAB: the face moves' drawings, at the Mask's head      // DEC 10: the hyper beam in the Mask's world (right after the Mask's own draw: its picture is still there to read)
     if (S.drawnOnce) { try { if (!MS.logic) mslMake(); mslFrame(now); } catch (e) { mslErr(e); } }      // V9 GIFT MISSILES (made once the Mask is on screen; nothing in the air = nothing done; never stops the Mask's loop)
     try { if (CAM.on && CAM.c) camNames(CAM.c.callout(m.names(), m.clock())); else { if (CAM.lane) { CAM.lane = false; namesEl.style.top = ''; namesEl.style.transform = ''; } names(m.names()); } } catch (e) { names(null); }      // (V9 camera mode: one name at a time, under his chin)
     if (now - S.fpsAt >= 1000) { const s = (now - S.fpsAt) / 1000; S.fps = Math.round(S.fpsN / s); S.faceHz = Math.round(S.faceN / s); S.fpsN = 0; S.faceN = 0; S.fpsAt = now; }
@@ -725,6 +895,13 @@
     if (S.drawErrs === 1) console.warn('VTuber Mask: the Mask threw while drawing (that frame is skipped, the next one tries again): ' + msg);      // (V9 FREEZE, fix round 2)
     if (S.drawRun < 3 || now - (S.remakeAt || -1e9) < Math.min(30000, 2000 * 2 ** (S.remakeRun || 0))) return false;      // (V9 FREEZE, fix round 2)
     S.drawRun = 0; S.remakeRun = (S.remakeRun || 0) + 1; S.remakes = (S.remakes || 0) + 1; S.remakeAt = now; if (S.remakes === 1) console.warn('VTuber Mask: the Mask kept throwing while drawing, it is made again: ' + msg); drop(); if (S.a && S.a.mask) make(); return true; }      // (V9 FREEZE, fix round 2)
+  /** DEC 9 INT r2, 3D WORLDS a.maskVisible: false while the Mask is not in front of the world: the face button on HIDDEN (galaxy), the Visualizer (no face), the show pack's opener before the Mask stands there, and the outro's black */
+  function maskVisibleNow() {
+    if (look.mode === 'visualizer') return false;
+    if (GX.gx && GX.of === S.mask && typeof GX.gx.faceK === 'function' && GX.gx.faceK() < 0.1) return false;
+    const sp = window.VTShowPackPage; if (sp && typeof sp.maskVisible === 'function' && sp.maskVisible() === false) return false;
+    return true;
+  }
   function loop() {
     if (looping) return;
     looping = true; S.fpsAt = performance.now(); S.fpsN = 0; S.faceN = 0;
@@ -732,6 +909,7 @@
       if (!active()) { looping = false; names(null); return; }
       // V9 FREEZE (a guard): an error in one frame must not end the drawing (the next frame was never asked for, and
       // `looping` stayed true, so nothing but a reload could start it again)
+      if (W3D && typeof W3D.maskVisible === 'function') { try { W3D.maskVisible(maskVisibleNow()); } catch (e) { /* the world keeps its last answer */ } }      // 3D WORLDS (DEC 9 INT r2): a.maskVisible
       try { draw(); } catch (e) { S.frameErr = String(e && e.message ? e.message : e).slice(0, 160); if (!(S.frameErrs = (S.frameErrs || 0) + 1, S.frameErrs > 1)) console.warn('VTuber Mask: an error inside a drawn frame (the drawing goes on): ' + S.frameErr); }      // (its own place, never S.error: that one tells his window the Mask cannot be drawn)
       requestAnimationFrame(step);
     };
@@ -766,7 +944,9 @@
     if (st === 'wait') { if (BGW.want !== to) { BGW.want = to; BGW.burn = burn; BGW.at = performance.now(); } if (performance.now() - BGW.at < 5000) return; }
     BGW.want = null;
     try {      // V9 FIX, Dec 4 (final review M-1): a background that throws as it is set is skipped; the one that is on stays
-    if (SP && BURN && !CAM.on && burn && S.drawnOnce) SP.swap(() => m.setBackground(to)); else m.setBackground(to);      // never over his camera (camera mode: V9 FREEZE fix round 1's rule)
+    const pk = typeof PK === 'function' ? PK() : null;
+    if (pk && !CAM.on && burn && S.drawnOnce && pk.swap(() => m.setBackground(to), null, to)) { /* DEC 9 SHOW PACK: behind an iris / shatter / streak, on the beat (never a cut) */ }
+    else if (SP && BURN && !CAM.on && burn && S.drawnOnce) SP.swap(() => m.setBackground(to)); else m.setBackground(to);      // never over his camera (camera mode: V9 FREEZE fix round 1's rule)
     } catch (e) { /* the background that is on stays */ }
   }
   /** the show layer is busy (a countdown, the card or a face-to-face transform): Face's World waits */
@@ -777,17 +957,18 @@
   function bgNames() {
     let list = null;
     try { const st = S.mask ? S.mask.stats() : null; list = st && st.backgrounds; } catch (e) { list = null; }
-    return Array.isArray(list) && list.length ? list.filter((n) => typeof n === 'string' && /^[a-z0-9-]{1,24}$/.test(n)).slice(0, 24) : null;      // (V9 BACKGROUNDS: 15 now; SCENE BACKGROUNDS: 22)
+    return Array.isArray(list) && list.length ? list.filter((n) => typeof n === 'string' && /^[a-z0-9-]{1,24}$/.test(n)).slice(0, 40) : null;      // (V9 BACKGROUNDS: 15 now; SCENE BACKGROUNDS: 22; DEC 9 INT: 27 with the four Dec 9 worlds, so up to 40 (it was 24: Leviathan Sea, Helix Tunnel and Code Hallway fell off the list the window is told, and off its pickers))
   }
   const q = (list, p) => { if (!list.length) return null; const s = list.slice().sort((x, y) => x - y); return Math.round(s[Math.min(s.length - 1, Math.floor(s.length * p))] * 10) / 10; };
   window.VTMaskPage = {
+    showPack: { mask: () => (S.mask && active() ? S.mask : null), cam: () => CAM.on, world: () => (S.a && S.a.maskBg) || '' },      // DEC 9 SHOW PACK: what js/showpack/page.js needs of this page
     /** what the avatar page tells the app about the Mask once a second (inside its avatar-ack) */
     status() {
       let st = null;
       const guard = (f) => { try { return f(); } catch (e) { return null; } };      // V9 FIX, Dec 4 (final review M-3): one part of the answer that throws is left out, never the whole answer
       try { st = S.mask ? S.mask.stats() : null; } catch (e) { st = null; }
       return {
-        ok: !!S.mask && !S.error, error: S.error || (S.mask ? '' : S.making ? 'loading' : ''), drawn: S.drawnOnce, faceHz: S.faceHz, sound: S.src,
+        ok: !!S.mask && !S.error, error: S.error || (S.mask ? '' : S.making ? 'loading' : ''), drawn: S.drawnOnce, faceHz: S.faceHz, sound: S.src, faceMoves: fmLive ? fmLive.stats() : null, crowd: CP.n, prewarm: PW3 ? PW3.status() : null, giftCapped: GC.capped, styleStats: guard(() => (S.mask && typeof S.mask.styleStats === 'function' ? S.mask.styleStats() : null)), framesIn: S.frames, facesOk: S.faces,
         ...(S.drawErrs || S.frameErrs ? { drawErr: S.drawErr || '', drawErrs: S.drawErrs || 0, remakes: S.remakes || 0, frameErrs: S.frameErrs || 0, ...((S.remakeRun || 0) >= 3 ? { ok: false, error: 'the Mask keeps failing to draw: ' + String(S.drawErr).slice(0, 120) } : null) } : null),      // V9 FREEZE (fix round 2): throws inside a frame, counted; three remakes that did not help = the Mask cannot draw
         mode: st ? st.mode : '', bg: st ? st.background : '', rest: st ? st.neutral : 'none', drawMs: st ? Math.round(st.drawMs * 100) / 100 : 0, coreMs: st ? Math.round(st.coreMs * 100) / 100 : 0,
         w: canvas.width, h: canvas.height, lagMs: q(S.lat, 0.5), events: S.events,

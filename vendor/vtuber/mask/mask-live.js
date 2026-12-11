@@ -434,6 +434,8 @@
       cues: (list) => { if (Array.isArray(list)) for (const c of list) if (c && typeof c.kind === 'string') extra.push(c); if (extra.length > 200) extra.splice(0, 100); }, setDuck: (v) => { duck = Math.min(1, Math.max(0.2, Number(v) || 1)); }, duck: () => duck,
       /** V9 CAMERA MODE: the effects-only layer (mask-cam.js: layer, set, align, showAlign, face, k, anchor, hooks), or null when that file is not loaded */
       camera: () => camOn(),
+      /** DEC 9 CAMERA HANDS: the music as the Mask hears it right now (null when it has heard nothing for 1.5 s); lastKick = [t, strength, big] */
+      audioNow: () => (a && now() - S.audioAt < 1.5 ? { bass: a.bass, mid: a.mid, high: a.high, beat: a.beat, level: a.level, lastKick: kicks.length ? kicks[kicks.length - 1] : null } : null),
       /** V9: the styles this build has (the first is the classic Mask) and what the style is doing right now */
       styles: () => (root.VTMaskV9 ? root.VTMaskV9.STYLES.slice() : ['classic']), styleStats: () => (v9 ? v9.stats() : { style: 'classic', shown: 0, ready: false, points: 0 }), setPlace, setColour, setTheme: (o) => { const c = o && o.light; S.crim = Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v)) ? [Math.min(1, Math.max(0, c[0])), Math.min(1, Math.max(0, c[1])), Math.min(1, Math.max(0, c[2]))] : null; return true; }, busy, setGiftSounds, setGiftMap, setNeutral, learnNeutral, draw, setEyeLock,
       /** >>> V9 JOURNEY: a visual system in the face's place (a name of VTMaskJourney.list(), or null = the face) -> false = no such visual; visualState(name) = 'ready' | 'wait' | 'fail' (asking starts its making); visualStats() <<< */

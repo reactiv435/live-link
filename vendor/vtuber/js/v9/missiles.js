@@ -70,6 +70,7 @@
 
     let t = 0, seq = 0, turret = 'idle', turretAt = 0, lastLaunchAt = -1e9, nextLaunchAt = 0, lastEatAt = -1e9, changed = false;
     const waiting = [], flying = [], pending = [];
+    let allHit = false;      // DEC 9, item 6: in a boss fight every turret missile lands (no auto eat / swat: those are his fight moves)
     const head = { x: 540, y: 710, scale: 400, R: I3.slice(), ok: false };
     let seen = false, fw = 1080;
     const muzzle = { x: MUZZLE.x, y: MUZZLE.y, z: MUZZLE.z }, aim = { x: 0.3, y: -0.954, z: 0 };
@@ -192,7 +193,7 @@
     function launch(w) {
       // always the same number of draws per missile, so one seed gives one show
       const rOut = r01(), rKind = r01(), rOrb = r01(), rDir = r01(), rR = r01(), rA = r01(), rB = r01(), rP = r01(), rJx = r01(), rJy = r01();
-      const outcome = rOut < hitRate ? 'hit' : rKind < 0.5 ? 'eat' : 'swat';
+      const outcome = allHit || rOut < hitRate ? 'hit' : rKind < 0.5 ? 'eat' : 'swat';
       const m = {
         id: ++seq, tier: w.tier, n: w.n, name: w.name, names: w.names.slice(), viewer: w.viewer, outcome, kind: outcome, reason: '',
         orbits: 1 + Math.min(3, Math.floor(rOrb * 4)), dir: rDir < 0.5 ? -1 : 1,
@@ -331,7 +332,7 @@
     /** drop what waits (nothing more is launched); what is in the air flies on and lands. -> the units dropped (review I1: the switch OFF) */
     function clearQueue() { const n = waiting.reduce((a, w) => a + w.n, 0); waiting.length = 0; return n; }
     return {
-      gift, defend, step, state, reset, clearQueue,
+      gift, defend, step, state, reset, clearQueue, sure: (on) => { allHit = on === true; return allHit; },
       /** the flying missiles themselves (the scene reads them every frame: not copied, do not change them) */
       live: () => flying,
       active: () => turret !== 'idle' || flying.length > 0 || waiting.length > 0,

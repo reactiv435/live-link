@@ -226,8 +226,11 @@
     function input(hands, o, t) {
       if (!S.on && !hostWants()) return;
       const opt = o || {}; if (opt.face) S.faceGiven = opt.face;
+      // DEC 9 (tracking c): the sample's own time (opt.at = when its picture was taken, the tracker's clock) instead of the time
+      // its message arrived; never before a step this layer already made (the reader's clock never runs backwards)
+      if (opt.at !== undefined && Gest.captureClock) { if (!S.clk) S.clk = Gest.captureClock(); t = Math.max(S.clk.at(Number(opt.at), t), (S.stepAt || -1e9) + 1e-4); }
       try { S.last = gest.step(t, hands, { aspect: opt.aspect || 0.5625 }); } catch (e) { trip('layer', e); gest.reset(); S.last = null; return; }
-      S.lastAt = t; S.stepAt = t;
+      S.lastAt = t; S.stepAt = t; S.quiet = S.last.quiet;
       for (const e of S.last.events) S.evQ.push(e);
     }
 
@@ -259,7 +262,9 @@
       // the reader's newest answer; when the tracker has gone quiet the hands are gone
       // the tracker has sent nothing for a moment (it does that): the reader is stepped with "no hands", so a hand is HELD
       // where it was and only fades when it has really gone
-      if (S.last && t - S.lastAt > 0.12 && t - S.stepAt > 0.03) { const s2 = gest.step(t, [], { aspect: S.last.aspect }); for (const e of s2.events) S.evQ.push(e); S.last = s2; S.stepAt = t; }
+      // DEC 9 (tracking a): "a moment" was a fixed 0.12 s; at 8 hand samples a second that is shorter than the gap between two
+      // real samples, so the hand was read as lost and found again all the time. The reader now says how long quiet is (2.5 sample gaps).
+      if (S.last && t - S.lastAt > (Number.isFinite(S.quiet) ? S.quiet : 0.12) && t - S.stepAt > 0.03) { const s2 = gest.step(t, [], { aspect: S.last.aspect, fill: true }); for (const e of s2.events) S.evQ.push(e); S.last = s2; S.stepAt = t; }
       const snap = S.last || { aspect: 0.5625, hands: [], events: [] };
       const evs = S.evQ.splice(0);
       const u = ctl.step(t, dt, { aspect: snap.aspect, hands: snap.hands, events: evs }, AU);
@@ -279,8 +284,10 @@
       if (!S.fx) return S.room < 0.003 && !faceAway ? null : { render: none, room: S.room, faceK: fk };      // (the galaxy has gone: the Mask comes back to its place and its face)
       if (anyK < 0.003 && S.room < 0.003 && !ns && !(S.fx.alive && S.fx.alive(S.galaxy)) && !(S.fx.always && S.fx.always())) return faceAway ? { render: none, room: S.room, faceK: fk } : null;      // (an effect may be there without hands: `alive` / `always`)
       S.t = t; S.dt = dt;
-      return { render, room: S.room, faceK: fk };
+      return { render, room: S.room, faceK: fk, lights: S.fx.lights ? lightsOf : null };
     }
+    /** (DEC 9 HANDS v2) the effect's hottest lights for the Mask's face points (mask-looks.js uHL): last frame's, guarded */
+    function lightsOf() { try { return S.fx && S.fx.lights ? S.fx.lights() : null; } catch (e) { return null; } }
     function none() {}
     /** an effect's own hand program (handFS), made once per source */
     function ownHand(g, src) { const m = g.owns || (g.owns = new Map()); let o = m.get(src); if (!o) { o = { p: G.program(VS_HD, src), uPt: null }; m.set(src, o); } return o; }
@@ -313,7 +320,14 @@
       } catch (e) { trip('galaxy', e); return true; }
     }
     /** the shot widens a little while the hands are up (the same place message the V7 controls use): roomPlace below */
-    function place(p) { return roomPlace(p, S.room); }
+    function place(p) {
+      const q = roomPlace(p, S.room);
+      // (DEC 9 HANDS) an effect may shake the shot for a moment (the drop, a shockwave): `shake()` -> { x, y, zoom } | null
+      let sh = null; try { sh = S.fx && typeof S.fx.shake === 'function' ? S.fx.shake() : null; } catch (e) { sh = null; }
+      if (!sh) return q;
+      const b = q || { zoom: 1, x: 0, y: 0 };
+      return { zoom: b.zoom * (Number.isFinite(sh.zoom) ? sh.zoom : 1), x: b.x + (Number.isFinite(sh.x) ? sh.x : 0), y: b.y + (Number.isFinite(sh.y) ? sh.y : 0) };
+    }
 
     function render(X) {
       let bad = false;
@@ -324,10 +338,15 @@
       // a lost graphics context: nothing is drawn (the effect is still asked, so it knows), and everything is made anew when it is back
       if (gl.isContextLost && gl.isContextLost()) { progs = null; if (S.fx.drawAfterHands) S.fx.drawAfterHands(gl, [1 / A, G.H * 0.5], { t, dt, hands: [], lost: true }); return; }
       // ---- the Mask's own face in the frame (through its camera and its place)
-      const vp = X.vp, sc = X.sc, prj = (x, y, z) => { const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]; return [(vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * A, (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w]; };
-      const c0 = prj(X.hx, X.hy - 0.42 * sc, 0.2 * sc), c1 = prj(X.hx + 0.98 * sc, X.hy - 0.42 * sc, 0.2 * sc);
       const f = S.faceGiven || S.face || { x: 0.5, y: 0.38, w: 0.2, asp: snap.aspect };
-      MAP = { fx: f.x, fy: f.y, fw: f.w, asp: snap.aspect, mx: c0[0], my: c0[1], mw: 2 * Math.abs(c1[0] - c0[0]), s: 2 * Math.abs(c1[0] - c0[0]) / f.w * S.gain };
+      if (X.direct) {      // (DEC 9 HANDS V3, camera mode) no Mask: the camera picture IS the frame (its height fills the frame, centred); hands are where they are in it
+        const z = Number.isFinite(X.direct.zoom) ? X.direct.zoom : 1;
+        MAP = { fx: 0.5, fy: 0.5, fw: f.w, asp: snap.aspect, mx: 0, my: 0, mw: f.w * 2 * z, s: 2 * z };
+      } else {
+        const vp = X.vp, sc = X.sc, prj = (x, y, z) => { const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]; return [(vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * A, (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w]; };
+        const c0 = prj(X.hx, X.hy - 0.42 * sc, 0.2 * sc), c1 = prj(X.hx + 0.98 * sc, X.hy - 0.42 * sc, 0.2 * sc);
+        MAP = { fx: f.x, fy: f.y, fw: f.w, asp: snap.aspect, mx: c0[0], my: c0[1], mw: 2 * Math.abs(c1[0] - c0[0]), s: 2 * Math.abs(c1[0] - c0[0]) / f.w * S.gain };
+      }
       const asp = snap.aspect, sL = MAP.s;
       // ---- his hands in the frame
       const H = [];

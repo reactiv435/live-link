@@ -186,6 +186,17 @@
      runs down on it while the board is on stream */
   #dk .dk-blk.dk-eatrow { flex-direction: row; align-items: stretch; gap: .5rem; }
   #dk .dk-eatrow > #dkEat { flex: 1 1 0; min-width: 0; }
+  #dk .dk-rcwrap { flex: 0 0 auto; width: 14.6rem; display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+  #dk .dk-rcwrap > .dk-rollcall { width: auto; flex: 1 1 auto; }
+  #dk .dk-rclen { display: flex; gap: .3rem; align-items: stretch; }
+  #dk .dk-rclen .dk-chips { flex: 1 1 auto; gap: .22rem; }
+  #dk .dk-rclen .dk-chips button { min-height: max(1.75rem, 20px); min-width: 20px; padding: 0 .1rem; font: 700 .8rem/1 var(--num); letter-spacing: .02em; }
+  #dk .dk-rclen .dk-chips button.on { color: #fff; border-color: var(--crimson-hi); background: linear-gradient(180deg, rgba(255, 110, 130, .42), rgba(224, 31, 61, .3) 60%, rgba(124, 16, 34, .45)); box-shadow: 0 0 .6rem rgba(224, 31, 61, .45); }
+  #dk .dk-rcmin { flex: 0 0 3rem; display: flex; }
+  #dk .dk-rcmin input { width: 100%; min-width: 0; min-height: max(1.75rem, 20px); padding: 0 .2rem; text-align: center; border-radius: .5rem; border: 1px solid var(--edge); background: rgba(0, 0, 0, .32); color: #fff; font: 700 .8rem/1 var(--num); outline: none; }
+  #dk .dk-rcmin input::placeholder { color: var(--dim); }
+  #dk .dk-rcmin input:focus { border-color: var(--chrome-lo); }
+  #dk .dk-rcmin.on input { border-color: var(--crimson-hi); box-shadow: 0 0 .6rem rgba(224, 31, 61, .45); } #dk .dk-rcmin.on input::placeholder { color: #fff; }
   #dk .dk-rollcall { flex: 0 0 auto; width: 12.2rem; flex-direction: row; align-items: center; gap: .6rem; padding: .5rem .7rem; border-color: rgba(255, 236, 228, .48);
     background: radial-gradient(130% 150% at 12% 15%, rgba(255, 240, 232, .22), rgba(224, 31, 61, .14) 46%, rgba(0, 0, 0, .38)); }
   #dk .dk-rollcall .dk-rcico { flex: 0 0 auto; width: 2.7rem; height: 2.7rem; color: var(--chrome-lo); filter: drop-shadow(0 0 .45rem rgba(255, 74, 99, .55)); }
@@ -460,6 +471,15 @@
 
 /* V9 COLOURS (Saturday show pack): the six colour themes, the strobe switch and its intensity, in the LOOKS strip.
    One tap each. A theme's button wears its own colour (--c, from js/v9/theme.js); black, crimson and chrome round it. */
+#dk .dk-beatsw { display: inline-flex; align-items: center; gap: .32rem; height: 1.4rem; padding: 0 .55rem 0 .45rem; border-radius: 1rem; border: 1px solid var(--edge); background: rgba(0, 0, 0, .34); color: var(--dim); font: 700 .66rem/1 var(--label); letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+#dk .dk-beatrow { display: flex; gap: .4rem; flex: 0 0 auto; margin-top: .1rem; }
+#dk .dk-beatrow .dk-beatsw { flex: 1 1 0; justify-content: center; min-width: 0; height: max(1.55rem, 20px); }
+#dk .dk-beatsw i { width: .5rem; height: .5rem; border-radius: 50%; background: rgba(255, 236, 228, .28); }
+#dk .dk-beatsw:hover { color: #fff; border-color: rgba(255, 236, 228, .4); }
+#dk .dk-beatsw.on { color: #fff; border-color: var(--crimson-hi); background: linear-gradient(180deg, rgba(255, 110, 130, .45), rgba(224, 31, 61, .32) 60%, rgba(124, 16, 34, .5)); box-shadow: 0 0 .7rem rgba(224, 31, 61, .5); }
+#dk .dk-beatsw.on i { background: #fff; box-shadow: 0 0 .4rem #ff4a63; animation: dk-beatdot .5s ease-in-out infinite alternate; }
+@keyframes dk-beatdot { from { transform: scale(.7); } to { transform: scale(1.15); } }
+#dk .dk-beatsw:disabled { opacity: .45; cursor: default; }
 #dk .dk-themerow { display: flex; gap: .55rem; flex: 1 1 auto; min-height: 0; }
 #dk .dk-themes { display: grid; grid-template-columns: repeat(3, minmax(4.6rem, 1fr)); grid-auto-rows: 1fr; gap: .32rem; flex: 1 1 auto; min-height: 0; }
 #dk .dk-themes button { position: relative; display: flex; align-items: center; gap: .4rem; min-height: 1.9rem; padding: 0 .5rem 0 .42rem; border-radius: .5rem; overflow: hidden; text-align: left;

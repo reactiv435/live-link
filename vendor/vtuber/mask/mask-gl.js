@@ -61,9 +61,24 @@
     c.b = mix(c.b, min(c.b, max(c.g, c.r * 0.8)), dk); c.g = mix(c.g, min(c.g, c.r + 0.004), dk);
     o = vec4(c, 1.0);
   }`;
+  // DEC 9 HANDS V3 (camera mode): the same bloom and shoulder, but the picture is a PREMULTIPLIED-ALPHA layer over the camera.
+  // Light stays ADDITIVE (rgb may exceed alpha: the browser's compositor adds it onto the camera, bloom included); the scene's
+  // own alpha (written only by drawing that means to cover: smoke, the solid body of stylized fire) and the hottest cores
+  // cover the camera. No vignette, no grain (they would tint the camera).
+  const FINAL_ALPHA = `#version 300 es
+  precision highp float; in vec2 vUv; out vec4 o;
+  uniform sampler2D uScene, uBloom; uniform float uBloomK, uExposure, uCover;
+  void main() {
+    vec4 s = texture(uScene, vUv); vec3 c = s.rgb + texture(uBloom, vUv).rgb * uBloomK;
+    float m = max(c.r, max(c.g, c.b)) + 1e-5, tm = 1.0 - exp(-m * uExposure);
+    c = c / m * tm; c = mix(c, vec3(tm), smoothstep(3.0, 14.0, m) * 0.75);
+    c = pow(max(c, 0.0), vec3(1.0 / 2.2));
+    float a = clamp(max(s.a, smoothstep(0.35, 1.0, tm) * uCover), 0.0, 1.0);
+    o = vec4(c, a);
+  }`;
 
-  function create(canvas, { msaa = 4 } = {}) {
-    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  function create(canvas, { msaa = 4, alpha = false } = {}) {
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: !!alpha, premultipliedAlpha: true, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     if (!gl) throw new Error('mask: WebGL2 is not available');
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('mask: no float render targets');
     gl.getExtension('OES_texture_float_linear');
@@ -126,7 +141,7 @@
     const scene = target(W, H);
     const chain = [];
     for (let i = 0, w = W >> 1, h = H >> 1; i < 6 && w > 8 && h > 8; i++, w >>= 1, h >>= 1) chain.push(target(w, h));
-    const pDown = program(FS_TRI, DOWN), pUp = program(FS_TRI, UP), pFinal = program(FS_TRI, FINAL);
+    const pDown = program(FS_TRI, DOWN), pUp = program(FS_TRI, UP), pFinal = program(FS_TRI, FINAL), pFinalA = alpha ? program(FS_TRI, FINAL_ALPHA) : null;
     const triVao = gl.createVertexArray();
     const fsTri = () => { gl.bindVertexArray(triVao); gl.drawArrays(gl.TRIANGLES, 0, 3); };
     const bindTex = (unit, tex) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); };
@@ -134,11 +149,11 @@
     function beginScene() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo);
       gl.viewport(0, 0, W, H);
-      gl.clearColor(0, 0, 0, 1); gl.clearDepth(1);
+      gl.clearColor(0, 0, 0, alpha ? 0 : 1); gl.clearDepth(1);
       gl.depthMask(true);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     }
-    function endScene({ bloom = 0.6, exposure = 1, grain = 1.6 / 255, vignette = 0.6, time = 0, radius = 1.0, lift = [0, 0, 0], cool = 0 } = {}) {
+    function endScene({ bloom = 0.6, exposure = 1, grain = 1.6 / 255, vignette = 0.6, time = 0, radius = 1.0, lift = [0, 0, 0], cool = 0, cover } = {}) {
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.depthMask(false);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.fbo);
       gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -158,6 +173,7 @@
       }
       gl.disable(gl.BLEND);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+      if (pFinalA) { pFinalA.use(); bindTex(0, scene.tex); bindTex(1, chain[0].tex); pFinalA.ui('uScene', 0).ui('uBloom', 1).u('uBloomK', bloom / chain.length * 2.0).u('uExposure', exposure).u('uCover', cover === undefined ? 0.55 : cover); fsTri(); return; }      // (camera mode: a premultiplied layer)
       pFinal.use(); bindTex(0, scene.tex); bindTex(1, chain[0].tex);
       pFinal.ui('uScene', 0).ui('uBloom', 1).u('uBloomK', bloom / chain.length * 2.0).u('uExposure', exposure).u('uGrain', grain).u('uVignette', vignette).u('uTime', time).u('uRes', [W, H]).u('uLift', lift).u('uCool', cool);
       fsTri();
@@ -179,7 +195,7 @@
     }
     /** V8: back to the HDR scene target after drawing into a target of its own (mask-v8.js: the goo / fire field) */
     function bindScene() { gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo); gl.viewport(0, 0, W, H); }
-    return { gl, W, H, info, program, buffer, attrib, dataTex, beginScene, endScene, fsTri, bindTex, FS_TRI, target, bindScene };
+    return { gl, W, H, info, program, buffer, attrib, dataTex, beginScene, endScene, fsTri, bindTex, FS_TRI, target, bindScene, alpha: !!alpha };
   }
 
   // ---------------------------------------------------------------- small matrix helpers (column-major Float32Array(16))

@@ -25,10 +25,15 @@ const DEFAULTS = {
   crop: 'auto', cropL: 0, cropR: 0, cropT: 0, cropB: 0, turn: 0, flip: 'none',
   host: '127.0.0.1', port: 4455, sourceName: '', obsWidth: 540, obsFps: 30, obsView: 'auto', obsTurn: 0, obsFlip: 'none', obsCropL: 0, obsCropR: 0, obsCropT: 0, obsCropB: 0,
   camId: '', micId: '', audio: 'none',
-  smoothHands: 'off',                                // SMOOTH HANDS: the hand-tracking upgrade, behind its switch (off = the tracker as it was)
+  // SMOOTH HANDS: the hand-tracking upgrade, behind its switch. DEC 9 (tracking d): ON by default. Measured through the hub
+  // (tools/dec9-smooth-measure.cjs): Left / Right swaps 9 -> 0, two hands with one label 10 -> 0, short drop-outs 19 -> 0,
+  // shake at rest 1.27 -> 0.68 px, 4 ms more lag in what is shown. 'off' = the hands as the model gives them.
+  smoothHands: 'on',
 };
 let settings = { ...DEFAULTS };
 try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}') }; } catch (e) { /* keep defaults */ }
+// DEC 9 (tracking d): a PC that saved the old default ('off') gets the new one ONCE; switched off after that, it stays off
+if (settings.smoothDefault !== 2) { settings.smoothHands = 'on'; settings.smoothDefault = 2; }
 const saveSettings = () => { try { localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); } catch (e) { /* ignore */ } };
 // Inside the one-click page (and so inside LIVE Link) the OBS password never comes near this page: the app itself talks
 // to OBS. The box of the earlier, stand-alone tracker page is taken out there, and nothing is read from or kept in storage.
@@ -88,6 +93,8 @@ function hubCfg() {
     crop: settings.crop, cropManual: { l: settings.cropL, r: settings.cropR, t: settings.cropT, b: settings.cropB }, turn: Number(settings.turn) || 0, flip: settings.flip,
     v1FaceHz: clamp(Number(Q.get('v1face')) || 5, 1, 60), tap: Q.get('tap') === '1', luma: Q.get('luma') === '1',
     smoothHands: settings.smoothHands === 'on',
+    handsFirst: Q.get('handsfirst') !== '0',            // DEC 9 (tracking b): ?handsfirst=0 = the pose model always runs, as before
+    phone: Q.get('phone') !== '0',                   // PHONE LINK: the host's phone takes over as the source while it sends (tracking/phone-hub.js)
     obs: {
       host: settings.host, port: settings.port, sourceName: settings.sourceName, width: settings.obsWidth, fps: settings.obsFps, quality: 60, inflight: clamp(Number(Q.get('inflight')) || 2, 1, 4),
       view: settings.obsView, turn: Number(settings.obsTurn) || 0, flip: settings.obsFlip, cropL: settings.obsCropL, cropR: settings.obsCropR, cropT: settings.obsCropT, cropB: settings.obsCropB,
@@ -573,6 +580,12 @@ function computeStatus() {
   if (err) return ['bad', 'TRACKER ERROR', err];
   // never green while nothing reaches the avatar
   if (relayDown()) return ['bad', 'AVATAR NOT CONNECTED', 'Nothing reaches the avatar: this page cannot talk to the avatar server. Is its black window (start-vtuber.bat) still open? Start it again; this page reconnects by itself.'];
+  // PHONE LINK: the host's phone is the source (its own models ran): nothing below about the PC's camera applies
+  if (s && s.phone && s.phone.live) {
+    const p = s.phone;
+    if (!s.faceFound) return ['warn', 'NO FACE', 'The phone is sending, but no face is visible to its camera.'];
+    return ['good', 'TRACKING (PHONE)', 'Face found by the phone. ' + s.perfFps.toFixed(0) + ' updates a second, ' + p.delay.med.toFixed(0) + ' ms behind the phone camera.'];
+  }
   if (!s || !F || !F.ready) return ['wait', 'LOADING', 'Loading the tracking models...'];
   if (settings.source === 'obs') {
     if (st.obs.state === 'auth') return ['bad', 'WRONG PASSWORD', st.obs.text];
@@ -595,6 +608,11 @@ function warnings() {
   const s = st.stats, F = st.info.F;
   const all = [F, ...BODY_WORKERS.map((w) => st.info[w])];
   for (const i of all) if (i && i.warn) out.push(i.warn);
+  if (s && s.phone && s.phone.live) {
+    if (s.phone.thermal >= 2) out.push('The phone is hot: give it air.');
+    if (s.phone.plugged === false) out.push('The phone is not charging.');
+    if (s.phone.camFps !== null && s.phone.camFps < 50) out.push('The phone camera runs at ' + s.phone.camFps.toFixed(0) + ' a second.');
+  }
   if (F && F.stub) out.push('Face signal: using the simple stand-in (' + (F.stubWhy || 'face-signal.js missing') + ').');
   if (s && s.bodyStub && settings.body !== 'off') out.push('Body signal: using the simple stand-in (' + (s.bodyStubWhy || 'body-signal.js missing') + ').');
   for (const i of all) if (i && /swiftshader|basic render|software/i.test(i.renderer || '')) { out.push('The browser is drawing without the graphics card (' + i.renderer + '): tracking will be slow.'); break; }
@@ -631,6 +649,11 @@ function uiTick() {
     $('mDelay').textContent = s.delay.med.toFixed(0);
     $('mDelay95').textContent = '(19 of 20 under ' + s.delay.p95.toFixed(0) + ' ms)' + (settings.source === 'obs' ? ' incl. OBS answer ' + ms(s.ms.rpc) + ' + unpack ' + ms(s.ms.dec) + ' ms' : '');
     $('mDrop').textContent = 'face ' + s.drop.F + ', body ' + s.drop.B + ' (of ' + s.frames.in + ' in)';
+    if (s.phone && s.phone.live) {
+      $('mFaceMs').textContent = '(phone model ' + ms(s.phone.faceMs) + ' ms)';
+      $('mBodyMs').textContent = '(phone hands ' + ms(s.phone.handMs) + ' ms, no pose)';
+      $('mDelay95').textContent = '(19 of 20 under ' + s.delay.p95.toFixed(0) + ' ms) from the phone camera, over the cable';
+    }
     $('mSize').textContent = s.pic[0] ? s.pic[0] + ' x ' + s.pic[1] + (s.cropped ? ' (cut from ' + s.src[0] + ' x ' + s.src[1] + ')' : '') : '--';
     $('mShed').textContent = s.shed === 'off' ? 'never (switched off)' : s.shedLevel ? s.shed : 'no';
     $('mShed').className = s.shedLevel ? 'warnv' : '';

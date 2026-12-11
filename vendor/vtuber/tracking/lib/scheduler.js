@@ -173,14 +173,18 @@
      * inFps = the pictures coming in; faceMax / bodyMax = the caps set on the page ("Face checks / second", "Body checks
      * / second"; left out = no cap). The goals are what each side can GET under its cap (cappedRate, the Dispatcher's
      * own rule), so a body that runs exactly at "Up to 15" is never called behind.
+     * DEC 9 (tracking b): m.handsFirst = the Mask is the character and a hand effect is on. The hands are the act then, and
+     * the pose model is not run at all: "every 2nd frame" and "lighter pose model" are never taken (and a half step taken
+     * before is given back at once). On Dec 5 the half step was on for 86 % of the show and capped his hands at 15 a second.
      */
     update(m) {
       this.t++;
-      const o = this.o;
+      const o = this.o, hf = !!m.handsFirst;
+      if (hf && this.flags.half) { this._unset('half'); if (this.trial && this.trial.step === 'half') this.trial = null; this.reason = 'hands first: every picture'; return true; }
       const inFace = cappedRate(m.inFps, m.faceMax);
       if (!(inFace >= 8)) { this.bad = 0; this.good = 0; return false; }       // no steady picture: nothing to judge
       const faceGoal = Math.min(inFace, o.faceTarget) * o.margin;
-      const bodyIn = cappedRate(this.flags.half ? m.inFps / 2 : m.inFps, m.bodyMax);
+      const bodyIn = cappedRate(this.flags.half && !hf ? m.inFps / 2 : m.inFps, m.bodyMax);
       const bodyGoal = Math.min(bodyIn, o.bodyTarget) * o.margin;
       const faceBad = m.faceFps < faceGoal;
       const bodyBad = !!m.bodyOn && m.bodyFps < bodyGoal;
@@ -203,7 +207,7 @@
       if (this.bad >= o.upAfter && !this.trial) {
         this.bad = 0;
         if (!m.bodyOn) return false;                                           // nothing left to shed
-        const next = STEPS.find((k) => !this.flags[k] && !(this.blocked[k] > this.t) && (k !== 'half' || faceBad));
+        const next = STEPS.find((k) => !this.flags[k] && !(this.blocked[k] > this.t) && (k !== 'half' || faceBad) && !(hf && (k === 'half' || k === 'lite')));
         if (!next) return false;
         this.flags[next] = true; this.order.push(next);
         this.trial = { step: next, t: this.t, metric: faceBad ? 'face' : 'body', before: faceBad ? m.faceFps : m.bodyFps };

@@ -197,6 +197,7 @@
      (kept in this browser) or the address says ?deck=0; if the deck cannot start, today's layout shows, as always. -->
 <link rel="stylesheet" href="js/v9-deck.css">
 <link rel="stylesheet" href="js/v9-deck2.css">
+<link rel="stylesheet" href="js/v9-board.css">
 <script>(function(){var h=document.documentElement,v="";try{v=(JSON.parse(localStorage.getItem("vt-deck")||"{}")||{}).view;}catch(e){}if(v!=="classic"&&!/[?&]deck=0(?:&|$)/.test(location.search))h.classList.add("dk-on");document.addEventListener("DOMContentLoaded",function(){if(!window.VTDeck)h.classList.remove("dk-on");});})();</script>
 </head>
 <body>
@@ -208,6 +209,17 @@
 
   <div class="heroes" id="heroes"></div>
   <button id="power"><span id="powerText">OFF</span><small id="powerHint">Your real camera is showing. Press to become the character.</small></button>
+  <!-- DEC 11 FACE CAM: ONE CLICK = his real face on camera, face gestures + hand effects on it (js/v9/facecam-card.js) -->
+  <button id="fcGo" class="plain" style="width:100%;margin:8px 0;padding:14px;border:2px solid #d4162a;background:#140608;color:#fff;font-weight:800;letter-spacing:2px;border-radius:10px"><span id="fcGoText">FACE CAM</span><small style="display:block;font-weight:500;letter-spacing:0;opacity:.8">Your real face, with face and hand powers. One click.</small></button>
+  <div class="card" id="faceCamCard" hidden>
+    <h2>Face Cam: what your face does</h2>
+    <p class="hint">Each face picks an effect. Switch one off, change its effect, or make it more (right) or less (left) touchy. Test shows it on your face now.</p>
+    <label class="hint">Preset: <select id="fcPreset"></select> (Default = all on; Chill = wink, smile, brows, roar; Wild = all, touchier)</label>
+    <button class="plain switch" id="fcPulse"><span>Beat pulse at the screen edges</span><i></i></button>
+    <div id="fcRows"></div>
+    <label class="hint">Tongue out: how far your lips must part (left = easier) <input id="fcTongue" type="range" min="0.08" max="0.3" step="0.01"></label>
+    <button class="opt" id="fcReset">Reset to the defaults</button>
+  </div><!-- /faceCamCard -->
 
   <div id="maskMain" hidden>
     <button id="mode"><span id="modeText">VISUALIZER</span><small id="modeHint"></small></button>
@@ -264,8 +276,8 @@
   <!-- V9: the show opening (only while the Mask is picked): the countdown card and the transform. js/vtuber.js, "V9 SHOW OPENING". -->
   <div class="card" id="showCard" hidden>
     <h2>Show opening</h2>
-    <div class="voterow"><input id="showMin" type="number" min="1" max="60" step="1" value="10" aria-label="Countdown, minutes"><button class="plain" id="showStart">Start countdown</button></div>
-    <p class="hint" id="showHint">Minutes until you start. The card covers your camera, then burns away to your real face at zero. Taps and gifts charge the meter; they never change the time.</p>
+    <div class="voterow"><input id="showMin" type="number" min="0.5" max="60" step="0.5" value="10" aria-label="Countdown, minutes"><button class="plain" id="showStart">Start countdown</button></div>
+    <p class="hint" id="showHint">Minutes until you start (0.5 = 30 seconds). The Mad Hatter sleeps on the tubes; taps, gifts and new viewers wake it. At zero its eyes spiral open and the live Mask takes over on a black void (never your camera). Taps and gifts never change the time.</p>
     <!-- countdown music (js/vtuber.js, "COUNTDOWN MUSIC"): his song under the countdown, its drop exactly on the zero -->
     <button class="plain switch" id="showMusic"><span>Countdown music</span><i></i></button>
     <div class="field">Music volume <span id="showVolVal"></span></div><input type="range" id="showVol" min="0" max="1" step="0.01" aria-label="Countdown music volume">
@@ -358,6 +370,8 @@
       <p class="hint">On: a boss fight can start and keep going while a song plays. The song is never touched and the fight's sounds stay under it. Off: fights only between songs.</p>
       <button class="plain switch" id="v8BossMusic"><span>Boss music</span><i></i></button>
       <p class="hint">On: a boss fight with no song on air plays your track "Mortis Rex" under it (it loops as long as the fight runs). If a song starts, it fades out (the fight goes on only if Fights during music is on). It needs LIVE Link running: it plays only while LIVE Link says no song is on air. Off: the fight plays only its own sounds.</p>
+      <button class="plain switch" id="v8WorldBeam"><span>Hyper beam in the Mask's world</span><i></i></button>
+      <p class="hint" id="v8WorldBeamHint">OFF as standard. On: the hyper beam (and its charge) also shows over the Mask and its world, not only in camera mode and in a fight.</p>
       <button class="plain switch" id="v8HandMoves"><span>Hand moves in a fight</span><i></i></button>
       <p class="hint" id="v8HandMovesHint"></p>
       <div class="field">Votes</div>
@@ -407,9 +421,22 @@
     <p class="hint" id="gxNote"></p>
     <button class="plain" id="gxReset">Back to the standard settings</button>
     <div class="field">Hand effect</div>
-    <button class="plain switch" id="handFx"><span>Particle Play between your hands</span><i></i></button>
+    <button class="plain switch" id="handFx"><span>Hand effect between your hands</span><i></i></button>
     <p class="hint" id="handFxHint"></p>
+    <div class="amt gx2" id="handFxKind"><button class="opt" data-kind="powers">Hand powers</button><button class="opt" data-kind="particle">Particle Play</button></div>      <!-- DEC 9 HANDS v2: powers = the default; Particle Play = the fallback -->
+    <div id="handsCard"></div>      <!-- DEC 9 HANDS v2: the Hands card (js/v9/hands-card.js): which move fires which power, Test, Rave colours -->
   </div><!-- /galaxyCard -->
+
+  <!-- DEC 9 CAMERA HANDS: what his real hands draw on his camera (camera mode); js/v9/camhands-card.js, the effects in js/v9/hand-ar*.js -->
+  <div class="card" id="camHandsCard" hidden>
+    <h2>Camera hands</h2>
+    <p class="hint" id="chNote"></p>
+    <button class="plain switch" id="chAlbum"><span>Album card</span><i></i></button>
+    <button class="plain switch" id="chViz"><span>Visualizer</span><i></i></button>
+    <button class="plain switch" id="chHole"><span>Black hole</span><i></i></button>
+    <button class="plain switch" id="chTrails"><span>Light trails</span><i></i></button>
+    <button class="plain switch" id="chFire"><span>Fire</span><i></i></button>
+  </div><!-- /camHandsCard -->
 
   <div class="card" id="shuffleCard">
     <h2>Shuffle to the beat</h2>
@@ -483,6 +510,7 @@
 <script src="mask/face-topology.js"></script>
 <script src="mask/mask-core.js"></script>
 <!-- V8: the puppet show's own lists (the moves, the votes): pure logic, the show itself runs on the avatar page -->
+<script src="js/v8/vote-pool.js"></script>
 <script src="js/v8-show.js"></script>
 <!-- V9 show sign + live overlay: the rules, the key (for the preview), the two cards -->
 <script src="js/v9-sign.js"></script>
@@ -490,7 +518,17 @@
 <script src="js/v9-sign-card.js"></script>
 <!-- V9 COLOURS: the colour themes table (pure; the deck reads it) -->
 <script src="js/v9/theme.js"></script>
+<script src="js/showpack/seq.js"></script><script src="js/showpack/board.js"></script>      <!-- DEC 9 SHOW PACK: the SHOW card (OPENER, NEXT SONG, SCORE, DROP, CLIP, OUTRO + their keys and the key sheet). It docks into the one-screen board when that is in the build. ?showpack=0 = none of it -->
+<script src="js/v9/hand-powers.js"></script><script src="js/v9/hands-card.js"></script>      <!-- DEC 9 HANDS v2: the Hands card (its map goes to the avatar page in the avatar message) -->
+<script src="js/v9/camhands-card.js"></script>      <!-- DEC 9 CAMERA HANDS: the card with the five switches (album, visualizer, black hole, trails, fire); sends camHands in the avatar message -->
+<script src="js/v9/face-cam.js"></script><script src="js/v9/facecam-card.js"></script>      <!-- DEC 11 FACE CAM: the one button and its card; sends faceCam in the avatar message -->
 <script src="js/v9-journey-deck.js"></script>      <!-- V9 JOURNEY: the Journey pad and the three visuals' pads (its own row on the deck; mounts when the page is ready, so it need not follow the deck) -->
+<!-- V9 SHOW BOARD (Dec 9): the one-screen board over the deck (every button presses the deck's own control; it starts once the deck is built, so it need not follow it) + the soundboard. ?board=0 = the deck as it was. -->
+<script src="js/v9-board-logic.js"></script>
+<script src="js/v9/fx-tune.js"></script>
+<script src="js/v9-board.js"></script>
+<!-- SHOW TAB (Dec 11, show-ui): the SHOW button on the board + F9: health (fps meter, tracker + Reconnect), SAFE MODE, presets, mask / world pickers, hands, face, show moments; every button presses a control that is already here. ?showtab=0 = none of it -->
+<script src="js/v9/show-tab-logic.js"></script><script src="js/v9/show-tab.js"></script>
 <!-- V9 DECK 2: the deck brought together: six tabs (LIVE is the front page), the picture picker, the "on now" strip, the key sheet, Reset show. It loads here and starts once the deck below is built; it MOVES the deck's own buttons into the tabs (same ids, messages and keys). ?deck2=0 = the deck as it was. -->
 <script src="js/v9-deck2-logic.js"></script>
 <script src="js/v9-deck2.js"></script>

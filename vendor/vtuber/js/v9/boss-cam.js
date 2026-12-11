@@ -29,6 +29,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : self, function (root) {
   'use strict';
   const LINGER = 0.35, FLASH = 0.16, LASER = 0.32, HYPER = 0.55, TAU = Math.PI * 2;
+  const HYPER_FX = 2.6;      // DEC 10, the beam's second look (js/v9/hyper-fx.js): long enough to see the braid wind and the hoops run (it was 1.4, the Mask's own beam's time); HYPER = the old 2D drawing's
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
   const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
   const lerp = (a, b, k) => a + (b - a) * k;
@@ -45,14 +46,26 @@
    *  intro, a few a frame and unseen, so no frame of the charge or the beam stops to make one (that was round 2's 80 ms frame). */
   const WARM_COLS = (() => { const out = [], keys = new Set(), add = (c) => { const k = spriteKey(c); if (!keys.has(k)) { keys.add(k); out.push(c); } }; for (const c of [CRIMSON, GOLD, WHITE, DEEP, CHROME]) add(c); for (let i = 0; i <= 120; i++) { const q = i / 120; add(mix(CRIMSON, WHITE, q)); add(mix(CRIMSON, GOLD, q)); add(mix(GOLD, WHITE, q)); add(mix(DEEP, WHITE, q)); } return out; })();
 
-  function create({ avatarOf = null, trace = false } = {}) {
+  function create({ avatarOf = null, trace = false, gl = true } = {}) {
     let cam = null, B = null, HN = null, ms = 0, drawn = 0, lastT = null, made = 0;
+    // DEC 9: the plasma of the hyper beam's new look (a small WebGL picture laid into this layer); null where there is no WebGL: the old drawing
+    let FXL;
+    const fxl = () => { if (FXL === undefined) { try { FXL = gl && root.VTHyperFx && root.document ? root.VTHyperFx.create() : null; } catch (e) { FXL = null; } } return FXL; };
     const ops = [], cues = [], sprites = new Map();
     const seen = new Map();          // missile id -> { x, y, vx, vy, state, at, col, u, back }
     const fx = [];                   // one-shot effects: { kind, t0, x, y, ... }
     const pops = [];                 // short words: { t0, text, x, y, col }
     const st = { warm: 0, vol: new Map(), hyOn: false, hyT: 0, place: 0, bar: null, pts: [], cracks: [], crackN: 0, stage: 'whole', phase: 'idle', launchAt: -9, blast: null, laserAt: -9, laserPow: 1, chargeOn: false, endAt: null, endW: null, shards: null, evT: -1e9, kick: 0 };
     let ctx = null, A = null, K = 1, T = 0;
+    // DEC 9 INT, FINE CONTROLS in camera mode (js/v9/fx-tune.js, the board's sliders; the Mask's own drawing reads them in mask/mask-v8.js):
+    // the swat, the palm blast, the face laser, the mouth missiles and the hyper beam drawn here take their strength (how bright),
+    // size, speed and colour too. Not loaded, or a slider never moved = FX0 = today's look exactly (tagT stays null: no tuned path runs).
+    const FX0 = Object.freeze({ strength: 1, size: 1, speed: 1, colour: '', rgb: null, def: true });
+    const fxT = (id) => (root.VTFxTune && typeof root.VTFxTune.get === 'function' ? root.VTFxTune.get(id) : FX0);
+    const fxCol = (FT, col) => (FT.rgb ? root.VTFxTune.tint(FT, col) : col);
+    const TAG_FX = { swat: 'swat', blast: 'blast', laser: 'laser', volley: 'missiles', 'hyper-beam': 'hyper', 'hyper-charge': 'hyper', 'hyper-arc': 'hyper', 'hyper-ring': 'hyper', 'hyper-ready': 'hyper', 'hyper-ember': 'hyper' };
+    let tagT = null;                 // a light's tag -> its effect's tune, only for the effects a slider moved (null = all at today's look)
+    function fxTunes() { tagT = null; if (!root.VTFxTune) return; for (const tag in TAG_FX) { const FT = fxT(TAG_FX[tag]); if (!FT.def) (tagT || (tagT = {}))[tag] = FT; } }
 
     const cue = (t, kind, size = 1, dur = 0) => { cues.push({ t, kind, size, dur }); if (cues.length > 160) cues.splice(0, 80); };
     function sprite(col) {
@@ -70,6 +83,7 @@
     }
     // ---- the two things every LIGHT is drawn with (additive). age = how long this light has been there.
     function spr(x, y, r, col, a, age, tag) {
+      if (tagT && tagT[tag]) { const FT = tagT[tag]; r *= FT.size; a *= FT.strength; col = fxCol(FT, col); }      // (fine controls)
       if (age > LINGER) a *= A.clearK(x, y);
       if (a < 0.012 || r < 0.3) return;
       if (trace) ops.push({ k: 's', x, y, r, a: Math.min(1, a), age, tag });
@@ -78,6 +92,7 @@
     }
     function line(pts, col, a, w, age, tag, closed) {
       if (pts.length < 2) return;
+      if (tagT && tagT[tag]) { const FT = tagT[tag]; w *= FT.size; a *= FT.strength; col = fxCol(FT, col); }      // (fine controls)
       if (age > LINGER) { let k = 1; for (const p of pts) k = Math.min(k, A.clearK(p[0], p[1])); a *= k; }
       if (a < 0.012) return;
       if (trace) ops.push({ k: 'l', pts, a: Math.min(1, a), w, age, tag });
@@ -350,6 +365,7 @@
           for (let i = 0; i < 14; i++) { const h1 = hash(f.seed * 17 + i * 2.1), h2 = hash(f.seed * 41 + i * 6.7), life = 0.3 + 0.3 * h2; if (age >= life) continue; const ang = h1 * TAU, d = U * (0.5 + 1.4 * h2) * sz * (1 - Math.exp(-age * 5)), q = 1 - age / life; spr(f.x + Math.cos(ang) * d, f.y + Math.sin(ang) * d + U * age * age, U * 0.045 * sz, i % 2 ? f.col : WHITE, a * q * q, age + a0, 'spark'); }
         } else if (f.kind === 'swat') {
           // the swat itself: a hard white star where the hand met it, and streaks along the hand's way
+          const age = (t - f.t0) * fxT('swat').speed;      // (fine controls: the swat's own clock runs at its speed)
           if (age < 0.14) { const q = age / 0.14; spr(f.x, f.y, U * (0.35 + 0.5 * q), WHITE, a * (1 - q) * 0.6, age, 'flash'); for (let i = 0; i < 4; i++) { const ang = i * Math.PI / 4 + 0.3, l = U * (0.5 + 1.1 * q); line([[f.x - Math.cos(ang) * l, f.y - Math.sin(ang) * l], [f.x + Math.cos(ang) * l, f.y + Math.sin(ang) * l]], WHITE, a * (1 - q) * 0.9, Math.max(1.4, U * 0.03 * (1 - q)), age, 'swat'); } }
           for (let i = 0; i < 16; i++) { const h1 = hash(f.seed * 7 + i * 3.1), h2 = hash(f.seed * 29 + i * 1.3), life = 0.3 + 0.35 * h2; if (age >= life) continue; const spread = (h1 - 0.5) * 1.3, ca = Math.cos(spread), sa = Math.sin(spread), dx = f.dx * ca - f.dy * sa, dy = f.dx * sa + f.dy * ca, d = U * (1.2 + 3.2 * h2) * (1 - Math.exp(-age * 5)), q = 1 - age / life; spr(f.x + dx * d, f.y + dy * d + U * 1.2 * age * age, U * (0.035 + 0.04 * h1), i % 3 ? WHITE : (f.back ? GOLD : CRIMSON), a * q * q, age, 'spark'); }
         } else if (f.kind === 'ring') {
@@ -358,8 +374,9 @@
       }
       for (let i = fx.length - 1; i >= 0; i--) if (t - fx[i].t0 > 1.4) fx.splice(i, 1);
       // THE PALM BLAST: rings thrown out from his palm, and streaks; thin lines only (never a wash)
-      if (st.blast && t - st.blast.t0 < 0.7) {
-        const b = st.blast, age = t - b.t0, q = age / 0.7, R = A.H * 0.75 * (1 - (1 - q) * (1 - q));
+      const bT = fxT('blast');      // (fine controls: the palm blast's speed and size here; its brightness and colour by its lights' tag)
+      if (st.blast && (t - st.blast.t0) * bT.speed < 0.7) {
+        const b = st.blast, age = (t - b.t0) * bT.speed, q = age / 0.7, R = A.H * 0.75 * bT.size * (1 - (1 - q) * (1 - q));
         line(circle(b.x, b.y, R, 48), WHITE, a * (1 - q) * 0.9, Math.max(2, U * 0.07 * (1 - q)), 1, 'blast', true);
         line(circle(b.x, b.y, R * 0.72, 44), CRIMSON, a * (1 - q) * 0.75, Math.max(1.5, U * 0.05 * (1 - q)), 1, 'blast', true);
         line(circle(b.x, b.y, R * 0.45, 36), CHROME, a * (1 - q) * 0.5, Math.max(1.2, U * 0.03 * (1 - q)), 1, 'blast', true);
@@ -367,7 +384,7 @@
         if (age < 0.12) spr(b.x, b.y, U * (0.5 + 2 * age / 0.12), WHITE, a * (1 - age / 0.12) * 0.55, age, 'flash');
       }
       // THE FACE LASER: two beams out of his real eyes (the tracked iris points), at chat: they sweep the bottom of the picture, where chat is
-      const la = t - st.laserAt;
+      const lT = fxT('laser'), la = (t - st.laserAt) * lT.speed, lCrim = fxCol(lT, CRIMSON), lK = lT.strength;      // (fine controls)
       if (la >= 0 && la < LASER + 0.5 && A.iris) {
         const W = A.W, H = A.H, pw = clamp(st.laserPow, 0.3, 1), q = clamp(la / LASER), on = la < LASER, sw = q * q * (3 - 2 * q);
         const ends = [[lerp(0.04, 0.50, sw) * W, lerp(0.80, 0.90, sw) * H], [lerp(0.96, 0.50, sw) * W, lerp(0.80, 0.90, sw) * H]];
@@ -375,13 +392,13 @@
         for (let j = 0; j < 2; j++) {
           const e = A.iris[order[j]], to = ends[j];
           if (on) {
-            const w1 = U * (0.10 + 0.10 * pw) * (0.8 + 0.2 * Math.sin(la * 90)), dx = to[0] - e[0], dy = to[1] - e[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+            const w1 = U * (0.10 + 0.10 * pw) * (0.8 + 0.2 * Math.sin(la * 90)) * lT.size, dx = to[0] - e[0], dy = to[1] - e[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
             if (trace) ops.push({ k: 'beam', from: [e[0], e[1]], to: [to[0], to[1]], a: 0.85, age: la, tag: 'laser' });
             drawn++;
             // a cone: thin at his eye, wide where it lands (it comes at the viewer)
             ctx.globalAlpha = 1;
             const cone = (w0, wE, colr, al) => { const g = ctx.createLinearGradient(e[0], e[1], to[0], to[1]); g.addColorStop(0, css(colr, al)); g.addColorStop(1, css(colr, al * 0.55)); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(e[0] + nx * w0, e[1] + ny * w0); ctx.lineTo(to[0] + nx * wE, to[1] + ny * wE); ctx.lineTo(to[0] - nx * wE, to[1] - ny * wE); ctx.lineTo(e[0] - nx * w0, e[1] - ny * w0); ctx.closePath(); ctx.fill(); };
-            cone(w1 * 0.5, w1 * 4.2, CRIMSON, 0.22); cone(w1 * 0.3, w1 * 2.2, CRIMSON, 0.4); cone(w1 * 0.12, w1 * 0.8, WHITE, 0.85);
+            cone(w1 * 0.5, w1 * 4.2, lCrim, Math.min(1, 0.22 * lK)); cone(w1 * 0.3, w1 * 2.2, lCrim, Math.min(1, 0.4 * lK)); cone(w1 * 0.12, w1 * 0.8, WHITE, Math.min(1, 0.85 * lK));
             spr(e[0], e[1], U * 0.16, WHITE, a * 0.6, la, 'laser');                  // the point of light on his iris: 10 frames, then gone
             spr(to[0], to[1], U * 0.9, CRIMSON, a * 0.7, 0, 'laser'); spr(to[0], to[1], U * 0.4, WHITE, a * 0.9, 0, 'laser');
           }
@@ -394,7 +411,7 @@
     // His own ask overrides the 0.35 s rule here, and only here: while it charges (2 s) there is a small core of light in his mouth and his
     // face is lit by it; the beam leaves his mouth for half a second. Both are capped (the core is small, nothing is a wash).
     function mouthLayer(t, a) {
-      const U = A.unit, W = A.W, H = A.H, mp = A.mouth || A.proj([0, -0.95, 0.35]), v9 = B.v9 || {}, hy = v9.hyper || null;
+      const U = A.unit, W = A.W, H = A.H, mp = A.mouth || A.proj([0, -0.95, 0.35]), v9 = B.v9 || {}, hy = v9.hyper || null, mT = fxT('missiles');
       // the missiles of a volley: out of his mouth in a fan, each to the missile it takes out (or up into the raid's bar)
       for (const v of B.volleys || []) {
         let vs = st.vol.get(v.id);
@@ -404,7 +421,7 @@
           const end = vs.ends[i] && !tg ? vs.ends[i] : tg ? [tg.x, tg.y] : [(st.bar ? st.bar.chatX : A.x) + (i - (n - 1) / 2) * 46 * K, (st.bar ? st.bar.chatY : A.top) + 6 * K];
           vs.ends[i] = end;
           if (v.landed) return;
-          const k = clamp(v.k * 1.12 - i * 0.025), e = k * k * (3 - 2 * k), side = (i % 2 ? 1 : -1) * (0.35 + 0.25 * hash(v.id * 3 + i)), dx = end[0] - mp[0], dy = end[1] - mp[1];
+          const k = clamp(v.k * mT.speed * 1.12 - i * 0.025), e = k * k * (3 - 2 * k), side = (i % 2 ? 1 : -1) * (0.35 + 0.25 * hash(v.id * 3 + i)), dx = end[0] - mp[0], dy = end[1] - mp[1];
           const at = (q) => [mp[0] + dx * q - dy * side * Math.sin(Math.PI * q) * 0.35, mp[1] + dy * q + dx * side * Math.sin(Math.PI * q) * 0.35];
           if (k <= 0) return;
           for (let j = 24; j >= 1; j--) {                                // a smoky ember trail: hot behind the head, dull and drifting further back
@@ -421,7 +438,14 @@
       if (st.warm > 0) { st.warm--; for (const col of [CRIMSON, GOLD, WHITE, DEEP, CHROME, mix(CRIMSON, GOLD, 0.4), mix(CRIMSON, GOLD, 0.6), mix(CRIMSON, WHITE, 0.6), mix(CRIMSON, WHITE, 0.5)]) { ctx.globalAlpha = 0.004; ctx.drawImage(sprite(col), mp[0] - U, mp[1] - U, 2 * U, 2 * U); } const wg = ctx.createLinearGradient(mp[0] - U, mp[1], mp[0] + U, mp[1]); wg.addColorStop(0, css(DEEP, 0)); wg.addColorStop(0.5, css(WHITE, 0.004)); wg.addColorStop(1, css(DEEP, 0)); ctx.globalAlpha = 1; ctx.fillStyle = wg; ctx.beginPath(); ctx.moveTo(mp[0] - U, mp[1]); ctx.lineTo(mp[0] + U * 3, H); ctx.lineTo(mp[0] - U * 3, H); ctx.closePath(); ctx.fill(); }
       // THE CHARGE: energy sucked into his mouth from the whole picture, crackling arcs, warning rings closing in, a core that goes from crimson to white-hot
       const c = hy && hy.charging ? clamp(hy.charge) : 0;
-      if (c > 0) {
+      const G = fxl(), gfx = !!(G && G.ready());      // (DEC 9: the new look when its plasma is ready; the old drawing until then, and where there is no WebGL)
+      if (G && !gfx) G.warm(W, H, ctx);
+      if (c > 0 && gfx) {
+        if (!st.hyOn || Math.floor(t * 4) !== Math.floor(st.hyT * 4)) cue(t, 'whine', 0.6 + 0.8 * c, 0.3);
+        st.hyOn = true; st.hyT = t;
+        st.kick = Math.max(st.kick, 0.15 + 0.85 * c * c);
+        if (trace) ops.push({ k: 'core', x: mp[0], y: mp[1], r: U * (0.14 + 0.26 * c), a: 0.6, tag: 'hyper-core', c });      // (its white heart; the ball round it is the plasma's)
+      } else if (c > 0) {
         if (!st.hyOn || Math.floor(t * 4) !== Math.floor(st.hyT * 4)) cue(t, 'whine', 0.6 + 0.8 * c, 0.3);      // the rising whine, a quarter second at a time (it stops when he lets go)
         st.hyOn = true; st.hyT = t;
         st.kick = Math.max(st.kick, 0.15 + 0.85 * c * c);                   // the shake builds
@@ -456,11 +480,11 @@
         drawn += 3;
       } else st.hyOn = false;
       // THE BEAM: out of his mouth, down and across the bottom of the picture (where chat is), huge where it lands
-      beam(t, a, B.moves.special, U, W, H, mp);
+      if (gfx) hyperFx(t, a, c, B.moves.special, U, W, H, mp, G); else beam(t, a, B.moves.special, U, W, H, mp);
       // (look round 3) ONE ghost of the beam in the fight's intro, at 2 % and unseen (and untraced): every kind of drawing the beam
       // does (its many-stop gradients, the edge flash, the rising fire, its word with a glow) is first done there, so the card
       // prepares them then and not in the frame the beam really fires in (round 2's single slow frame: 80 - 890 ms, at the beam's start)
-      if (st.ghost === 1 && B.phase === 'intro' && !(st.warmQ && st.warmQ.length)) {      // (after the light pictures are made)
+      if (st.ghost === 1 && !gfx && B.phase === 'intro' && !(st.warmQ && st.warmQ.length)) {      // (after the light pictures are made)
         st.ghost = 0; const kk = st.kick, dn = drawn, tr = trace; trace = false;
         beam(t, a * 0.02, { name: 'hyper', age: 0.05, power: 1 }, U, W, H, mp);
         ctx.save(); ctx.translate(mp[0], mp[1]); ctx.scale(1.4, 1.4); text('HYPER BEAM', 0, 0, { w: '800', size: 34, align: 'center', track: 3, a: 0.02, stroke: 6, col: css(mix(WHITE, [1, 1, 1], 0.35)), glow: css(WHITE, 0.9) }); ctx.restore(); lights();
@@ -468,7 +492,7 @@
       }
     }
     function beam(t, a, sp, U, W, H, mp) {
-      const ba = sp && sp.name === 'hyper' && sp.age !== null && sp.age !== undefined ? sp.age : -1;
+      const hT = fxT('hyper'), ba = sp && sp.name === 'hyper' && sp.age !== null && sp.age !== undefined ? sp.age * hT.speed : -1;
       if (ba >= 0 && ba < HYPER + 0.6) {
         const pw = clamp(sp.power || 1, 0.15, 1), on = ba < HYPER, q = clamp(ba / HYPER), sw = q * q * (3 - 2 * q), fade = on ? Math.min(1, ba / 0.04) * (1 - ss(0.8, 1, q)) : 0;
         const dir = A.x < W / 2 ? 1 : -1, ex = (0.5 - dir * 0.42 + dir * 0.84 * sw) * W, ey = 0.99 * H, to = [ex, ey];
@@ -515,6 +539,91 @@
         // what it leaves along the bottom: fire that rises and dies
         for (let i = 0; i < 80; i++) { const h = hash(i * 4.7), born = h * HYPER, age = ba - born; if (age < 0 || age > 0.6) continue; const s2 = born / HYPER, e2 = s2 * s2 * (3 - 2 * s2), bx = (0.5 - dir * 0.42 + dir * 0.84 * e2) * W, k2 = 1 - age / 0.6; spr(bx + (hash(i * 9.3) - 0.5) * U * 4.5 * (0.3 + age), ey - U * (0.2 + 6.5 * age * (0.4 + h)), U * (0.09 + 0.14 * h) * (0.5 + pw), i % 3 ? CRIMSON : i % 2 ? GOLD : WHITE, a * k2 * k2 * 0.9, 0, 'hyper-beam'); }
       }
+    }
+    // DEC 9, THE HYPER BEAM'S NEW LOOK (after the three concept pictures he picked: previews/beam/beam-B, -A, -C). The plasma is
+    // js/v9/hyper-fx.js's (one WebGL picture under everything here): the ball of the charge, the beam's white core in its winding
+    // sheath, the shockwave rings, the furnace in his mouth, the light on his face and hands, the dark red room. Over it, crisp, this
+    // layer's own: the embers that spiral in, the crimson lightning, the sparks the beam throws, the embers in the air.
+    //   the charge (B): the ball in front of his mouth.   the beam at the camera (A): from his mouth down the picture, huge at the
+    //   bottom.   his head turned (C): a long blast to that side with a flare and rings where it lands.
+    function hyperFx(t, a, c, sp, U, W, H, mp, G) {
+      const hT = fxT('hyper'), ba = sp && sp.name === 'hyper' && sp.age !== null && sp.age !== undefined ? sp.age * hT.speed : -1, live = ba >= 0 && ba < HYPER_FX + 0.6, on = live && ba < HYPER_FX;
+      if (!(c > 0) && !live) { st.fxDim = 0; return; }
+      const pw = clamp(sp && sp.power || 1, 0.15, 1), q = clamp(ba / HYPER_FX), fade = on ? Math.min(1, ba / 0.05) * (1 - ss(0.84, 1, q)) : 0, after = live && !on ? 1 - (ba - HYPER_FX) / 0.6 : 0;
+      // which way it goes: at the camera, or (his head turned) to that side
+      const o = A.proj([0, 0, 0]), f1 = A.proj([0, 0, 1]), fwx = (f1[0] - o[0]) / U, fwy = (f1[1] - o[1]) / U, front = 1 - ss(0.30, 0.52, Math.abs(fwx));
+      const dir = A.x < W / 2 ? 1 : -1, sw = q * q * (3 - 2 * q), fl = 0.9 + 0.1 * Math.sin(ba * 110);
+      const tf = [(0.5 - dir * 0.27 + dir * 0.54 * sw) * W, 0.995 * H];      // (at the camera: down the picture, and across its bottom, where chat is)
+      const sx = fwx >= 0 ? W * 0.93 : W * 0.07, tsd = [sx, clamp(mp[1] + clamp(fwy / Math.max(0.3, Math.abs(fwx)), -0.35, 0.5) * Math.abs(sx - mp[0]) + U * 0.2, 0.08 * H, 0.92 * H)];
+      const to = [lerp(tsd[0], tf[0], front), lerp(tsd[1], tf[1], front)];
+      const w0 = U * (0.24 + 0.30 * pw) * fl, wE = lerp(U * (0.62 + 0.50 * pw), Math.min(U * (2.3 + 3.6 * pw), 0.45 * W), front) * fl;      // (huge where it lands, never the whole width)
+      const kx = st.kx || 0, ky = st.ky || 0;
+      // DEC 10: the music's pulse (the page hands it over with beat(); without one, a steady 128 a minute): the beam's width and its mouth shockwaves ride it
+      const beat = c > 0 || on ? (BEAT !== null ? clamp(BEAT) : Math.pow(1 - ((t * 128 / 60) % 1), 3)) : 0;
+      // the room goes dark and red (eased: never a jump)
+      const dimTo = c > 0 ? 0.30 + 0.62 * c : on ? Math.max(0.55, 0.95 * fade) : 0.6 * after;
+      st.fxDim = (st.fxDim || 0) + (dimTo - (st.fxDim || 0)) * 0.22;
+      const hands = []; if (HN && HN.hands) for (const h of HN.hands) if (hands.length < 2 && h.k > 0.05 && !h.held) hands.push([h.x + kx, h.y + ky, h.r * 1.25, clamp(h.k)]);
+      if (trace) ops.push({ k: 'fx', tag: 'hyper-fx', c, beam: fade, front, dim: st.fxDim });
+      drawn++;
+      G.draw(ctx, { W, H, t, mouth: [mp[0] + kx, mp[1] + ky], unit: U, charge: c, beam: fade, age: Math.max(0, ba), to: [to[0] + kx, to[1] + ky], front, w0, wE, head: [A.x + kx, A.y + ky, A.rx, A.ry], hands, dim: st.fxDim, lite: Math.max(0.75 * c, fade, 0.4 * after), alpha: a, beat,
+        back: BACK, backFlip: BACKFLIP, shake: [kx, ky], ca: on ? (ba < 0.3 ? 1 : 0.4) + 0.4 * beat : 0.2 * c * c });      // (DEC 10: over a picture of this page, the Mask's world, it is bent, shaken and lit: js/v9/hyper-fx.js)
+      // ---- embers in the air (they keep off his eyes and mouth)
+      { const E = Math.max(0.55 * c, fade, after);
+        for (let i = 0; i < 96; i++) { const h = hash(i * 2.17), h2 = hash(i * 7.31), h3 = hash(i * 4.43), ph = (t * (0.10 + 0.22 * h) + h2) % 1, big = h > 0.86 ? 2.6 : 1;
+          spr((h3 + 0.05 * Math.sin(t * 1.3 + i)) * W, H * (1.03 - ph * (0.5 + 0.55 * h)), U * (0.02 + 0.05 * h2 * h2) * big, i % 4 === 0 ? WHITE : i % 2 ? GOLD : CRIMSON, a * E * Math.sin(Math.PI * ph) * (0.6 + 0.4 * Math.sin(t * (9 + 7 * h) + i)) * (big > 1 ? 0.45 : 0.85), 1, 'hyper-ember'); } }
+      // ---- THE CHARGE: embers and lines that spiral into the ball, crimson lightning off it
+      if (c > 0) {
+        const S0 = [mp[0], mp[1] + U * (0.10 + 0.34 * c)], Rs = U * (0.26 + 0.62 * c) * hT.size, hot = mix(CRIMSON, WHITE, c * c), n = Math.round(30 + 40 * c);
+        const at = (ang, R) => [S0[0] + Math.cos(ang) * R, S0[1] + Math.sin(ang) * R * 0.92];
+        for (let i = 0; i < n; i++) {
+          const h = hash(i * 3.71), h2 = hash(i * 9.13), h3 = hash(i * 5.77), ph = (t * (0.35 + 1.0 * c) * (0.6 + 0.8 * h) + h2) % 1, e = Math.pow(ph, 1.8);
+          const R = (e2) => Rs * 1.02 + (1 - e2) * U * (1.5 + 5.4 * h2), an = (e2) => h * TAU + i + 2.3 * e2, p = at(an(e), R(e));
+          const al = a * (0.25 + 0.75 * c) * Math.min(1, ph * 5) * (0.35 + 0.65 * e) * (p[1] < mp[1] - U * 0.1 && Math.hypot((p[0] - A.x) / A.rx, (p[1] - A.y) / A.ry) < 1.08 ? 0.1 : 1);      // (never over his face)
+          spr(p[0], p[1], U * (0.03 + 0.05 * h3) * (0.6 + 0.7 * e), i % 7 === 0 ? WHITE : i % 4 === 0 ? GOLD : CRIMSON, al, 0, 'hyper-charge');
+          if (i % 3 === 0 && ph > 0.08) { const e0 = Math.max(0, e - 0.05 - 0.07 * c); line([at(an(e0), R(e0)), at(an((e0 + e) / 2), R((e0 + e) / 2)), p], i % 2 ? CRIMSON : hot, al * 0.8, Math.max(1.2, U * (0.010 + 0.014 * c)), 0, 'hyper-charge'); }
+        }
+        const arcs = Math.round(2 + 7 * c), tick = Math.floor(t * 24);            // the lightning: it jumps every frame or two, never held
+        const bolt = (from, to2, s0, jit, w2, col) => { const pts = [], steps = 8, bx = to2[0] - from[0], by = to2[1] - from[1], bl = Math.hypot(bx, by) || 1;
+          for (let j = 0; j <= steps; j++) { const qq = j / steps, jj = j > 0 && j < steps ? (hash(s0 + j * 2.3) - 0.5) * jit * (0.4 + Math.sin(Math.PI * qq)) : 0; pts.push([from[0] + bx * qq - by / bl * jj, from[1] + by * qq + bx / bl * jj]); }
+          line(pts, col, a * (0.45 + 0.55 * c) * (0.55 + 0.45 * hash(s0 + 9)), w2, 0, 'hyper-arc'); return pts; };
+        for (let k = 0; k < arcs; k++) {
+          const s0 = tick * 13.7 + k * 5.1, a0 = hash(s0) * TAU, from = at(a0, Rs * 0.96), a1 = a0 + (hash(s0 + 2) - 0.5) * 1.3, far = Rs + U * (0.5 + (1.2 + 2.2 * c) * hash(s0 + 4));
+          const hand = HN && HN.hands && HN.hands.length && k % 3 === 0 ? HN.hands[k % HN.hands.length] : null;
+          const end = hand && hand.k > 0.05 ? [hand.x + (hash(s0 + 6) - 0.5) * hand.r, hand.y + (hash(s0 + 7) - 0.5) * hand.r] : k % 4 === 1 ? rim(hash(s0 + 2) * TAU, 1.0) : at(a1, far);
+          const pts = bolt(from, end, s0, U * 0.42, Math.max(1.4, U * (0.014 + 0.02 * c)), k % 3 ? mix(CRIMSON, WHITE, 0.25) : hot);
+          if (c > 0.3) { const m = pts[4 + (k % 3)], ab = a1 + (hash(s0 + 11) - 0.5) * 2.2; bolt(m, [m[0] + Math.cos(ab) * U * (0.5 + 0.9 * hash(s0 + 12)), m[1] + Math.sin(ab) * U * (0.5 + 0.9 * hash(s0 + 13))], s0 + 31, U * 0.22, Math.max(1.1, U * 0.011), CRIMSON); }      // a fork
+        }
+        for (let k = 0; k < 3; k++) { const s0 = tick * 7.3 + k * 3.9, a0 = hash(s0) * TAU, pts = []; for (let j = 0; j <= 7; j++) pts.push(at(a0 + j * 0.13, Rs * (0.97 + 0.09 * (hash(s0 + j * 1.7) - 0.5)))); line(pts, WHITE, a * (0.3 + 0.5 * c) * hash(s0 + 5), Math.max(1.2, U * 0.012), 0, 'hyper-arc'); }      // short ones that crawl over the ball
+        if (c >= 0.999) { const pu = 0.55 + 0.45 * Math.sin(t * 26);      // full: a pulsing "ready" crown of six jagged white bolts off the ball (DEC 10: never a straight line, it read as a glitch)
+          for (let k = 0; k < 6; k++) { const s0 = tick * 3.1 + k * 7.7, ang = k * TAU / 6 + (hash(s0) - 0.5) * 0.7, L = U * (1.0 + 1.3 * pu) * (0.6 + 0.6 * hash(s0 + 1)), pts = [];
+            for (let j = 0; j <= 6; j++) { const qq = j / 6, r = Rs * 0.9 + L * qq, jj = (hash(s0 + j * 1.9) - 0.5) * U * 0.26 * Math.sin(Math.PI * Math.min(1, qq + 0.15)); pts.push([S0[0] + Math.cos(ang) * r - Math.sin(ang) * jj, S0[1] + Math.sin(ang) * r * 0.92 + Math.cos(ang) * jj]); }
+            line(pts, WHITE, a * pu * 0.8, Math.max(1.5, U * 0.022), 0, 'hyper-ready'); } }
+      }
+      if (!live) return;
+      // ---- THE BEAM: the sparks it throws
+      const dx = to[0] - mp[0], dy = to[1] - mp[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, nx = -uy, ny = ux, wAt = (s) => (w0 + (wE - w0) * Math.pow(clamp(s), lerp(0.8, 1.2, front))) * (1 + 0.3 * front * clamp(s)) * hT.size;      // (fine controls: the plasma's own width is scaled in js/v9/hyper-fx.js)
+      if (on) {
+        if (trace) ops.push({ k: 'hbeam', from: [mp[0], mp[1]], to, a: 0.9 * fade, age: ba, w: wE, tag: 'hyper-beam', front });
+        for (let i = 0; i < 120; i++) {      // off its sides: they fly out and on with it (at the camera: they grow)
+          const h = hash(i * 5.3), h2 = hash(i * 11.9), h3 = hash(i * 3.1), sd = i % 2 ? 1 : -1, s0 = 0.04 + 0.8 * h3, al0 = a * fade * (0.5 + 0.5 * h);
+          const P = (ph) => { const s = s0 + 0.28 * ph * (0.4 + s0), out = wAt(s) * (0.9 + 1.9 * ph * (0.5 + h)); return [mp[0] + dx * s + nx * out * sd, mp[1] + dy * s + ny * out * sd + U * 1.2 * ph * ph * (1 - front), s]; };
+          const ph = (ba * (1.1 + 1.6 * h) + h2) % 1, p = P(ph), size = U * (0.03 + 0.05 * h2) * (1 + 2.2 * p[2] * p[2] * front);
+          spr(p[0], p[1], size, i % 7 === 0 ? CRIMSON : i % 3 ? GOLD : WHITE, al0 * (1 - ph), 0, 'hyper-beam');
+          if (ph > 0.07) { const p0 = P(ph - 0.07); line([[p0[0], p0[1]], [p[0], p[1]]], i % 3 ? CRIMSON : GOLD, al0 * (1 - ph) * 0.7, Math.max(1.2, size * 0.3), 0, 'hyper-beam'); }
+        }
+        if (front < 0.7) for (let i = 0; i < 80; i++) {      // where the side blast lands: debris thrown back off the spot
+          const h = hash(i * 4.9), h2 = hash(i * 8.3), h3 = hash(i * 2.3), ph = (ba * (1.3 + 1.5 * h) + h2) % 1, ang = Math.atan2(-uy, -ux) + (h3 - 0.5) * 2.9, r = U * (0.3 + 4.4 * ph * (0.35 + h)), al = a * fade * (1 - front) * (1 - ph) * (0.5 + 0.5 * h2);
+          const px = to[0] + Math.cos(ang) * r, py = to[1] + Math.sin(ang) * r + U * 1.6 * ph * ph, r0 = Math.max(0, r - U * 0.5);
+          spr(px, py, U * (0.035 + 0.06 * h2), i % 3 ? GOLD : WHITE, al, 0, 'hyper-beam'); line([[to[0] + Math.cos(ang) * r0, to[1] + Math.sin(ang) * r0 + U * 1.6 * ph * ph], [px, py]], i % 2 ? GOLD : CRIMSON, al * 0.7, Math.max(1.2, U * 0.014), 0, 'hyper-beam');
+        }
+        // the muzzle flare: a hard star on his mouth for the first frames
+        if (ba < 0.16) { const fq = ba / 0.16; spr(mp[0], mp[1], U * (0.9 + 1.4 * fq), mix(CRIMSON, WHITE, 0.6), a * (1 - fq) * 0.6, ba, 'flash'); for (let i = 0; i < 8; i++) { const ang = i * 0.785 + 0.3, L2 = U * (0.8 + 2.4 * fq); line([[mp[0] + Math.cos(ang) * U * 0.3, mp[1] + Math.sin(ang) * U * 0.3], [mp[0] + Math.cos(ang) * L2, mp[1] + Math.sin(ang) * L2]], WHITE, a * (1 - fq) * 0.9, Math.max(1.6, U * 0.04 * (1 - fq)), ba, 'hyper-beam'); } }
+        st.kick = Math.max(st.kick, ba < 0.12 ? 2.2 : 1.5 - 0.5 * q);      // the recoil: the whole layer kicks when it fires, and keeps shaking
+      }
+      if (ba < 0.16) { const fq = ba / 0.16, ea = 0.3 * (1 - fq) * a, d = 0.06 * W; if (trace) ops.push({ k: 'e', a: ea, tag: 'flash-edge' }); ctx.globalAlpha = 1; for (const [xa, ya, xb, yb, rx, ry, rw, rh] of [[0, 0, d, 0, 0, 0, d, H], [W, 0, W - d, 0, W - d, 0, d, H], [0, 0, 0, d, 0, 0, W, d], [0, H, 0, H - d, 0, H - d, W, d]]) { const g = ctx.createLinearGradient(xa, ya, xb, yb); g.addColorStop(0, css(CRIMSON, ea)); g.addColorStop(1, css(CRIMSON, 0)); ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh); } }
+      // what it leaves along the bottom (at the camera): fire that rises and dies
+      if (front > 0.3) for (let i = 0; i < 80; i++) { const h = hash(i * 4.7), born = h * HYPER_FX, age = ba - born; if (age < 0 || age > 0.6) continue; const s2 = born / HYPER_FX, e2 = s2 * s2 * (3 - 2 * s2), bx = (0.5 - dir * 0.27 + dir * 0.54 * e2) * W, k2 = 1 - age / 0.6; spr(bx + (hash(i * 9.3) - 0.5) * U * 5.5 * (0.3 + age), 0.99 * H - U * (0.2 + 6.5 * age * (0.4 + h)), U * (0.09 + 0.14 * h) * (0.5 + pw), i % 3 ? CRIMSON : i % 2 ? GOLD : WHITE, a * front * k2 * k2 * 0.9, 0, 'hyper-beam'); }
     }
     function handsLayer(t, a) {
       if (!HN || !HN.hands) return;
@@ -639,8 +748,54 @@
       if (et < 0.2) { const ea = 0.28 * (1 - et / 0.2) * a, W = A.W, H = A.H, d = 0.05 * W; if (trace) ops.push({ k: 'e', a: ea, tag: 'flash-edge' }); ctx.globalAlpha = 1; for (const [xa, ya, xb, yb, rx, ry, rw, rh] of [[0, 0, d, 0, 0, 0, d, H], [W, 0, W - d, 0, W - d, 0, d, H], [0, 0, 0, d, 0, 0, W, d], [0, H, 0, H - d, 0, H - d, W, d]]) { const g = ctx.createLinearGradient(xa, ya, xb, yb); g.addColorStop(0, css(col, ea)); g.addColorStop(1, css(col, 0)); ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh); } }
     }
 
+    // DEC 9, item 7: THE HYPER BEAM WITHOUT A FIGHT (camera mode: his plain camera + the overlay). The show hands the charge and the
+    // shot (bs.v9.hyper.free); the same mouth layer draws them from his tracked mouth: the core and the arcs while it charges, the
+    // beam, its recoil and its sounds. No bars, no missiles, no titles: nothing of a fight.
+    let FREE = null, freeAge = 9, BEAT = null, BACK = null, BACKFLIP = false;
+    function drawFree(c, anchor, t, k) {
+      const hy = FREE.v9.hyper, b0 = root.performance ? root.performance.now() : 0, dt = lastT === null ? 1 / 30 : clamp(t - lastT, 0, 0.1);
+      ctx = c; A = anchor; K = A.W / 1080; T = t;
+      if (trace) ops.length = 0;
+      drawn = 0;
+      if (hy.firedAge < freeAge && hy.firedAge < 0.2) { cue(t, 'hyper', 1.3 + 0.9 * (hy.power || 1), 0.9); cue(t, 'boom', 1.2 + 1.0 * (hy.power || 1)); st.kick = 1; }
+      freeAge = hy.firedAge;
+      const keep = B;
+      B = { phase: 'free', boss: { shake: 0 }, v9: FREE.v9, volleys: [], events: [], moves: { special: { name: 'hyper', age: hy.firedAge, power: hy.power || 1 } } };
+      try {
+        ctx.save();
+        st.kick = Math.max(0, st.kick - dt * 2.4);
+        const kx = (hash(Math.floor(t * 45)) - 0.5) * A.unit * 0.16 * st.kick, ky = (hash(Math.floor(t * 45) + 5) - 0.5) * A.unit * 0.16 * st.kick;
+        st.kx = kx; st.ky = ky;
+        lights(); ctx.setTransform(1, 0, 0, 1, kx, ky);
+        mouthLayer(t, k);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.restore();
+      } finally { B = keep; }
+      lastT = t; free++;
+      if (root.performance) ms += (root.performance.now() - b0 - ms) * 0.05;
+    }
+    let free = 0, pre = 0, preQ = null;
+    // DEC 10, THE FIRST CHARGE OF THE NIGHT NEVER FREEZES: the browser prepares every kind of drawing the first time it is used
+    // (the light pictures, the plasma's copy into this layer, the lightning's strokes, the edge flash), and that cost 80 - 150 ms
+    // in the frame he first held the charge. It is paid here instead, on idle frames in camera mode: the light pictures a dozen a
+    // frame, then ONE frame of each stage of the beam through the real drawing at 1.5 % (unseen), with no sound, no trace, no state kept.
+    const PRE = [{ charge: 0.5, charging: true, firedAge: 1e9 }, { charge: 1, charging: true, firedAge: 1e9 }, { charge: 0, charging: false, firedAge: 0.05 }, { charge: 0, charging: false, firedAge: 0.6 }, { charge: 0, charging: false, firedAge: HYPER_FX + 0.2 }];
+    function preWarm(c, anchor, t) {
+      if (pre >= PRE.length || !c || !c.drawImage) return;
+      if (!preQ) preQ = WARM_COLS.slice();
+      if (preQ.length) { const m = anchor.mouth || [anchor.x, anchor.y], u = anchor.unit; c.globalAlpha = 0.004; for (let i = 0; i < 12 && preQ.length; i++) c.drawImage(sprite(preQ.shift()), m[0] - u, m[1] - u, 2 * u, 2 * u); c.globalAlpha = 1; return; }
+      const G = fxl(); if (G && !G.ready()) { const s = G.stats(); if (!s.failed && !s.lost) return; }      // (after the plasma is made)
+      const snap = Object.assign({}, st), keep = { cues: cues.length, freeAge, free, lastT, trace, ms, drawn, FREE };
+      FREE = { v9: { cam: true, hyper: Object.assign({ free: true, power: 1 }, PRE[pre++]) } };
+      try { trace = false; drawFree(c, anchor, t, 0.015); }
+      finally { for (const k2 of Object.keys(st)) if (!(k2 in snap)) delete st[k2]; Object.assign(st, snap); cues.length = keep.cues; freeAge = keep.freeAge; free = keep.free; lastT = keep.lastT; trace = keep.trace; ms = keep.ms; drawn = keep.drawn; FREE = keep.FREE; }
+    }
     /** camera mode's hook: once per drawn frame, after its own effects */
     function draw(c, anchor, t, k) {
+      fxTunes();      // (fine controls: which effects a slider moved, read once a frame)
+      if (k > 0) { const G = fxl(); if (G && !G.ready()) G.warm(c && c.canvas ? c.canvas.width : 1080, c && c.canvas ? c.canvas.height : 1920, c); }      // (DEC 9: the beam's plasma is made on idle frames, a little a frame)
+      if ((!B || B.phase === 'idle') && FREE && k > 0 && anchor) { drawFree(c, anchor, t, k); return; }
+      if ((!B || B.phase === 'idle') && k > 0 && anchor) preWarm(c, anchor, t);
       if (!B || B.phase === 'idle' || !(k > 0) || !anchor) { if (!B || B.phase === 'idle') { seen.clear(); st.pts.length = 0; st.bar = null; st.cracks.length = 0; fx.length = 0; pops.length = 0; st.blast = null; st.laserAt = -9; st.chargeOn = false; st.evT = -1e9; st.kick = 0; st.vol.clear(); st.hyOn = false; } lastT = t; return; }
       const b0 = root.performance ? root.performance.now() : 0;
       ctx = c; A = anchor; K = A.W / 1080; T = t;
@@ -651,6 +806,7 @@
       events(t);
       st.kick = Math.max(0, Math.max(st.kick, B.boss.shake || 0) - dt * 2.4);
       const kx = (hash(Math.floor(t * 45)) - 0.5) * A.unit * 0.16 * st.kick, ky = (hash(Math.floor(t * 45) + 5) - 0.5) * A.unit * 0.16 * st.kick - (st.kick > 1.4 ? A.unit * 0.22 * (st.kick - 1.4) : 0);      // (over 1.4 = the hyper beam's recoil: the layer jumps up, away from the beam)
+      st.kx = kx; st.ky = ky;
       lights(); ctx.setTransform(1, 0, 0, 1, kx, ky);
       auraLayer(t, k); missileLayer(t, k); fxLayer(t, k); mouthLayer(t, k); handsLayer(t, k); endingLayer(t, k);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -663,7 +819,15 @@
     return {
       attach(c) { cam = c; if (c && c.hooks && !c.hooks.includes(draw)) c.hooks.push(draw); return !!c; },
       detach() { if (cam && cam.hooks) { const i = cam.hooks.indexOf(draw); if (i >= 0) cam.hooks.splice(i, 1); } cam = null; },
-      state(bs) { B = bs && bs.phase && bs.phase !== 'idle' ? bs : null; },
+      state(bs) { B = bs && bs.phase && bs.phase !== 'idle' ? bs : null; const hy = bs && bs.phase === 'idle' && bs.v9 && (bs.v9.cam === true || (bs.v9.hyper && bs.v9.hyper.world === true)) ? bs.v9.hyper : null; FREE = hy && hy.free === true && (hy.charging || (hy.firedAge >= 0 && hy.firedAge * fxT('hyper').speed < HYPER_FX + 0.7)) ? bs : null; if (!FREE) freeAge = 9; },
+      /** DEC 9: how many frames of the hyper beam without a fight were drawn (a proof's readout) */
+      freeDrawn: () => free,
+      /** DEC 10: true once every stage of the beam has been drawn once, unseen (preWarm) */
+      warmed: () => pre >= PRE.length,
+      /** DEC 10: the music's pulse for the beam (0..1; null = its own steady one) */
+      beat(v) { BEAT = v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v); },
+      /** DEC 10, the Mask's world: the picture the beam is drawn over (a canvas of this page; flip = it is shown mirrored). null = over a camera */
+      backdrop(el, flip) { BACK = el || null; BACKFLIP = !!flip; },
       hands(r) { HN = r || null; },
       /** where the bars sit: 0 = above his head (the default) .. 1 = under his chin */
       setBars(v) { st.place = clamp(Number(v) || 0); },
@@ -671,7 +835,9 @@
       takeCues() { return cues.splice(0); },
       draw, debug: { ops, trace(v) { trace = !!v; }, st, seen, fx, pops },
       stats: () => ({ ms, drawn, sprites: sprites.size, made }),
+      /** DEC 9: the beam's plasma (js/v9/hyper-fx.js): { ready, lost, failed, ms, draws, w, h }, or null where there is none */
+      fxStats: () => (FXL ? FXL.stats() : null),
     };
   }
-  return { create, LINGER, FLASH, LASER, HYPER, SAFE, WARM_COLS, spriteKey };
+  return { create, LINGER, FLASH, LASER, HYPER, HYPER_FX, SAFE, WARM_COLS, spriteKey };
 });

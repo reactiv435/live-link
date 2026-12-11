@@ -62,7 +62,7 @@
     // LOOKS: the picker
     P('looks', 'faces', 'dkFaces', 'group', [57, 58, 59, 60, 61, 62, 120], 'Face style (picture tiles)'),
     P('looks', 'worlds', 'dkBgs', 'group', [63, 64, 65], 'World / background (picture tiles)'),
-    P('looks', 'colour', 'dkThemes', 'group', [113], 'Colour theme'),
+    P('looks', 'colour', 'dkThemes', 'group', [113, 121, 122], 'Colour theme + Colour beat / Gradient shift'),
     P('looks', 'colour', 'dkCols', 'group', [66, 67], 'Mask colour'),
     P('looks', 'colour', 'dkHypeLook', 'blk', [43], 'Hype look'),
     // VISUALS
@@ -110,7 +110,7 @@
   // assets/ui/thumbs/<kind>-<id>.webp, cut by tools/v9-deck2-thumbs.py from this repo's own review frames (the pretend
   // face only). A world or look that is not listed keeps the window's own swatch (never a blank tile).
   const THUMBS = Object.freeze({
-    bg: Object.freeze(['black', 'summer', 'ice', 'forge', 'nebula', 'studio', 'street', 'storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne']),
+    bg: Object.freeze(['black', 'summer', 'ice', 'forge', 'nebula', 'studio', 'street', 'storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne', 'abyss-club', 'leviathan-sea', 'helix-tunnel', 'code-hallway', 'helix3d', 'fractal3d', 'subway3d', 'drive3d']),
     style: Object.freeze(['classic', 'core', 'quantum', 'matrix', 'ethereal', 'scarecrow']),
   });
   const thumbFor = (kind, id) => (THUMBS[kind] && THUMBS[kind].includes(String(id)) ? 'assets/ui/thumbs/' + kind + '-' + id + '.webp' : '');

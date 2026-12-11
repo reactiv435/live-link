@@ -74,12 +74,15 @@ async function onFrame(m) {
   let pres, hres, small = null, ok = false;
   const a = performance.now();
   let b = a, c = a;
+  // DEC 9 (tracking b): the hub says when nobody reads the body (the Mask is the character): the pose model is not run,
+  // which frees 17-20 ms of the graphics card per check for the hand model
+  const runPose = doPose() && m.runPose !== false;
   if (st.ready) {
     try {
       if (t0ms === null) t0ms = m.at;
       const ts = Math.max(lastTs + 1, Math.round(m.at - t0ms));     // strictly rising ms, taken from the capture time
       lastTs = ts;
-      if (doPose()) {
+      if (runPose) {
         // load shedding: the pose model looks at a half-size copy (it works on 256 x 256 inside anyway)
         if (m.small && m.w >= 480) small = await createImageBitmap(frame, { resizeWidth: m.w >> 1, resizeHeight: m.h >> 1, resizeQuality: 'low' });
         if (!st.ready || !pose) throw new Error('models are being rebuilt');
@@ -96,17 +99,17 @@ async function onFrame(m) {
   try { frame.close(); } catch (e) { /* ignore */ }
   if (small) { try { small.close(); } catch (e) { /* ignore */ } }
   const msg = { t: 'raw', seq: m.seq, at: m.at, w: m.w, h: m.h, ok, ms: [b - a, c - b] };
-  if (doPose()) msg.pose = ok ? pres : null;
+  if (doPose()) { msg.pose = ok && runPose ? pres : null; if (!runPose) msg.poseSkipped = true; }
   if (doHands()) msg.hands = ok ? hres : null;
   hub.postMessage(msg);
   const now = epoch();
   // the watchdogs only count like with like: the pose model when it found a body, the hand model when it found
   // exactly one hand (none is quicker, two take longer; a change of what is in the picture is not a slow model)
-  if (ok) { if (doPose()) driftPose.add(b - a, now, !!(pres && pres.n)); if (doHands() && hres) driftHands.add(c - b, now, hres.length === 1); }
+  if (ok) { if (runPose) driftPose.add(b - a, now, !!(pres && pres.n)); if (doHands() && hres) driftHands.add(c - b, now, hres.length === 1); }
   if (st.fails >= 3) {
     if (cfg.delegate === 'GPU' && st.rebuilds >= 2) { cfg.delegate = 'CPU'; forcedCpu = true; }      // the graphics card keeps failing: use the processor, and say so
     build('errors');
-  } else if (doPose() && driftPose.check(now)) { driftPose.rebuilt(now); build('slow', 'pose'); }
+  } else if (runPose && driftPose.check(now)) { driftPose.rebuilt(now); build('slow', 'pose'); }
   else if (doHands() && driftHands.check(now)) { driftHands.rebuilt(now); build('slow', 'hands'); }
 }
 

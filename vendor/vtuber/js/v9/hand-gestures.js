@@ -36,6 +36,11 @@
     // SHOW FIX 8 (Dec 4, his words now: "when my hands are not showing those hands got to disappear"): the hold was 2 s and the
     // fade 0.8 s, so drawn hands and their effects stayed 2.8 s after he took his hands away. A blink is still bridged (0.4 s).
     hold: 0.4, fadeOut: 0.3, glide: 0.15, glideAfter: 0.10, reach: 0.30, crossFade: 0.3,
+    // DEC 9 (tracking a): `glideAfter` assumed 30 hand samples a second. On a busy show night the hand model ran 8-12 times a
+    // second (gaps 85-170 ms), so EVERY sample was read as "back from a hold": the smoothing was wiped, the speed zeroed and
+    // the hand slid for 0.15 s (lag 345 ms at 8/s, speed seen 4 %). The rule now follows the real gap: a hand is "back" only
+    // after `gapFollow` median sample gaps (never under glideAfter, never over gapMax). At 30/s that is 0.10 s as before.
+    gapFollow: 2.5, gapMax: 0.5,
     leave: { hold: 0.25, fade: 0.35, edge: 0.10, bottom: 0.86, speed: 0.12 },
     gate: 0.22, voteTau: 0.5,
     featTau: 0.04,                                  // s: the finger numbers are eased this much before a pose is read (galaxy fix 1, B: was 0.07)
@@ -51,6 +56,13 @@
     pull: { by: -0.27, openFor: 0.45, rest: 1.0 },
     twist: { w: 0.45, dwell: 0.12, within: 0.9, rest: 0.8, open: 0.80, steady: 0.35, calm: 0.6 },    // the flat hand turns over (palm <-> back of the hand)
     pos: { minCut: 2.2, beta: 7.0 }, pts: { minCut: 3.0, beta: 9.0 },
+    // DEC 9 HANDS: three chat-facing signs and the palm held up. Each has its own way in, a wider way out, and a longer
+    // dwell than the working poses (a sign made by accident on the way to another shape must not fire a reaction).
+    peace: { on: 0.80, off: 0.62, outOn: 0.70, outOff: 0.74 },         // index + middle straight (on), ring + little finger bent (off)
+    horns: { on: 0.78, off: 0.62, outOn: 0.68, outOff: 0.74 },         // index + little finger straight, middle + ring bent
+    thumb: { fist: 0.56, fistOut: 0.66, out: 0.60, outOut: 0.52, up: 0.45, upOut: 0.25 },   // a fist with the thumb out (tip away from the index knuckle, in palm lengths) and pointing up in the picture
+    palmup: { up: 0.55, upOut: 0.35, least: 0.62, leastOut: 0.50 },    // a flat hand whose palm faces the ceiling
+    dwellOf: { peace: 0.20, horns: 0.20, thumb: 0.25, palmup: 0.18 },
   };
 
   function oneEuro({ minCut, beta }) {
@@ -64,6 +76,25 @@
         return x;
       },
       reset() { x = null; dx = 0; }, get value() { return x; },
+    };
+  }
+
+  /** DEC 9 (tracking c): the time a hand sample was TAKEN (the tracker's clock, ms) on this page's clock (s). The page used
+   *  to stamp a sample with the time its message arrived, so thread and socket wobble went straight into the speed the
+   *  smoothing and the throws are read from. The smallest (arrival - capture) seen is the road's own delay; whatever a
+   *  sample has on top of that is wobble and is taken off. Never ahead of `now`, never backwards; no capture time = now. */
+  function captureClock() {
+    let off = null, last = -1e12;
+    return {
+      at(capMs, nowS) {
+        if (!Number.isFinite(capMs) || !Number.isFinite(nowS)) return nowS;
+        const o = nowS - capMs / 1000;
+        off = off == null || o < off || o - off > 1 ? o : off + 0.0003;      // (creeps up 0.3 ms a sample: two clocks that drift apart are followed; over 1 s more = the tracker started again)
+        let t = Math.min(nowS, capMs / 1000 + off);
+        if (t <= last && nowS > last - 1) t = Math.min(nowS, last + 1e-4);
+        last = t; return t;
+      },
+      reset() { off = null; last = -1e12; },
     };
   }
 
@@ -98,7 +129,13 @@
     const wind = (ax * by - ay * bx) / ((Math.hypot(ax, ay) * Math.hypot(bx, by)) || 1e-6);
     const tilt = Math.atan2(P[9][0] - P[0][0], -(P[9][1] - P[0][1]));
     const dl = Math.hypot(P[8][0] - P[5][0], P[8][1] - P[5][1]) || 1e-6;
+    // DEC 9 HANDS: the thumb (how far its tip is from the index knuckle, in palm lengths; how much it points up in the
+    // picture) and the palm's own direction (the up part of the line that stands on the palm; its sign is the hand's side's)
+    const thumbOut = d3(W[4], W[5]) / palmLen, tl = Math.hypot(P[4][0] - P[2][0], P[4][1] - P[2][1]) || 1e-6, thumbUp = -(P[4][1] - P[2][1]) / tl;
+    const u1 = [W[5][0] - W[0][0], W[5][1] - W[0][1], W[5][2] - W[0][2]], u2 = [W[17][0] - W[0][0], W[17][1] - W[0][1], W[17][2] - W[0][2]];
+    const ny = u1[2] * u2[0] - u1[0] * u2[2], nl = Math.hypot(u1[1] * u2[2] - u1[2] * u2[1], ny, u1[0] * u2[1] - u1[1] * u2[0]) || 1e-9;
     return {
+      thumbOut, thumbUp, normUp: -ny / nl,
       palm, size, box, straight, gap, wind, tilt, P,
       dir: [(P[8][0] - P[5][0]) / dl, (P[8][1] - P[5][1]) / dl],
       score: Number.isFinite(hand.score) ? hand.score : 0.5, label: hand.handed === 'Right' ? 1 : hand.handed === 'Left' ? -1 : 0,
@@ -116,13 +153,32 @@
       ? i > P.point.indexOut && rest3 < P.point.restOut
       : i > P.point.index && rest3 < P.point.rest && f.gap > P.pinch.in;
     const open = cur === 'open' ? least > P.open.out : least > P.open.in && f.gap > P.pinch.in;
+    // DEC 9 HANDS: the signs (only when the reader has the thumb's and the palm's numbers; older callers of poseOf get the five poses as before)
+    let peace = false, horns = false, thumb = false, palmup = false;
+    if (P.peace && f.thumbOut !== undefined) {
+      const K = P.peace, H = P.horns, T = P.thumb, U = P.palmup;
+      peace = cur === 'peace' ? i > K.outOn && m > K.outOn && r < K.outOff && p < K.outOff : i > K.on && m > K.on && r < K.off && p < K.off && f.gap > P.pinch.in;
+      horns = cur === 'horns' ? i > H.outOn && p > H.outOn && m < H.outOff && r < H.outOff : i > H.on && p > H.on && m < H.off && r < H.off;
+      thumb = cur === 'thumb' ? mean4 < T.fistOut && f.thumbOut > T.outOut && f.thumbUp > T.upOut : mean4 < T.fist && f.thumbOut > T.out && f.thumbUp > T.up;
+      palmup = cur === 'palmup' ? f.up > U.upOut && least > U.leastOut : f.up > U.up && least > U.least && f.gap > P.pinch.in;
+    }
     // the more special shape wins: a pinch made from an open hand is a pinch, not "still open"
-    return pinch ? 'pinch' : point ? 'point' : fist ? 'fist' : open ? 'open' : 'relaxed';
+    return pinch ? 'pinch' : peace ? 'peace' : horns ? 'horns' : point ? 'point' : thumb ? 'thumb' : fist ? 'fist' : palmup ? 'palmup' : open ? 'open' : 'relaxed';
   }
 
   function create({ params = null } = {}) {
     const P = Object.assign({}, DEFAULTS, params);
     let now = null, tracks = [], nextId = 1;
+    // DEC 9 (tracking a): the gap between REAL hand samples (the median of the last 9; a step the hands layer makes itself
+    // because the tracker went quiet is { fill: true } and does not count)
+    let lastSample = null, medGap = 0; const gaps = [];
+    const backAfter = () => clamp(P.gapFollow * medGap, P.glideAfter, Math.max(P.glideAfter, P.gapMax));
+    const quietAfter = () => clamp(P.gapFollow * medGap, 0.12, Math.max(0.12, P.gapMax));
+    function sampleGap(t) {
+      if (lastSample != null) { const g = t - lastSample; if (g > 0.004 && g < 0.6) { gaps.push(g); if (gaps.length > 9) gaps.shift(); } else if (g >= 0.6) gaps.length = 0; }
+      lastSample = t;
+      if (gaps.length >= 3) { const a = gaps.slice().sort((x, y) => x - y); medGap = a[a.length >> 1]; } else medGap = 0;
+    }
 
     function newTrack(m, t) {
       return {
@@ -138,11 +194,11 @@
       tr.here = true;
       const gapT = t - tr.last; tr.last = t; tr.seenFor += dt;
       // back from a hold: it glides from where it was held to where it is (the smoothing starts fresh at the new place)
-      const back = gapT > P.glideAfter && !!tr.shown;
+      const GA = backAfter(), far = Math.max(0.25, GA), back = gapT > GA && !!tr.shown;
       if (back) { tr.glide = { t0: t, pts: Float32Array.from(tr.shown) }; tr.fx.reset(); tr.fy.reset(); for (const f of tr.fp) f.reset(); }
       const ox = tr.x, oy = tr.y;
       tr.x = tr.fx.step(m.palm[0], dt); tr.y = tr.fy.step(m.palm[1], dt);
-      if (dt > 0 && gapT < 0.25 && !back) { const a = 1 - Math.exp(-dt / 0.08); tr.vx += ((tr.x - ox) / dt - tr.vx) * a; tr.vy += ((tr.y - oy) / dt - tr.vy) * a; } else { tr.vx = 0; tr.vy = 0; }
+      if (dt > 0 && gapT < far && !back) { const a = 1 - Math.exp(-dt / 0.08); tr.vx += ((tr.x - ox) / dt - tr.vx) * a; tr.vy += ((tr.y - oy) / dt - tr.vy) * a; } else { tr.vx = 0; tr.vy = 0; }
       if (!tr.pts) tr.pts = new Float32Array(42);
       for (let i = 0; i < 21; i++) { tr.pts[i * 2] = tr.fp[i * 2].step(m.P[i][0], dt); tr.pts[i * 2 + 1] = tr.fp[i * 2 + 1].step(m.P[i][1], dt); }
       // (round 7) the DEPTH of each point, as the hand model gives it (the wrist's own = 0, nearer the camera = smaller; the same unit as x): a modelled hand needs it
@@ -152,16 +208,17 @@
       if (m.label) { const w = Math.exp(-dt / P.voteTau); tr.vote = tr.vote * w + m.label * (1 - w) * m.score; tr.voteW = tr.voteW * w + (1 - w) * m.score; if (tr.voteW < 1e-3) { tr.vote = m.label * m.score; tr.voteW = m.score; } }
       // the finger numbers, eased
       const a = dt > 0 ? 1 - Math.exp(-dt / P.featTau) : 1;
-      if (!tr.f) tr.f = { straight: m.straight.slice(), gap: m.gap, wind: m.wind };
-      else { for (let i = 0; i < 4; i++) tr.f.straight[i] += (m.straight[i] - tr.f.straight[i]) * a; tr.f.gap += (m.gap - tr.f.gap) * a; tr.f.wind += (m.wind - tr.f.wind) * a; }
+      if (!tr.f) tr.f = { straight: m.straight.slice(), gap: m.gap, wind: m.wind, thumbOut: m.thumbOut, thumbUp: m.thumbUp, nUp: m.normUp, up: 0 };
+      else { for (let i = 0; i < 4; i++) tr.f.straight[i] += (m.straight[i] - tr.f.straight[i]) * a; tr.f.gap += (m.gap - tr.f.gap) * a; tr.f.wind += (m.wind - tr.f.wind) * a; tr.f.thumbOut += (m.thumbOut - tr.f.thumbOut) * a; tr.f.thumbUp += (m.thumbUp - tr.f.thumbUp) * a; tr.f.nUp += (m.normUp - tr.f.nUp) * a; }
+      tr.f.up = tr.f.nUp * tr.side;                          // + = the palm faces the ceiling
       tr.tilt = m.tilt; tr.dir = m.dir;
       // the pose: what the numbers ask for must stay the same for the dwell before it counts
       const want = poseOf(tr.f, tr.pose, P);
       if (want !== tr.cand) { tr.cand = want; tr.candAt = t; }
-      if (tr.cand !== tr.pose && t - tr.candAt >= P.dwell) { ev.push({ type: 'pose', id: tr.id, pose: tr.cand, from: tr.pose, t }); tr.pose = tr.cand; tr.poseAt = t; }
+      if (tr.cand !== tr.pose && t - tr.candAt >= ((P.dwellOf && P.dwellOf[tr.cand]) || P.dwell)) { ev.push({ type: 'pose', id: tr.id, pose: tr.cand, from: tr.pose, t }); tr.pose = tr.cand; tr.poseAt = t; }
       // towards / away from the camera: how fast the hand grows, eased (a missed stretch of frames starts it again)
       // (the middle of the last three sizes: one wild frame of the hand model does not count)
-      if (gapT > 0.25 || back || !(dt > 0)) tr.ln3.length = 0;
+      if (gapT > far || back || !(dt > 0)) tr.ln3.length = 0;
       tr.ln3.push([Math.log(Math.max(1e-4, m.size)), Math.log(Math.max(1e-4, m.box))]); if (tr.ln3.length > 3) tr.ln3.shift();
       const med = (k) => { const a = tr.ln3.map((v) => v[k]).sort((x, y) => x - y); return a[a.length >> 1]; }, ln = med(0), lb = med(1);
       if (tr.ln3.length < 3 || tr.lnF === null) { tr.lnF = ln; tr.lnS = ln; tr.bF = lb; tr.bS = lb; }
@@ -170,6 +227,7 @@
       const speed = Math.hypot(tr.vx * asp, tr.vy);
       // a hand that is coming into the picture, or is cut by its edge, grows and shrinks by itself: that is not a push
       let whole = true; for (let i = 0; i < 21 && whole; i++) { const x = m.P[i][0] / asp, y = m.P[i][1]; if (x < P.push.edge || x > 1 - P.push.edge || y < P.push.edge || y > 1 - P.push.edge) whole = false; }
+      tr.whole = whole;                                       // (DEC 9 HANDS: a hand cut by the picture's edge starts no power)
       if (!whole || !tr.on || back) tr.wholeAt = t + 1e-9;      // (and a hand just found again must settle first: its size is new) else if (tr.wholeAt > t) tr.wholeAt = t;
       const settled = whole && tr.on && t - tr.wholeAt >= P.push.settled;
       tr.size += (m.size - tr.size) * (dt > 0 ? 1 - Math.exp(-dt / 0.12) : 1);
@@ -199,6 +257,7 @@
       const o = opts || {}, aspect = Number.isFinite(o.aspect) && o.aspect > 0 ? o.aspect : 0.5625;
       const dt = now == null ? 0 : clamp(t - now, 0, 0.25);
       now = t;
+      if (!o.fill) sampleGap(t);
       const ev = [], ms = [];
       for (const h of hands || []) {
         const m = measure(h, aspect);
@@ -266,12 +325,13 @@
           pts: p, z: tr.pz || null, tilt: tr.tilt || 0, rate: tr.rate, conf: tr.voteW, vx: tr.here ? tr.vx : 0, vy: tr.here ? tr.vy : 0,   // picture units a second
           pinchAt: [(p[8] + p[16]) / 2 / A, (p[9] + p[17]) / 2],          // between the thumb tip and the index tip (picture units)
           tip: [p[16] / A, p[17]], dir: tr.dir || [0, -1],
-          f: tr.f ? { straight: tr.f.straight.slice(), gap: tr.f.gap, wind: tr.f.wind } : null,
+          f: tr.f ? { straight: tr.f.straight.slice(), gap: tr.f.gap, wind: tr.f.wind, thumbOut: tr.f.thumbOut, thumbUp: tr.f.thumbUp, up: tr.f.up } : null,
+          whole: tr.whole !== false,
         };
       });
-      return { t, aspect, hands: out, events: ev };
+      return { t, aspect, hands: out, events: ev, gap: medGap, quiet: quietAfter() };
     }
-    return { step, params: P, reset() { tracks = []; now = null; } };
+    return { step, params: P, reset() { tracks = []; now = null; lastSample = null; medGap = 0; gaps.length = 0; } };
   }
 
   // ------------------------------------------------------------------------------------------------ the effect's state
@@ -365,5 +425,5 @@
     return { step, state: st, params: C };
   }
 
-  return { create, control, measure, poseOf, DEFAULTS, CONTROL };
+  return { create, control, measure, poseOf, captureClock, DEFAULTS, CONTROL };
 });

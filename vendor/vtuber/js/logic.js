@@ -52,7 +52,7 @@
   // that is on). Taking a name out of this list stops it being offered or sent; a saved one then reads as 'black'.
   // SCENE BACKGROUNDS: then the seven scenes (natural colours, his picks only: never in the beat shuffle, ruling R30)
   // (V9 PACK, Dec 4, the owner's call: + Storm Throne, last: selectable, not the opener; the default and every saved one unchanged)
-  const MASK_WORLDS = ['storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne'];
+  const MASK_WORLDS = ['storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne', 'abyss-club', 'leviathan-sea', 'helix-tunnel', 'code-hallway', 'helix3d', 'subway3d', 'fractal3d', 'drive3d'];      // (+ DEC 9 WORLDS: mask/v9/worlds-dec9.js; + 3D WORLDS: js/v9/world3d-host.js, the ones it lists)
   const MASK_VISUALS = ['wormhole', 'ember', 'chrome'];      // >>> V9 JOURNEY (mask/v9/journey*.js): the visual systems the Mask's face transforms into <<<
   const maskBgKnown = (n) => MASK_BACKGROUNDS.includes(n) || MASK_WORLDS.includes(n);
   // every name the Mask's Visualizer style may have (the same list as mask/mask-fx.js VISUALIZERS; a test keeps them
@@ -64,7 +64,8 @@
   // V9 cables: the cable looks (js/v9/mask-cables.js adds them to the Mask's own list). The picker and the message take both lists.
   const MASK_CABLE_STYLES = ['quantum', 'matrix'];
   MASK_CABLE_STYLES.push('ethereal');      // V9 ETHEREAL BIND (js/v9/mask-ethereal.js)
-  MASK_CABLE_STYLES.push('scarecrow');     // V9 SPECTRAL SCARECROW (js/v9/mask-scarecrow.js; not a cable look, it rides the same picker list)
+  MASK_CABLE_STYLES.push('scarecrow');
+  MASK_CABLE_STYLES.push('neoncat', 'toxiccat', 'conjure', 'hatter');   // V9 HOST MASKS (js/v9/mask-hostmasks.js; the other hosts' looks, they ride the same picker list)     // V9 SPECTRAL SCARECROW (js/v9/mask-scarecrow.js; not a cable look, it rides the same picker list)
   const MASK_STYLES_ALL = MASK_STYLES.concat(MASK_CABLE_STYLES);
   // V9 INTEGRATION (review/V9-INT-NOTES.md): what of V9 THIS BUILD shows. The one place. The owner's call (Nov 26):
   // everything built goes live on Saturday, so every name is in the list. Taking a name out hides that piece: it is
@@ -371,12 +372,43 @@
         // V9 GALAXY: the Galaxy card's switches (only there when the page sends them)
         ...(m.galaxy && typeof m.galaxy === 'object' && !Array.isArray(m.galaxy) && v9Shows('galaxy') ? { galaxy: cleanGalaxy(m.galaxy) } : null),
         // V9 HANDS IN THE SHOW: the deck's Hand effect switch, Particle Play between his hands (only there while it is on)
-        ...(m.handFx === true && v9Shows('handfx') ? { handFx: true } : null),
+        ...(m.handFx === true && v9Shows('handfx') ? { handFx: true, ...handPowersFields(m) } : null),
+        // DEC 9 CAMERA HANDS (js/v9/camhands-card.js): the five switches of his hands' effects on camera mode (only there with camera mode, only while one is on)
+        ...(m.camMode === true && m.camHands && typeof m.camHands === 'object' && !Array.isArray(m.camHands) && ['album', 'viz', 'hole', 'trails', 'fire'].some((k) => m.camHands[k] === true) ? { camHands: Object.fromEntries(['album', 'viz', 'hole', 'trails', 'fire'].map((k) => [k, m.camHands[k] === true])) } : null),
+        // DEC 11 FACE CAM (js/v9/face-cam*.js): his face gestures fire effects on his real face (only with camera mode, only while on)
+        ...faceCamFields(m),
         // V9 SHOW SIGN + LIVE OVERLAY (js/v9-sign.js): only there while the feature is on and has something to show (a
         // message without them reads exactly as before; a page that does not load js/v9-sign.js never sees them)
         ...signFields(m),
+        // SHOW TAB (js/v9/face-moves-live.js): the Mask's FACE MOVES on the live page (wink, brows, smile, puff, tongue, sneer, "O", NOPE / APPROVED);
+        // only there while the SHOW tab's switch is on; faceMovesSens 0.5..2 (1 = as made, not sent)
+        // SHOW TAB SAFE MODE: at most this many gift / like effects drawn at once (1..8; not there = no cap, as before)
+        ...(Number.isInteger(m.giftCap) && m.giftCap >= 1 && m.giftCap <= 8 ? { giftCap: m.giftCap } : null),
+        ...(m.faceMoves === true ? { faceMoves: true, ...(Number(m.faceMovesSens) >= 0.5 && Number(m.faceMovesSens) <= 2 && Number(m.faceMovesSens) !== 1 ? { faceMovesSens: Math.round(Number(m.faceMovesSens) * 100) / 100 } : null) } : null),
       } : null),
     };
+  }
+
+  /** DEC 9 HANDS v2: the hand effect's kind ('particle' = the fallback; not there = the hand powers), the Hands card's map (cleaned by
+   *  js/v9/hand-powers.js when that file is there) and its last Test press { action, n } */
+  function handPowersFields(m) {
+    if (m.handFxKind === 'particle') return { handFxKind: 'particle' };
+    let PW = null;
+    try { PW = typeof module === 'object' && module && module.exports && typeof require === 'function' ? require('./v9/hand-powers.js') : (typeof self !== 'undefined' ? self.VTHandPowers : null); } catch (e) { PW = null; }
+    if (!PW) return null;
+    const out = {};
+    if (m.handPowers && typeof m.handPowers === 'object' && !Array.isArray(m.handPowers)) out.handPowers = PW.normalize(m.handPowers);
+    if (m.crowdPowers === true) out.crowdPowers = true;      // SHOW TAB extra (js/v9/crowd-powers.js): gifts and like storms fire his hand powers; not there = off
+    const t = m.handTest; if (t && typeof t.action === 'string' && Object.prototype.hasOwnProperty.call(PW.ACTIONS, t.action) && Number.isFinite(t.n)) out.handTest = { action: t.action, n: Math.max(0, Math.floor(t.n)) };
+    return out;
+  }
+  /** DEC 11 FACE CAM: `faceCam` cleaned by js/v9/face-cam.js when that file is there (else nothing; a page without it never sees it) */
+  function faceCamFields(m) {
+    if (m.camMode !== true || !m.faceCam) return null;
+    let FC = null;
+    try { FC = typeof module === 'object' && module && module.exports && typeof require === 'function' ? require('./v9/face-cam.js') : (typeof self !== 'undefined' ? self.VTFaceCam : null); } catch (e) { FC = null; }
+    const w = FC && FC.cleanWire ? FC.cleanWire(m.faceCam) : null;
+    return w ? { faceCam: w } : null;
   }
 
   /** V9: the show sign and the live overlay, cleaned by js/v9-sign.js when that file is there (else nothing) */
@@ -397,12 +429,12 @@
   // V9: bossMusic = "Boss music" (a fight with NO song on air plays his "Mortis Rex" under it; js/v9/boss-music.js; independent of fightSong);
   // V9: fightSong = "Fights during music" (a boss fight may start and go on while a song plays; off = between songs only, as V8);
   // handMoves = his hands fight too in camera mode (swat, palm blast, face laser).
-  const V8_DEFAULTS = Object.freeze({ on: true, chat: true, hands: false, rand: false, bars: 0, swap: false, orbit: true, fightSong: true, handMoves: true, bossMusic: true });      // swap: "Swap hands" (the angel showed on his left hand)
+  const V8_DEFAULTS = Object.freeze({ on: true, chat: true, hands: false, rand: false, bars: 0, swap: false, orbit: true, fightSong: true, handMoves: true, bossMusic: true, worldBeam: false });      // swap: "Swap hands" (the angel showed on his left hand)
   const V8_BARS = Object.freeze({ top: 0, middle: 0.5, bottom: 1 });
   function cleanV8(v) {
     const q = v && typeof v === 'object' ? v : {};
     const b = (x, d) => (typeof x === 'boolean' ? x : d);
-    return { on: b(q.on, true), chat: b(q.chat, true), hands: b(q.hands, false), rand: b(q.rand, false), bars: typeof q.bars === 'number' && Number.isFinite(q.bars) ? Math.round(clamp(q.bars, 0, 1) * 100) / 100 : 0, swap: b(q.swap, false), orbit: b(q.orbit, true), fightSong: b(q.fightSong, true), handMoves: b(q.handMoves, true), bossMusic: b(q.bossMusic, true) };
+    return { on: b(q.on, true), chat: b(q.chat, true), hands: b(q.hands, false), rand: b(q.rand, false), bars: typeof q.bars === 'number' && Number.isFinite(q.bars) ? Math.round(clamp(q.bars, 0, 1) * 100) / 100 : 0, swap: b(q.swap, false), orbit: b(q.orbit, true), fightSong: b(q.fightSong, true), handMoves: b(q.handMoves, true), bossMusic: b(q.bossMusic, true), worldBeam: b(q.worldBeam, false) };
   }
   /**
    * RELEASE A, the line under EAT IT in the VTuber window: what the Mask will do with the song and why, in one line.

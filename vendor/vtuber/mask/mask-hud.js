@@ -263,6 +263,14 @@ if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), n
       void V;
     }
 
+    // DEC 9 VOTES: every kind but a plain poll is the broadcast card's (mask/mask-vote-card.js); a settled prediction's shout-out too
+    let card = null;
+    function voteAny(v, V) {
+      const C = root.VTVoteCard; if (C && !card) card = C.create(canvas);
+      if (card && v.shout && !(v.active || v.result)) { card.shout(v.shout); return; }
+      if (card && v.kind && v.kind !== 'poll') { card.vote(v, V); return; }
+      if (v.active || v.result) vote(v, V);
+    }
     function vote(v, V) {
       const k = K(), R = v.result, n = v.options.length, bc = V.colour ? srgb(V.colour) : CRIMSON;
       const a = R ? 1 - ss(5.2, 6, R.age || 0) : 1; if (a <= 0.01) return;
@@ -354,7 +362,7 @@ if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), n
       }
       for (const s of V.strikes || []) { mark(); const sx = clamp(mx(s.x) / k + (st.mirror ? -120 : 120), SAFE.x0 + 70, SAFE.x1 - 70) * k; disc(avatarOf(s.viewer), sx, s.y - 120 * k, 34 * k, '#ffb347', 5, 0.6 + 0.4 * s.k); text('INCOMING', sx / k, (s.y - 120 * k) / k + 68, { size: 24, align: 'center', track: 4, col: '#ffb347', stroke: 5, a: 0.6 + 0.4 * Math.sin(V.t * 12) * s.k }); }
       if (V.boss) { mark(); bars(V.boss, V); if (V.bolt) bolt(V.bolt, V.boss); credits(V.boss, V); }
-      if (V.vote) { mark(); vote(V.vote, V); }
+      if (V.vote) { mark(); voteAny(V.vote, V); }
       // pop-ups
       for (const p of V.pops || []) {
         const u = V.t - p.t; if (u < 0 || u > 1.4) continue; mark();

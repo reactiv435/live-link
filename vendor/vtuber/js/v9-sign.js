@@ -22,6 +22,11 @@
   const FRAME = Object.freeze({ w: 1080, h: 1920 });
   const SAFE = Object.freeze({ x0: 60, x1: 930, y0: 200, y1: 1436 });
   const SAFE_W = SAFE.x1 - SAFE.x0, SAFE_H = SAFE.y1 - SAFE.y0;
+  // DEC 9 (the owner: "the LIVE sign and the hype bar sit too low and are covered by TikTok's chat"): on a vertical TikTok
+  // LIVE the chat covers about the bottom 40 % of the picture (from y 1152 of 1920), well above SAFE.y1. Nothing this file
+  // places (the sign, the live overlay) may reach under FLOOR. An overlay page puts what matters (his LIVE REVIEW tag and
+  // hype bar) on the BOTTOM edge of its box (OVERLAY_STRIP px of it); the rest of the box is empty page.
+  const CHAT_TOP = 1152, FLOOR = CHAT_TOP - 12, OVERLAY_STRIP = 140;
 
   // ------------------------------------------------------------------ the uploaded file
   const SIGN_MAX_BYTES = 60 * 1024 * 1024, SIGN_KEEP = 6;
@@ -199,8 +204,8 @@
     let w = Math.min(SAFE_W * size, SIGN_MAX_H * size * a), h = w / a;
     if (h > SAFE_H) { h = SAFE_H; w = h * a; }
     w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h));
-    const x = SAFE.x0 + (SAFE_W - w) * (0.5 + num(s && s.x, 0, -1, 1) / 2), top = SAFE.y0 + 4, y = top + Math.max(0, SAFE.y1 - top - h) * num(s && s.y, 0, 0, 1);
-    return { x: Math.round(x), y: Math.round(Math.min(y, SAFE.y1 - h)), w, h };
+    const x = SAFE.x0 + (SAFE_W - w) * (0.5 + num(s && s.x, 0, -1, 1) / 2), top = SAFE.y0 + 4, low = Math.max(top, FLOOR - h), y = top + (low - top) * num(s && s.y, 0, 0, 1);      // (DEC 9: "bottom" = just above TikTok's chat, was SAFE.y1)
+    return { x: Math.round(x), y: Math.round(Math.min(y, low)), w, h };
   }
 
   // ------------------------------------------------------------------ the live overlay
@@ -228,18 +233,23 @@
   // (870 / 0.68 x 488 / 0.68): an overlay made for a 1280 x 720 or 1920 x 1080 stream then fills the width (his
   // reactivvibeai.com/live/now fits its own 16:9 stage into the window and puts its bar on the stage's bottom edge:
   // a full-width bar at y ~1300 - 1416, under the face, far from the sign). Seen in review/v9-sign/overlay-*.jpg.
-  const OVERLAY_DEFAULTS = Object.freeze({ on: false, url: '', x: 0, y: 1, w: 1, h: 488, zoom: 0.68 });
+  // DEC 9: y now moves the box's BOTTOM edge: 0 = its strip on the first line of the safe area (the empty upper part of the
+  // page stands above it), 1 = just above TikTok's chat. The standard place is the top (y 0; it was 1 = y 1300 - 1416, under
+  // the chat, and "top" only reached y 552 - 668 because the whole 488 px box had to stay inside the safe area).
+  // pv: the placement's version. A setting saved before this fix (no pv) is moved to the standard place once.
+  const OVERLAY_DEFAULTS = Object.freeze({ on: false, url: '', x: 0, y: 0, w: 1, h: 488, zoom: 0.68 });
+  const OVERLAY_PV = 2;
   function cleanOverlaySettings(s) {
     const q = s && typeof s === 'object' && !Array.isArray(s) ? s : {}, D = OVERLAY_DEFAULTS;
     return {
-      on: q.on === true, url: overlayUrl(q.url), x: r3(num(q.x, D.x, -1, 1)), y: r3(num(q.y, D.y, 0, 1)),
-      w: r3(num(q.w, D.w, 0.3, 1)), h: Math.round(num(q.h, D.h, 80, SAFE_H)), zoom: r3(num(q.zoom, D.zoom, 0.25, 1.5)),
+      on: q.on === true, url: overlayUrl(q.url), x: r3(num(q.x, D.x, -1, 1)), y: q.pv === OVERLAY_PV ? r3(num(q.y, D.y, 0, 1)) : D.y,
+      w: r3(num(q.w, D.w, 0.3, 1)), h: Math.round(num(q.h, D.h, 80, SAFE_H)), zoom: r3(num(q.zoom, D.zoom, 0.25, 1.5)), pv: OVERLAY_PV,
     };
   }
   /** the `overlay` field of an `avatar` message -> what the avatar page shows, or null (no good address = nothing) */
   function cleanOverlay(m) {
     if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
-    const s = cleanOverlaySettings({ ...m, on: true });
+    const s = cleanOverlaySettings({ ...m, on: true, pv: OVERLAY_PV });      // (a message carries no version: its y is what the VTuber window set)
     if (!s.url) return null;
     return { url: s.url, x: s.x, y: s.y, w: s.w, h: s.h, zoom: s.zoom, show: m.show !== false };
   }
@@ -249,10 +259,19 @@
     return cleanOverlay({ ...c, show: shown !== false });
   }
   /** where the live overlay sits: { x, y, w, h } in picture px, plus the size the page itself is laid out at (pw x ph) */
-  function overlayRect(s) {
-    const c = cleanOverlaySettings(s), w = Math.round(SAFE_W * c.w), h = Math.min(c.h, SAFE_H);
-    const x = SAFE.x0 + (SAFE_W - w) * (0.5 + c.x / 2), y = SAFE.y0 + (SAFE_H - h) * c.y;
-    return { x: Math.round(x), y: Math.round(y), w, h, zoom: c.zoom, pw: Math.round(w / c.zoom), ph: Math.round(h / c.zoom) };
+  /** the highest and the lowest place of an overlay box `h` px high: [y at "top", y at "bottom"] (the top one may be above the picture) */
+  function overlayRange(h) { return [SAFE.y0 + 4 + Math.min(h, OVERLAY_STRIP) - h, FLOOR - h]; }
+  /** `sign` = where the show sign is on screen right now ({ x, y, w, h }) or nothing: an overlay strip that would lie on the
+   *  sign sits just under it instead (he need not place the two by hand) */
+  function overlayRect(s, sign) {
+    const c = cleanOverlaySettings(s && typeof s === 'object' && s.pv === undefined && typeof s.y === 'number' ? { ...s, pv: OVERLAY_PV } : s), w = Math.round(SAFE_W * c.w), h = Math.min(c.h, SAFE_H);
+    const [y0, y1] = overlayRange(h), x = Math.round(SAFE.x0 + (SAFE_W - w) * (0.5 + c.x / 2));
+    let y = Math.round(y0 + (y1 - y0) * c.y);
+    if (sign && sign.h > 0 && x < sign.x + sign.w && x + w > sign.x) {
+      const st = Math.min(h, OVERLAY_STRIP), top = y + h - st;
+      if (top < sign.y + sign.h + 8 && y + h > sign.y) y = Math.min(y1, Math.round(sign.y + sign.h + 12 - (h - st)));
+    }
+    return { x, y, w, h, zoom: c.zoom, pw: Math.round(w / c.zoom), ph: Math.round(h / c.zoom) };
   }
 
   // ------------------------------------------------------------------ THE TOP SLOT
@@ -347,7 +366,7 @@
   }
 
   return {
-    FRAME, SAFE, SIGN_MAX_BYTES, SIGN_KEEP, SIGN_TYPES, SIGN_MAX_H, isSignName, signKind, signIsVideo, safeSignName, sniffSign,
+    FRAME, SAFE, CHAT_TOP, FLOOR, OVERLAY_STRIP, overlayRange, SIGN_MAX_BYTES, SIGN_KEEP, SIGN_TYPES, SIGN_MAX_H, isSignName, signKind, signIsVideo, safeSignName, sniffSign,
     SIGN_MAX_PX, pixelsOf, pixelProblem, createTriggerGate, NAMES, namesTop,
     SIGN_DEFAULTS, cleanCrop, cleanSignSettings, cleanSign, signField, signRect,
     OVERLAY_DEFAULTS, overlayUrl, cleanOverlaySettings, cleanOverlay, overlayField, overlayRect,

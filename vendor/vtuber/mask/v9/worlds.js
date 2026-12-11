@@ -1781,6 +1781,13 @@
     if (!WORLDS[name]) return false;
     FACE[style] = name; return true;
   }
+  /** DEC 9 WORLDS: one more world, from a file of its own (mask/v9/worlds-dec9.js): { label, fs, imgs, lin, cool, tint, extra }; 3D WORLDS: + live (js/v9/world3d-host.js) */
+  function add(name, def) {
+    if (typeof name !== 'string' || !/^[a-z0-9-]{1,24}$/.test(name) || WORLDS[name] || !def || typeof def.fs !== 'string') return false;
+    WORLDS[name] = Object.assign({ kind: 'music' }, def); LABELS[name] = String(def.label || name); regTint(name);
+    if (root.VTMaskWorlds) { root.VTMaskWorlds.LISTED.push(name); root.VTMaskWorlds.NAMES.push(name); }
+    return true;
+  }
   function regTint(n) { const M = root.VTMaskMood; if (M && M.BG && WORLDS[n] && WORLDS[n].tint && !M.BG[n]) M.BG[n] = WORLDS[n].tint; }
   for (const n in WORLDS) regTint(n);
 
@@ -1883,11 +1890,118 @@
       if (clock - sweepAt < 2) return; sweepAt = clock;
       for (const f of Object.keys(tex)) { const t = tex[f]; if (t.ready && clock - t.used > 15) { try { gl.deleteTexture(t.tex); } catch (e) { /* lost context */ } delete tex[f]; } }
     }
+    // ---- DEC 9 WORLDS: a MOVING base. A world may name a video (def.video, a file beside its pictures): it plays muted
+    // and looped, its frames are decoded by the browser (the graphics card's decoder) and sent up ONLY when there is a new
+    // one; nobody waits for it (the world draws on its picture until the first frame is up, then fades to the film); it is
+    // paused a second after the world leaves and freed with the pictures. A stepped page (the render tools:
+    // root.__videoStepped) does not play it: the tool seeks it frame by frame and every draw sends the frame up.
+    const vids = {};
+    function loadVid(file) {
+      let v = vids[file]; if (v) return v;
+      v = vids[file] = { el: null, tex: null, ready: false, failed: false, dirty: true, used: clock, since: 0, w: 0, h: 0, at: -1, ups: 0 };
+      if (typeof document === 'undefined') { v.failed = true; return v; }
+      const el = v.el = document.createElement('video');
+      el.muted = true; el.defaultMuted = true; el.volume = 0; el.loop = true; el.playsInline = true; el.preload = 'auto'; el.disablePictureInPicture = true;
+      el.onerror = () => { v.failed = true; };
+      if (typeof el.requestVideoFrameCallback === 'function') { const mark = () => { v.dirty = true; if (vids[file] === v) el.requestVideoFrameCallback(mark); }; el.requestVideoFrameCallback(mark); } else v.poll = true;
+      el.src = HERE + file;
+      (root.__worldVideos || (root.__worldVideos = [])).push(el);      // (the render tools seek them)
+      return v;
+    }
+    /** the video's texture and how far its fade-in is (0..1), or null while there is no frame yet */
+    function vidOf(file) {
+      const v = loadVid(file); v.used = clock;
+      if (v.failed) return null;
+      const el = v.el, stepped = !!root.__videoStepped;
+      if (!stepped && el.paused && !v.asked) { v.asked = true; const pr = el.play(); if (pr && pr.then) pr.then(() => { v.asked = false; }, () => { v.asked = false; v.dirty = true; }); else v.asked = false; }
+      if (el.readyState >= 2 && el.videoWidth > 0) {
+        if (v.poll && el.currentTime !== v.at) v.dirty = true;
+        if (v.dirty || stepped || !v.ready) {
+          let fy = null, pm = null;
+          try {
+            fy = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL); pm = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+            if (!v.tex || v.w !== el.videoWidth || v.h !== el.videoHeight) {
+              if (v.tex) gl.deleteTexture(v.tex);
+              v.tex = gl.createTexture(); v.w = el.videoWidth; v.h = el.videoHeight; gl.activeTexture(gl.TEXTURE0 + 6); gl.bindTexture(gl.TEXTURE_2D, v.tex);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            } else { gl.activeTexture(gl.TEXTURE0 + 6); gl.bindTexture(gl.TEXTURE_2D, v.tex); }      // (its own unit: the pictures' units keep theirs)
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);      // (plain RGBA: the browser's straight copy from its decoder, card to card; an sRGB texture takes its slow road, measured: frames of 25-70 ms. The shader undoes the curve)
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!fy); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!pm);
+            if (!v.ready) { v.ready = true; v.since = clock; }
+            v.dirty = false; v.at = el.currentTime; v.ups++;
+          } catch (e) {
+            v.failed = true; try { if (fy !== null) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!fy); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!pm); } } catch (e2) { /* a lost context */ }
+            if (!imgWarned) { imgWarned = true; console.warn('V9 BACKGROUNDS: video', file, 'could not be sent to the graphics card: the world stays on its picture'); }
+            return null;
+          }
+        }
+      }
+      if (!v.ready) return null;
+      VID.tex = v.tex; VID.on = stepped ? 1 : Math.min(1, Math.max(0, (clock - v.since) / 0.6)); VID.asp = v.w / Math.max(1, v.h);
+      return VID;
+    }
+    const VID = { tex: null, on: 0, asp: 0.5625 }, VIDU = new Float32Array(2);
+    /** a video nobody drew this second is paused (no decoding behind another background); after 15 s it is freed */
+    function restVids() {
+      for (const f of Object.keys(vids)) {
+        const v = vids[f], idle = clock - v.used;
+        if (idle > 1 && v.el && !v.el.paused) { try { v.el.pause(); } catch (e) { /* gone */ } }
+        if (idle > 15) {
+          try { if (v.tex) gl.deleteTexture(v.tex); } catch (e) { /* lost context */ }
+          if (v.el) { try { v.el.pause(); v.el.removeAttribute('src'); v.el.load(); } catch (e) { /* gone */ } const L = root.__worldVideos, i = L ? L.indexOf(v.el) : -1; if (i >= 0) L.splice(i, 1); }
+          delete vids[f];
+        }
+      }
+    }
+    // ---- 3D WORLDS (js/v9/world3d-host.js): a LIVE base. A world may bring a source of its own (def.live): something that
+    // draws a picture of its own every frame (a real-time 3D scene on a canvas of its own). live.prep(w, h) starts making it,
+    // live.state() says 'ready' | 'wait' | 'fail', live.frame(t, x, e, w, h) draws this frame and gives its canvas (null = none
+    // this frame: the last one stays), live.rest(idle s) is told every frame while nobody draws it (it frees itself).
+    // The canvas goes up as the video does (plain RGBA, its own unit) and the shader reads it as uVid.
+    const lives = {};
+    function liveOf(w, W, x, e) {
+      let v = lives[w]; if (!v) v = lives[w] = { tex: null, w: 0, h: 0, ready: false, since: 0, used: clock, failed: false };
+      v.used = clock; if (v.failed) return null;
+      let c = null; try { c = W.live.frame(clock, x, e, G.W, G.H); } catch (err) { c = null; if (!imgWarned) { imgWarned = true; console.warn('3D WORLDS:', w, 'threw while drawing (its last picture stays):', err && err.message ? err.message : err); } }
+      if (c && c.width > 0 && c.height > 0) {
+        let fy = null, pm = null;
+        try {
+          fy = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL); pm = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+          gl.activeTexture(gl.TEXTURE0 + 6);
+          if (!v.tex) {
+            v.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, v.tex);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          } else gl.bindTexture(gl.TEXTURE_2D, v.tex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!fy); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!pm);
+          v.w = c.width; v.h = c.height; if (!v.ready) { v.ready = true; v.since = clock; }
+        } catch (err) {
+          v.failed = true; try { if (fy !== null) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!fy); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!pm); } } catch (e2) { /* a lost context */ }
+          if (!imgWarned) { imgWarned = true; console.warn('3D WORLDS:', w, 'could not be sent to the graphics card'); }
+          return null;
+        }
+      }
+      if (!v.ready) return null;
+      VID.tex = v.tex; VID.on = root.__videoStepped ? 1 : Math.min(1, Math.max(0, (clock - v.since) / 0.4)); VID.asp = v.w / Math.max(1, v.h);
+      return VID;
+    }
+    function restLives() {
+      for (const w of Object.keys(lives)) {
+        const v = lives[w], idle = clock - v.used, W = WORLDS[w];
+        if (idle > 0.5 && W && W.live && typeof W.live.rest === 'function') { try { W.live.rest(idle); } catch (e) { /* its own business */ } }
+        if (idle > 15) { try { if (v.tex) gl.deleteTexture(v.tex); } catch (e) { /* lost context */ } delete lives[w]; }
+        else if (idle > 0.5) v.ready = false;      // (it comes back from its first new picture, never an old one)
+      }
+    }
     function texOf(w) {
       const W = WORLDS[w];
       if (W.glyphs) { if (!glyph) glyph = makeGlyphs(); return glyph.ready ? [glyph.tex] : null; }
       if (!W.imgs) return null;
-      const ts = W.imgs.map((f, i) => loadImg(f, i < 3));
+      const ts = W.imgs.map((f, i) => loadImg(f, W.lin ? !W.lin[i] : i < 3));      // (DEC 9 WORLDS: a world may say which of its pictures are linear)
       if (ts.some((t) => !t.ready)) return null;
       for (const t of ts) t.used = clock;
       return ts.map((t) => t.tex);
@@ -1910,7 +2024,7 @@
       t.ready = !!c; return t;
     }
     /** start compiling it (and decoding its pictures) now, so the frame that first shows it does not pay for it */
-    function prepW(w) { startProg(w); poll(w); texOf(w); }
+    function prepW(w) { startProg(w); poll(w); texOf(w); const L = WORLDS[w].live; if (L && typeof L.prep === 'function') { try { L.prep(G.W, G.H); } catch (e) { /* its state says so */ } } }      // (3D WORLDS: its scene starts loading now)
     function prep(name, style) { if (kit.is(name)) { kit.warm(name); return true; } if (!has(name)) return false; const w = resolve(name, style); if (name === 'face-world') shown = w; prepW(w); return true; }
     function stateW(w) {
       again(w);
@@ -1919,6 +2033,7 @@
       const W = WORLDS[w];
       if (W.imgs) { texOf(w); for (const f of W.imgs) { const t = tex[f]; if (!t || t.failed) return 'fail'; if (!t.ready && !t.none) return 'wait'; } }
       if (W.glyphs && !glyph) glyph = makeGlyphs();
+      if (W.live) { let ls = 'fail'; try { ls = W.live.state(G.W, G.H); } catch (e) { ls = 'fail'; } if (ls !== 'ready') return ls === 'wait' ? 'wait' : 'fail'; }      // 3D WORLDS: its scene is built and warm
       return progs[w] ? 'ready' : 'wait';
     }
     /** 'ready' | 'wait' | 'fail' (the page swaps it in once ready; a 'fail' keeps the background that is on) */
@@ -1945,7 +2060,10 @@
       if (W.kind === 'painted') { const MU = MOTION.step(MO, x.t, e.bass, e.level, e.kick); B.cam[0] += MU[0] * PAINT_SWAY; B.cam[1] += MU[1] * PAINT_SWAY; }      // WORLDS MUSIC: the painted layers sway with the music through the lens's own drift (the near one at most MOTION.NEAR_PX px; 0 without music)
       P.use().u('uTime', fin(x.t, 0, 0, 1e7)).u('uBass', e.bass).u('uMid', e.mid).u('uHigh', e.high).u('uBeat', e.beat).u('uLevel', e.level).uv('uKick', 2, e.kick)
         .u('uHead', finvInto(B.head, x.head, [0, 0.05])).u('uAspect', fin(x.aspect, 0.5625, 0.1, 10)).u('uHeadR', fin(x.headR, 0.4, 0, 4)).u('uCam', B.cam).u('uViz', fin(x.viz, 0, 0, 1)).u('uHole', finvInto(B.hole, x.hole, [0, 0, 0, 0])).u('uRes', B.res).u('uGain', 1);
-      if (tx) { for (let i = 0; i < tx.length; i++) G.bindTex(i, tx[i]); P.ui('uTex', 0).u('uTexOn', 1); if (tx.length > 1) P.ui('uTex1', 1).ui('uTex2', 2).ui('uTex3', 3); } else P.u('uTexOn', 0);
+      if (tx) { for (let i = 0; i < tx.length; i++) G.bindTex(i, tx[i]); P.ui('uTex', 0).u('uTexOn', 1); if (tx.length > 1) P.ui('uTex1', 1).ui('uTex2', 2).ui('uTex3', 3); for (let i = 4; i < tx.length; i++) P.ui('uTex' + i, i); } else P.u('uTexOn', 0);
+      if (W.video) { const V = vidOf(W.video); if (V) { G.bindTex(6, V.tex); VIDU[0] = V.on; VIDU[1] = V.asp; P.ui('uVid', 6).u('uVidOn', VIDU); } else { VIDU[0] = 0; VIDU[1] = 0.5625; P.ui('uVid', 0).u('uVidOn', VIDU); } }      // DEC 9 WORLDS: its moving base (none yet = its picture)
+      if (W.live) { const V = liveOf(w, W, x, e); if (V) { G.bindTex(6, V.tex); VIDU[0] = V.on; VIDU[1] = V.asp; P.ui('uVid', 6).u('uVidOn', VIDU); } else { VIDU[0] = 0; VIDU[1] = 0.5625; P.ui('uVid', 0).u('uVidOn', VIDU); } }      // 3D WORLDS: its picture of this frame
+      if (W.extra) W.extra(P, x, e, fin(x.t, 0, 0, 1e7));      // DEC 9 WORLDS (mask/v9/worlds-dec9.js): a world's own numbers (what the song is doing: its drop, its sections)
       if (W.fires) { const fd = fireData(w); P.uv('uFire', 4, fd).uv('uFireB', 4, FB).ui('uFireN', Math.min(20, W.fires.length)).u('uOS', OS).u('uScene', W.scene).u('uPK', PK); }
       G.fsTri();
       gl.disable(gl.BLEND);
@@ -1954,7 +2072,7 @@
     function hook(name, style, t) {
       clock = fin(t, clock, 0, 1e7);
       if (name !== moName) { moName = name; MOTION.reset(MO); }      // WORLDS MUSIC: a change of background carries nothing of the music's touch over
-      pump(); for (const w in pend) poll(w); sweep();
+      pump(); for (const w in pend) poll(w); sweep(); restVids(); restLives();
       if (kit.is(name)) { cur = null; return kit.hook(name, t); }      // SCENE BACKGROUNDS
       kit.leave();
       if (!has(name)) { cur = null; return null; }
@@ -1969,7 +2087,7 @@
         } else dueAt = -1;
         w = shown;
       }
-      cur = w; return draw;
+      cur = w; draw.cool = WORLDS[w].cool || 0; return draw;      // (DEC 9 WORLDS: a world under water keeps its blue darks, as the scenes do)
     }
     function due(name, style) { if (name !== 'face-world' || !shown) return false; const want = resolve(name, style); return shown !== want && !tfBusy() && stateW(want) === 'ready'; }
     function take(name, style) { if (name !== 'face-world') return false; shown = resolve(name, style); dueAt = -1; prepW(shown); return true; }
@@ -1977,5 +2095,5 @@
     function warm(name, style) { const st = state(name, style); return st === 'ready' ? 1 : st === 'wait' ? 0 : -1; }
     return { prep, state, warm, hook, due, take, stats: () => ({ shown, compiled: Object.keys(progs), pending: Object.keys(pend), broken: Object.keys(bad), errors: Object.assign({}, bad), pictures: Object.keys(tex).filter((f) => tex[f].ready), scenes: kit.stats() }) };
   }
-  root.VTMaskWorlds = { create, has, resolve, faceWorld, env, LISTED: LISTED.slice(), NAMES: Object.keys(WORLDS), LABELS, FACE, WORLDS, tfBusy, MANUAL: SCENE_NAMES.slice(), SCENES: SCENE_NAMES.slice(), STRIKE, MOTION, PAINT_SWAY };      // SCENE BACKGROUNDS: MANUAL = picked by hand only, never in the beat shuffle (ruling R30); STRIKE = Storm Throne's lightning gate (its tests)
+  root.VTMaskWorlds = { create, add, has, resolve, faceWorld, env, LISTED: LISTED.slice(), NAMES: Object.keys(WORLDS), LABELS, FACE, WORLDS, tfBusy, MANUAL: SCENE_NAMES.slice(), SCENES: SCENE_NAMES.slice(), STRIKE, MOTION, PAINT_SWAY };      // SCENE BACKGROUNDS: MANUAL = picked by hand only, never in the beat shuffle (ruling R30); STRIKE = Storm Throne's lightning gate (its tests)
 })(typeof window !== 'undefined' ? window : globalThis);

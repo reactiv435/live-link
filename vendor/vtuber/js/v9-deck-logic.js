@@ -266,6 +266,8 @@
     R(118, 'FIGHT', '#dkBossMusic', '#v8BossMusic', 'v9-boss'),      // (added with v9-boss's "Boss music", Dec 3; R118 not R111: 111 is v9-missiles / v9-rollcall / v9-colors, the integrator renumbers: his song under a fight with no song on air)
     R(119, 'AIR', '#dkMelt30', 'fn:v8Cmd'),             // V9 MELT (Dec 4): the 30-second melt, one tap; a tap while melted = the early reform (119: the next free row)
     R(120, 'LOOKS', '#dkFaces [data-style="scarecrow"]', '#maskStyles [data-style="scarecrow"]'),      // V9 SPECTRAL SCARECROW (Dec 4; 120: the next free row, the integrator renumbers)
+    R(121, 'LOOKS', '#dkCBeat', 'fn:themeCmd'),         // DEC 9: Colour beat (the Mask's colour steps through the theme on the beat; off until clicked)
+    R(122, 'LOOKS', '#dkGShift', 'fn:themeCmd'),        // DEC 9: Gradient shift (the Mask's light glides through the theme on the beat; off until clicked)
   ]);
 
   /** the classic nodes the SETTINGS drawer shows while the deck is up, by tab (moved back when Classic controls opens) */
@@ -301,6 +303,14 @@
     const s = ack && typeof ack.status === 'string' ? ack.status.trim() : '';
     return s && s !== said ? s : '';
   }
+  // DEC 9 (the owner: "roll call is too short: 5 minutes as standard, and a timer I can set"): the length in seconds,
+  // kept in the settings (rollcallSecs), sent to LIVE Link in the request's name
+  const ROLLCALL = Object.freeze({ def: 300, min: 30, max: 900, picks: Object.freeze([90, 180, 300, 600]) });
+  function rollcallSecs(v) { return typeof v === 'number' && Number.isFinite(v) ? Math.max(ROLLCALL.min, Math.min(ROLLCALL.max, Math.round(v))) : ROLLCALL.def; }
+  function rollcallClock(secs) { const s = Math.max(0, Math.round(Number(secs) || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function rollcallReq(secs) { return 'rollcall-start-' + rollcallSecs(secs); }
+  /** what he typed in the "min" box -> seconds, or null (not a length) */
+  function rollcallMinutes(text) { const m = Number(String(text === undefined || text === null ? '' : text).trim().replace(',', '.')); return Number.isFinite(m) && m > 0 ? rollcallSecs(m * 60) : null; }
   function rollcallWhy({ embedded, on, running, off } = {}) {
     if (!embedded) return 'Roll call needs LIVE Link: open VTuber from LIVE Link.';
     if (off) return 'Roll call is switched off: SETTINGS > Gifts.';
@@ -365,5 +375,5 @@
     if (o.sound !== 'pc' && o.sound !== 'obs') return 'no music heard on this PC';
     return 'on the beat: ' + look;
   }
-  return { strobeSays, rollcallWhy, rollcallSays, meltWhy, MELT_WHY, MELT_HOLD, meltOneClick, meltWait, MELT_ONE, MELT_ONE_SUB, MELT_WAIT_MS, STACK_BELOW, layoutFor, momentOf, openZoneFor, MOMENT_HOLD_MS, foldNew, foldTick, foldToggle, zoneOpen, ALERT_SHOW_MS, ALERT_HIDE_MS, alertNew, alertTick, clock, TABS, GLOBAL_KEYS, ATTACKS, TRANSFORMS, HOOKS, WAITS, INVENTORY, MOVED, heroFaceForKey, HERO_FACE_HOLDS, THEME_KEYS, themeKey, stepTheme };
+  return { ROLLCALL, rollcallSecs, rollcallClock, rollcallReq, rollcallMinutes, strobeSays, rollcallWhy, rollcallSays, meltWhy, MELT_WHY, MELT_HOLD, meltOneClick, meltWait, MELT_ONE, MELT_ONE_SUB, MELT_WAIT_MS, STACK_BELOW, layoutFor, momentOf, openZoneFor, MOMENT_HOLD_MS, foldNew, foldTick, foldToggle, zoneOpen, ALERT_SHOW_MS, ALERT_HIDE_MS, alertNew, alertTick, clock, TABS, GLOBAL_KEYS, ATTACKS, TRANSFORMS, HOOKS, WAITS, INVENTORY, MOVED, heroFaceForKey, HERO_FACE_HOLDS, THEME_KEYS, themeKey, stepTheme };
 });

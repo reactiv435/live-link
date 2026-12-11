@@ -98,6 +98,7 @@
     const buckets = new Float64Array(5); let bucketAt = null, rateRef = P.rateFloor, lastSeen = new Map(), tappersN = 0, tappersAt = -99;
     let pool = new Map(), poolTaps = 0, spawnAt = 0, poolHold = -99, lastFace = new Map();
     let credit = new Map();      // viewer id -> { viewer, damage, taps }
+    let giftOrigin = null, giftArm = 0;      // DEC 9, item 6: his gatling turret's muzzle (face units) while it can show, and how long it takes to rise and spin up
     let giftQueue = [], giftAt = -99, giftDamage = 0, rawBoss = 0, rawChat = 0;
     let fightAt = 0, lastShock = null, lastScream = null, laserAt = -99, laserTo = null, laserTarget = null, laserAuto = false, eatCount = 0, wasEating = false;
     let special = { name: null, at: null, fire: -1e9, goo: -1e9, blast: -1e9, laser: -1e9, mouth: -1e9, hyper: -1e9, power: 0 }, slowUntil = -99, swatAt = -99, duringSong = !!P.duringSong, volleys = [];
@@ -141,7 +142,7 @@
       const same = giftQueue.find((g) => g.kind === kind && g.viewer.id === v.id);
       if (same) { same.count += count; same.coins = Math.max(same.coins, coins); return true; }
       if (giftQueue.length >= P.gift.queue) { const g = giftQueue[giftQueue.length - 1]; g.count += count; return true; }
-      giftQueue.push({ kind, viewer: v, coins, count, gift: e.gift || null });
+      giftQueue.push({ kind, viewer: v, coins, count, gift: e.gift || null, at: Number.isFinite(t) ? t : now });
       if (!credit.has(v.id)) credit.set(v.id, { viewer: v, damage: 0, taps: 0 });
       return true;
     }
@@ -220,11 +221,13 @@
       for (const k of SPOT_NAMES) { r -= SPOT_WEIGHT[k]; if (r <= 0) return k; }
       return 'nose';
     }
-    function launch(kind, viewer, power, shares, { size = 1, flight = null, homing = false, delay = 0 } = {}) {
+    function launch(kind, viewer, power, shares, { size = 1, flight = null, homing = false, delay = 0, from = null } = {}) {
       const spot = pickSpot(), sp = SPOTS[spot];
       const target = [sp[0] + (rnd() - 0.5) * 0.24, sp[1] + (rnd() - 0.5) * 0.24, sp[2]];
       const side = rnd() < 0.5 ? -1 : 1, top = rnd() < 0.3;
       const startP = top ? [(rnd() - 0.5) * 4, 3.6 + rnd(), 2 + rnd() * 3] : [side * (3.2 + rnd()), -1.5 + rnd() * 3.5, 2 + rnd() * 3.5];
+      // DEC 9, item 6: a gift weapon leaves the turret's muzzle (it came in from a random side of the picture, and the turret never showed)
+      if (from) { startP[0] = from[0] + (rnd() - 0.5) * 0.3; startP[1] = from[1] + (rnd() - 0.5) * 0.2; startP[2] = from[2]; }
       const ctrl = [startP[0] * 0.35 + (rnd() - 0.5) * 1.2, startP[1] * 0.5 + 0.6 + rnd() * 0.8, 2.2 + rnd() * 1.5];
       const m = { id: nextId++, kind, viewer, power, size, start: startP, ctrl, target, spot, u: -delay / (flight || 3), pos: startP, dur: flight || (P.flight[0] + rnd() * (P.flight[1] - P.flight[0])), state: 'fly', at: now, seed: rnd(), shares, homing };
       missiles.push(m);
@@ -256,8 +259,8 @@
       // long as it takes the room to throw that much. So a room full of gifts gets heavier, stranger missiles and the gifter
       // gets the credit, but the bars do not move faster and the fight keeps its length.
       let slots;
-      if (g.kind === 'heavy') { slots = G.heavyPower + extra; launch('heavy', g.viewer, slots, shares, { size: 2, flight: G.heavyFlight }); }
-      else if (g.kind === 'swarm') { slots = G.swarm * G.swarmPower + extra; for (let i = 0; i < G.swarm; i++) launch('swarm', g.viewer, slots / G.swarm, shares, { size: 0.7, homing: true, delay: i * 0.15 }); }
+      if (g.kind === 'heavy') { slots = G.heavyPower + extra; launch('heavy', g.viewer, slots, shares, { size: 2, flight: G.heavyFlight, from: giftOrigin }); }
+      else if (g.kind === 'swarm') { slots = G.swarm * G.swarmPower + extra; for (let i = 0; i < G.swarm; i++) launch('swarm', g.viewer, slots / G.swarm, shares, { size: 0.7, homing: true, delay: i * 0.15, from: giftOrigin }); }
       else {
         slots = (g.coins >= 1000 ? G.strikeBig : G.strike) * (1 + extra * 0.25) / P.hit;
         const spot = pickSpot();
@@ -352,7 +355,7 @@
         const air = missiles.filter((m) => m.state === 'fly' || m.state === 'pulled').length;
         if (t >= spawnAt && poolTaps > 0 && air < P.maxAir) { spawnFromPool(); spawnAt = Math.max(spawnAt + P.spawnEvery, t - P.spawnEvery); }
         else if (t >= spawnAt && poolTaps <= 0) spawnAt = t;       // nobody tapped: the next tap flies at once
-        if (giftQueue.length && t - giftAt >= P.gift.every) { giftAt = t; fireGift(); }
+        if (giftQueue.length && t - giftAt >= P.gift.every && (!giftOrigin || t - giftQueue[0].at >= giftArm)) { giftAt = t; fireGift(); }      // (DEC 9: with the turret, not before it has risen and spun up)
 
         // ---- his moves that clear the air at once
         if (A && A.scream && A.scream.fired) { const l = flying(0); const pw = takeOut(l, 'screamed'); lastScream = t; const d = hurtChat(P.scream.flat + P.scream.per * pw, 'scream'); push({ type: 'scream', n: l.length, damage: d }); }
@@ -504,7 +507,14 @@
       };
     }
 
-    return { step, start, stop, tap, gift, special: specialMove, swat, setSongPlaying, setDuringSong(v) { duringSong = !!v; }, get duringSong() { return duringSong; }, get songPlaying() { return song; }, get phase() { return phase; }, params: P, debug: () => ({ rateRef, poolTaps, giftDamage, rawBoss, rawChat, handicap: [balance(1), balance(-1)] }) };
+    /** DEC 9, item 6: where his gatling turret's muzzle is (face units) and how many seconds it needs to be up; null = no turret (as it was) */
+    function giftFrom(pos, arm) {
+      const ok = Array.isArray(pos) && pos.length >= 3 && pos.slice(0, 3).every((v) => Number.isFinite(v));
+      giftOrigin = ok ? [clamp(pos[0], -5, 5), clamp(pos[1], -5, 5), clamp(pos[2], 0.5, 6)] : null;
+      giftArm = ok ? clamp(Number(arm) || 0, 0, 5) : 0;
+      return ok;
+    }
+    return { giftFrom, step, start, stop, tap, gift, special: specialMove, swat, setSongPlaying, setDuringSong(v) { duringSong = !!v; }, get duringSong() { return duringSong; }, get songPlaying() { return song; }, get phase() { return phase; }, params: P, debug: () => ({ rateRef, poolTaps, giftDamage, rawBoss, rawChat, handicap: [balance(1), balance(-1)] }) };
   }
 
   return { create, SPOTS, DEFAULTS };

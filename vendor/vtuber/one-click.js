@@ -29,8 +29,11 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { WebSocketServer } = require('./vendor/ws');
 const serverJs = require('./server.js');
+const { createPhoneRelay } = require('./phone-relay.js');
+const { PhoneLink } = require('./phone-link.js');
 const { ObsLink } = require('./obs-link.js');
 const scene = require('./obs-scene.js');
+const obsControl = require('./obs-control.js');
 const win = require('./win-windows.js');
 const Wire = require('./js/mask-wire.js');
 const { createSound } = require('./sound.js');
@@ -40,13 +43,29 @@ const PAGE_TITLE = 'VTuber';
 const GENERIC_NEEDLE = 'Projector - Source:';        // how OBS 32 (English) starts the title of a source's window
 const PAGE_GONE_MS = 2000;                            // no sign of the page for this long = the avatar goes off in OBS
 const SHOT_REQUESTS = new Set(['GetVersion', 'GetInputList', 'GetSourceScreenshot', 'GetCurrentProgramScene', 'GetSceneItemId', 'GetSceneItemTransform']);
-const AVATAR_SENDS = new Set(['avatar-ack', 'avatar-hello']);   // all an avatar page in OBS may say on the relay
+const AVATAR_SENDS = new Set(['avatar-ack', 'avatar-hello', 'v9-showpack-ack']);   // all an avatar page in OBS may say on the relay
 // V9 ROLL CALL: what the VTuber window may ask of LIVE Link (the parent), by name. { t: 'host-req', req } on the relay
 // becomes { t: 'request', req } for the parent: only these names, only from the window itself, nothing else it wrote.
-const HOST_REQUESTS = ['rollcall-start'];
-/** the parent message for a relayed `host-req`, or null (not a request, not from the window, a name not on the list) */
+// DEC 9 VOTES: "Whose song is up next?" asks LIVE Link for the candidates and, after the vote, for the move. Their one
+// argument is checked here too (an ask nonce; a vote id and a song id, both uuids): nothing else the window wrote goes on.
+const HOST_REQUESTS = ['rollcall-start', 'songnext-candidates', 'songnext-move', 'clip-that'];      // (DEC 9 SHOW PACK: 'clip-that' = the board's CLIP pad; LIVE Link marks the moment, and this app appends the time to <data>/clip-markers.jsonl)
+const CLIP_MARKS = 'clip-markers.jsonl';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// DEC 9: the roll call's length is the host's (5 minutes as standard): 'rollcall-start-<seconds>', 30 .. 900, nothing else
+const HOST_REQ_RE = /^rollcall-start-([1-9][0-9]{1,2})$/;
+const hostReqOk = (req) => { if (HOST_REQUESTS.includes(req)) return true; const m = HOST_REQ_RE.exec(req); return !!m && Number(m[1]) >= 30 && Number(m[1]) <= 900; };
+/** the parent message for a relayed `host-req`, or null (not a request, not from the window, a name not on the list, a bad argument) */
 function hostRequest(msg, who) {
-  if (!msg || msg.t !== 'host-req' || !who || who.kind !== 'page' || typeof msg.req !== 'string' || !HOST_REQUESTS.includes(msg.req)) return null;
+  if (!msg || msg.t !== 'host-req' || !who || who.kind !== 'page' || typeof msg.req !== 'string' || !hostReqOk(msg.req)) return null;      // (DEC 9 INT: both lanes' rules: the roll call's length (dec9-fixes) and the song-next pair (dec9-votes))
+  if (msg.req === 'songnext-candidates') {
+    const ask = msg.arg && typeof msg.arg.ask === 'string' && /^[a-z0-9-]{1,24}$/.test(msg.arg.ask) ? msg.arg.ask : null;
+    return ask ? { t: 'request', req: msg.req, arg: { ask } } : null;
+  }
+  if (msg.req === 'songnext-move') {
+    const a = msg.arg;
+    if (!a || typeof a !== 'object' || !UUID_RE.test(String(a.vote)) || !UUID_RE.test(String(a.song))) return null;
+    return { t: 'request', req: msg.req, arg: { vote: String(a.vote).toLowerCase(), song: String(a.song).toLowerCase() } };
+  }
   return { t: 'request', req: msg.req };
 }
 // the avatar page in OBS shown but silent: press its "Refresh" after 4 s, give it a new address after 6 s more, then say so
@@ -104,6 +123,9 @@ async function startOneClick(opts = {}) {
   }
   const testDir = path.join(ROOT, 'tmp', 'v3', 'run-' + port);
   const recordFile = opts.recordFile || process.env.VTUBER_RECORD || kept('vtuber-obs.json', test ? path.join(testDir, 'vtuber-obs.json') : path.join(ROOT, 'vtuber-obs.json'));
+  // OBS SCENES FROM THE BOARD (obs-control.js): the host's own switch, kept by LIVE Link in the data folder. Read each
+  // time it is asked; no data folder (the desktop-shortcut VTuber) = no file = OFF. opts.obsControlFile: tests.
+  const obsControlFile = opts.obsControlFile || (dataDir ? path.join(dataDir, obsControl.FILE) : '');
   const profileDir = opts.profileDir || process.env.VTUBER_PROFILE || (test ? path.join(testDir, 'chrome') : path.join(ROOT, 'tracking', 'chrome-vtuber'));
   let chromeArgs = opts.chromeArgs || [];
   if (!opts.chromeArgs && process.env.VTUBER_CHROME_ARGS) { try { chromeArgs = JSON.parse(process.env.VTUBER_CHROME_ARGS); } catch { chromeArgs = []; } }
@@ -241,7 +263,7 @@ async function startOneClick(opts = {}) {
     // window greys "Boss fight" while a song is on air) and is kept for a page that loads again; a key only while on air.
     // V9 ROLL CALL: the board's events (`rollcall`, `linked`) take the viewers' road to the avatar page, on a cap of
     // their own (a busy chat must never cost the roll call its `end`)
-    if (raw && typeof raw === 'object' && (raw.type === 'rollcall' || raw.type === 'linked')) {
+    if (raw && typeof raw === 'object' && (raw.type === 'rollcall' || raw.type === 'linked' || raw.type === 'songnext')) {      // (DEC 9: song-next answers take the same road and cap)
       try { ev = Wire.cleanEvent(raw); } catch { ev = null; }
       if (!ev) return 'bad';
       if (!rateOk(ev.type)) return 'rate';
@@ -637,6 +659,7 @@ async function startOneClick(opts = {}) {
         if (stopCalled) send(503, { stopping: true });     // ending: the next VTuber.bat waits for this one to finish
         else bringToFront().then((ok) => send(200, { ok }));
       }
+      else if (what === 'phone') send(200, phoneState());
       else if (what === 'shot') {
         const name = new URLSearchParams(query).get('name') || '';
         if (link.state !== 'ok' || !S.cameras.some((c) => c.name === name)) { send(404, { error: 'no picture' }); return true; }
@@ -644,6 +667,13 @@ async function startOneClick(opts = {}) {
           send(200, Buffer.from(String(r.imageData || '').split(',')[1] || '', 'base64'), 'image/jpeg');
         }, () => send(404, { error: 'no picture' }));
       } else if (what === 'gifts') send(200, { ...readGifts(), effects: Wire.EFFECTS });
+      else if (what === 'obs-scenes') {
+        // OBS SCENES FROM THE BOARD: the scene list and the one on air, only while the host's switch is on (off = OBS is
+        // not asked at all). where: 'livelink' = the switch is in LIVE Link's Settings; 'none' = this VTuber has none.
+        const base = { control: obsControl.controlOn(obsControlFile), where: obsControlFile ? 'livelink' : 'none', obs: link.state, program: '', scenes: [] };
+        if (!base.control || link.state !== 'ok') { send(200, base); return true; }
+        obsControl.listScenes(link).then((r) => send(200, { ...base, ...r }), () => send(200, { ...base, obs: link.state === 'ok' ? 'busy' : link.state }));
+      }
       else if (what === 'mask-rest') {
         let n = null;
         try { n = JSON.parse(fs.readFileSync(restFile, 'utf8')); } catch { n = null; }
@@ -676,6 +706,19 @@ async function startOneClick(opts = {}) {
           log("the Mask's resting face saved");
           send(200, { ok: true, rev: S.restRev });
         } else if (what === 'bye') { S.pageSeenAt = 0; S.goneAt = Date.now(); await forceOff('the page closed'); send(200, { ok: true }); }
+        else if (what === 'obs-scene') {
+          // his click on the board (or a board Scene he saved): the scene goes on air. Never without the host's switch.
+          if (!obsControl.controlOn(obsControlFile)) { send(403, { error: 'off' }); return; }
+          if (link.state !== 'ok' || S.stopping) { send(409, { error: 'obs', obs: link.state }); return; }
+          try {
+            const r = await obsControl.switchScene(link, body.scene);
+            if (r.changed) log('OBS scene switched from the board');
+            send(200, { ok: true, ...r });
+          } catch (e) {
+            if (e instanceof obsControl.ControlError) send(e.code === 'no-scene' ? 404 : 400, { error: e.code });
+            else { send(502, { error: 'obs-refused' }); log('OBS scene switch failed: ' + (e && e.message)); }
+          }
+        }
         else if (what === 'password') { link.setPassword(typeof body.password === 'string' ? body.password : ''); send(200, { ok: true }); }
         else if (what === 'camera') {
           record.camera = typeof body.name === 'string' && body.name ? body.name : null;
@@ -743,11 +786,18 @@ async function startOneClick(opts = {}) {
     S.watch.stage = 0; S.avatarSilent = false;
   }
   // every relayed `avatar` message from this run's page window decides ON / OFF in OBS
-  let hostReqAt = 0;
+  const hostReqAt = {};      // (DEC 9: 1 a second per request name)
   function onRelay(msg, who) {
     if (who && who.kind === 'avatar') { lifeSeen(); return; }
     // V9 ROLL CALL: the window asks LIVE Link for something (one press = one request: a double click inside a second is one)
-    if (msg.t === 'host-req') { const r = hostRequest(msg, who); if (r && opts.onHost && Date.now() - hostReqAt >= 1000) { hostReqAt = Date.now(); host(r); } return; }
+    if (msg.t === 'host-req') {
+      const r = hostRequest(msg, who);
+      if (r && (opts.onHost || (r.req === 'clip-that' && dataDir)) && Date.now() - (hostReqAt[r.req] || 0) >= 1000) {
+        const now = hostReqAt[r.req] = Date.now(); if (opts.onHost) host(r);
+        if (r.req === 'clip-that' && dataDir) { try { fs.appendFileSync(path.join(dataDir, CLIP_MARKS), JSON.stringify({ at: now, iso: new Date(now).toISOString(), by: 'vtuber-board' }) + '\n'); } catch { /* the mark in LIVE Link is the one that counts */ } }
+      }
+      return;
+    }
     if (msg.t === 'perf' || msg.t === 'mic') { seen(); return; }
     if (msg.t === 'v9-theme') { S.strobe = msg.strobe === true && !(Number(msg.intensity) <= 0); if (S.lastAvatar) wantMusic(S.lastAvatar); return; }   // V9 COLOURS: the strobe needs the music on a hero too
     if (msg.t !== 'avatar') return;
@@ -779,7 +829,41 @@ async function startOneClick(opts = {}) {
     });
     ws.on('error', () => {});
   });
+  // PHONE LINK (phone-relay.js): the host's phone, handed over by LIVE Link. The face and hand points go only to this
+  // run's own page window (the tracker in it); the camera picture goes to pages of this server (phone-cam.html in OBS:
+  // server.js has already refused every other origin). Asked for a key frame -> the parent passes it to the phone.
+  const phoneRelay = createPhoneRelay({ allow: (kind, req) => (kind === 'track' ? ownPage(req) : true), onAsk: (what) => { if (ownPhone) ownPhone.keyframe(); else host({ t: 'phone-ask', what }); } });
+  // PHONE ON ITS OWN (Dec 11 2026, for the Dec 12 show): the released LIVE Link (2.5.0) has no phone link, so this process
+  // holds the phone itself (phone-link.js, LIVE Link's own file): adb forward 8795 / 8796 every 2 s while not connected,
+  // the two connections, the clock, into the relay above. The real run only (a test run has opts.phoneLink or nothing);
+  // VTUBER_PHONE=0 switches it off. The moment a LIVE Link that has its own phone link hands over a phone message
+  // (vt.phone below), this one steps aside for good: two PCs on one phone would take turns throwing each other off.
+  let ownPhone = null, parentPhone = false;
+  const phoneOpts = opts.phoneLink !== undefined ? opts.phoneLink : test || process.env.VTUBER_PHONE === '0' ? null : {};
+  if (phoneOpts) {
+    try {
+      ownPhone = new PhoneLink({ ...phoneOpts, sink: (ch, buf) => phoneRelay.feed(ch, buf), log: (level, text) => log('phone: ' + text) });
+      ownPhone.obsPort = port;
+      ownPhone.start();
+    } catch (e) { ownPhone = null; log('phone: not started (' + (e && e.message) + ')'); }
+  }
+  const takeParentPhone = (ch, buf) => {
+    if (!parentPhone) { parentPhone = true; if (ownPhone) { try { ownPhone.stop(); } catch { /* stopped */ } ownPhone = null; log('phone: LIVE Link holds the phone; this process stepped aside'); } }
+    phoneRelay.feed(ch, buf);
+  };
+  /** what /api/vt/phone answers: the phone's card and numbers (never a landmark, never a picture) */
+  function phoneState() {
+    const r = phoneRelay.stats();
+    const out = { by: ownPhone ? 'vtuber' : parentPhone ? 'livelink' : 'none', relay: r };
+    if (ownPhone) {
+      const s = ownPhone.getState();
+      out.card = ownPhone.card();
+      out.link = { adb: s.adb, live: s.live, problem: s.problem, tries: s.tries, track: s.track, video: s.video, rates: s.rates, delayMs: s.delayMs, rttMs: s.rttMs, total: s.total, phone: s.phone || null, status: s.status, videoConfig: s.videoConfig };
+    }
+    return out;
+  }
   const upgrade = (req, socket, head) => {
+    if (phoneRelay.upgrade(req, socket, head)) return true;
     if ((req.url || '/').split('?')[0] !== '/') return false;
     if (!ownPage(req)) { socket.destroy(); return true; }   // camera pictures only for this run's own page window
     shotServer.handleUpgrade(req, socket, head, (ws) => shotServer.emit('connection', ws, req));
@@ -895,6 +979,7 @@ async function startOneClick(opts = {}) {
     try { await Promise.race([chain, sleep(3000)]); } catch { /* ignore */ }
     await closing;
     link.stop(); sound.stop();
+    if (ownPhone) { try { ownPhone.stop(); } catch { /* stopped */ } ownPhone = null; }
     if (S.chrome) { const c = S.chrome; S.chrome = null; try { c.kill(); } catch { /* gone */ } }
     for (const c of app.wss.clients) { try { c.terminate(); } catch { /* gone */ } }
     for (const c of shotServer.clients) { try { c.terminate(); } catch { /* gone */ } }
@@ -909,7 +994,7 @@ async function startOneClick(opts = {}) {
   tellHost();
 
   return {
-    port, stop, done: finished, link, bringToFront, cookie: COOKIE + '=' + TOKEN, event: takeEvent, embedded, test, hostState, picStats: () => (app && app.pic ? app.pic.stats() : null),
+    port, stop, done: finished, link, bringToFront, cookie: COOKIE + '=' + TOKEN, event: takeEvent, phone: takeParentPhone, phoneStats: () => phoneRelay.stats(), phoneState, embedded, test, hostState, picStats: () => (app && app.pic ? app.pic.stats() : null),
     state: () => ({ ...publicState(), launches: S.launches || 0, chromePid: S.chrome ? S.chrome.pid : 0, projector: { ...S.projector }, record: JSON.parse(JSON.stringify(record)), stopping: S.stopping, stamp, avatarUrl, windowPath: { slower: shotsOnly(), run: S.noWindowRun, until: S.noWindowUntil, timeouts: S.windowTimeouts }, watch: { ...S.watch }, pageEver: S.pageEver }),
   };
 }
@@ -1097,9 +1182,9 @@ function createRate() {
     if (sec !== n.sec) { n.sec = sec; n.gift = 0; n.other = 0; n.show = 0; n.roll = 0; }
     if (type === 'gift') return ++n.gift <= 20;
     if (type === 'show' || type === 'control') return ++n.show <= 6;
-    if (type === 'rollcall' || type === 'linked') return ++n.roll <= 8;   // V9 roll call: its own cap
+    if (type === 'rollcall' || type === 'linked' || type === 'songnext') return ++n.roll <= 8;   // V9 roll call (DEC 9: and song-next): its own cap
     return ++n.other <= 10;
   };
 }
 
-module.exports = { createRate, hostRequest, HOST_REQUESTS, puppetOn, startOneClick, bootOneClick, bootEmbedded, vtuberAnswers, closeOldServer, findChrome, chromeMajor, EMBED_PORTS, VT_WINDOW, windowSizeFor, primaryWorkArea };
+module.exports = { createRate, hostRequest, HOST_REQUESTS, CLIP_MARKS, puppetOn, startOneClick, bootOneClick, bootEmbedded, vtuberAnswers, closeOldServer, findChrome, chromeMajor, EMBED_PORTS, VT_WINDOW, windowSizeFor, primaryWorkArea };

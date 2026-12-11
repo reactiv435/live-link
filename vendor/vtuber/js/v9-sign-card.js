@@ -117,9 +117,11 @@
     x.fillStyle = '#1a110e'; x.fillRect(SF.x0 * sx, SF.y0 * sy, (SF.x1 - SF.x0) * sx, (SF.y1 - SF.y0) * sy);
     x.fillStyle = '#2b1c17'; x.beginPath(); x.ellipse(W * 0.5, H * 0.47, W * 0.21, H * 0.15, 0, 0, 6.2832); x.fill();        // where a face usually is
     x.setLineDash([4, 4]); x.strokeStyle = '#6a5a52'; x.lineWidth = 1; x.strokeRect(SF.x0 * sx + 0.5, SF.y0 * sy + 0.5, (SF.x1 - SF.x0) * sx - 1, (SF.y1 - SF.y0) * sy - 1); x.setLineDash([]);
+    // DEC 9: where TikTok's chat covers the picture (about the bottom 40 %): the sign and the overlay stop above it
+    x.fillStyle = '#00000088'; x.fillRect(0, VS.CHAT_TOP * sy, W, H - VS.CHAT_TOP * sy); x.fillStyle = '#8a7c73'; x.font = '600 11px "Segoe UI", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('TIKTOK CHAT', W / 2, (VS.CHAT_TOP + 150) * sy);
     const sg = S().sign, hy = S().overlay;
     if (hy.on && hy.url) {
-      const r = toStage(VS.overlayRect(hy));
+      const full = VS.overlayRect(hy, sg.on && sg.file && live().signShow !== false ? VS.signRect(sg, aspectNow()) : null), st = Math.min(full.h, VS.OVERLAY_STRIP), r = toStage({ x: full.x, y: full.y + full.h - st, w: full.w, h: st });      // (DEC 9: what is drawn is the strip on the box's bottom edge, where an overlay page puts its bar)
       x.fillStyle = mine === 'overlay' ? '#e01f3d33' : '#d9d2cb1c'; x.fillRect(r.x, r.y, r.w, r.h);
       x.strokeStyle = mine === 'overlay' ? '#ff3b57' : '#8a7c73'; x.lineWidth = mine === 'overlay' ? 2 : 1; x.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
       x.fillStyle = mine === 'overlay' ? '#fff' : '#a8978c'; x.font = '600 13px "Segoe UI", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('LIVE OVERLAY', r.x + r.w / 2, r.y + r.h / 2, r.w - 6);
@@ -280,7 +282,7 @@
     $('overlayShowKey').textContent = VS.keyLine(VS.KEYS.overlay, taken2);
     const [hc, htx] = overlayLine(); $('overlayLine').dataset.state = hc; $('overlayLineText').textContent = htx;
     $('overlayNote').textContent = C.overlayNote;
-    set('overlayX', h.x, h.x === 0 ? 'middle' : (h.x < 0 ? 'left ' : 'right ') + pct(Math.abs(h.x))); set('overlayY', h.y, h.y === 1 ? 'bottom' : h.y === 0 ? 'top' : pct(h.y) + ' down');
+    set('overlayX', h.x, h.x === 0 ? 'middle' : (h.x < 0 ? 'left ' : 'right ') + pct(Math.abs(h.x))); set('overlayY', h.y, h.y === 1 ? 'just above the chat' : h.y === 0 ? 'top' : pct(h.y) + ' down');
     set('overlayW', h.w, pct(h.w)); set('overlayH', h.h, h.h + ' px'); set('overlayZoom', h.zoom, pct(h.zoom));
     if (!C.raf) { drawStage($('signStage'), 'sign'); drawStage($('overlayStage'), 'overlay'); }
   }
@@ -317,10 +319,10 @@
       cv.addEventListener('pointermove', (e) => {
         touch();
         const d = C.drag; if (!d || d.what !== what) return;
-        const [px, py] = where(e), SF = VS.SAFE, top = SF.y0 + (what === 'sign' ? 4 : 0);
-        const fx = SF.x1 - SF.x0 - d.r.w, fy = SF.y1 - top - d.r.h;
+        const [px, py] = where(e), SF = VS.SAFE, rng = what === 'sign' ? [SF.y0 + 4, VS.FLOOR - d.r.h] : VS.overlayRange(d.r.h), top = rng[0];      // (DEC 9: the same range the picture uses: up to the top, down to TikTok's chat)
+        const fx = SF.x1 - SF.x0 - d.r.w, fy = rng[1] - rng[0];
         const x = fx > 1 ? clamp(((px - d.dx - SF.x0) / fx - 0.5) * 2, -1, 1) : 0, y = fy > 1 ? clamp((py - d.dy - top) / fy, 0, 1) : 0;
-        if (what === 'sign') setS({ x: Math.abs(x) < 0.04 ? 0 : x, y: y < 0.015 ? 0 : y }); else setH({ x: Math.abs(x) < 0.04 ? 0 : x, y: y > 0.985 ? 1 : y });
+        if (what === 'sign') setS({ x: Math.abs(x) < 0.04 ? 0 : x, y: y < 0.015 ? 0 : y }); else setH({ x: Math.abs(x) < 0.04 ? 0 : x, y: y > 0.985 ? 1 : y < 0.015 ? 0 : y });
       });
       const end = () => { C.drag = null; cv.classList.remove('drag'); };
       cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);

@@ -923,7 +923,8 @@
       }
       // SHOW FIX 4: the mouth missiles in the air: the same lit body and exhaust, smaller than a gift's, flown where the Mask says
       if (mouthHeads > 0) {
-        const lenM = Math.max(52, S.H * 0.065), mo = typeof lg.mouth === 'function' ? lg.mouth() : null;
+        const mT = root.VTFxTune && typeof root.VTFxTune.get === 'function' ? root.VTFxTune.get('missiles') : null;      // (V9 board fine controls: their size and their exhaust's strength; never moved = today's)
+        const lenM = Math.max(52, S.H * 0.065) * (mT ? mT.size : 1), mo = typeof lg.mouth === 'function' ? lg.mouth() : null;
         for (const l of ml) {
           if (l.land) continue;
           const key = l.id + ':' + l.i; let m = MV.m.get(key);
@@ -931,7 +932,7 @@
           const ddx = l.x - m.x, ddy = l.y - m.y, d = Math.hypot(ddx, ddy); if (d > 0.5) { m.dx = ddx / d; m.dy = ddy / d; }
           m.x = l.x; m.y = l.y; m.seen = S.frames;
           putMissile(m.x, m.y, m.z, m.dx, m.dy, 0, lenM, m.id * 1.7 + tNow * 7);
-          exhaust(m, m.dx, m.dy, 0, lenM, 1.2, sec);
+          exhaust(m, m.dx, m.dy, 0, lenM, 1.2 * (mT ? mT.strength : 1), sec);
         }
       }
       for (const [key, m] of MV.m) if (m.seen !== S.frames) MV.m.delete(key);

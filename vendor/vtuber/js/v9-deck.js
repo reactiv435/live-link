@@ -27,8 +27,8 @@
   // V9 PACK, Dec 3 (the owner's decision, Thu ~22:20 ET; it replaces "the strobe ALWAYS starts OFF"): the strobe STARTS ON
   // at the kept intensity (60 when none is kept); the theme is kept too. What is kept is what is live. V9 FIX, Dec 4 (final
   // review M-2): a strobe he switched OFF stays OFF after a reload (it was: ON on every load, whatever was kept); none kept = ON.
-  { const c = TH ? TH.clean(pref) : { theme: 'crimson', strobe: false, intensity: 60 }; pref.theme = c.theme; pref.strobe = typeof pref.strobe === 'boolean' ? pref.strobe : true; pref.intensity = c.intensity; }
-  const savePref = () => { try { localStorage.setItem(PREF, JSON.stringify({ view: pref.view === 'classic' ? 'classic' : 'deck', faceHold: pref.faceHold, theme: pref.theme, strobe: !!pref.strobe, intensity: pref.intensity })); } catch (e) { /* not kept */ } };
+  { const c = TH ? TH.clean(pref) : { theme: 'crimson', strobe: false, intensity: 60 }; pref.theme = c.theme; pref.strobe = typeof pref.strobe === 'boolean' ? pref.strobe : true; pref.intensity = c.intensity; pref.own = pref.own === true && pref.theme !== 'crimson'; pref.cbeat = pref.cbeat === true; pref.gshift = pref.gshift === true; }      // (DEC 9: own = his colour over the theme; the two beat colour modes, OFF unless he switched them on)
+  const savePref = () => { try { localStorage.setItem(PREF, JSON.stringify({ view: pref.view === 'classic' ? 'classic' : 'deck', faceHold: pref.faceHold, theme: pref.theme, strobe: !!pref.strobe, intensity: pref.intensity, own: pref.own === true, cbeat: pref.cbeat === true, gshift: pref.gshift === true })); } catch (e) { /* not kept */ } };
 
   // ---------------------------------------------------------------- small helpers (they write only what changed)
   const T = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
@@ -158,7 +158,7 @@
     // V9 COLOURS: one tap = the whole show in that colour (it fades over in a blink); the strobe flashes on the beat
     + '<div class="dk-lgroup dk-themeg"><div class="dk-lbl">Colour theme <em id="dkThemeWhy"></em><span class="dk-k" id="dkThemeKey" title="This window: ] the next theme, [ the one before">' + D.THEME_KEYS.prev.label + ' ' + D.THEME_KEYS.next.label + '</span></div><div class="dk-themerow"><div class="dk-themes" id="dkThemes"></div>'
     + '<div class="dk-strobe"><button class="dk-sw" id="dkStrobe" title="Flashes in the theme\'s colours on the beat of the music (never more than 3 a second)"><span>Strobe<small id="dkStrobeSub">on the beat</small></span><span class="dk-k" id="dkStrobeKey" title="This window: strobe on / off">' + D.THEME_KEYS.strobe.label + '</span><i></i></button>'
-    + '<label class="dk-strobeamt" title="Low = a colour wash over the visuals. High = a full club light hit."><span>Intensity <b id="dkStrobeVal">60</b></span><input type="range" class="dk-range" id="dkStrobeAmt" min="0" max="100" step="1" value="60" aria-label="Strobe intensity"></label></div></div></div>'
+    + '<label class="dk-strobeamt" title="Low = a colour wash over the visuals. High = a full club light hit."><span>Intensity <b id="dkStrobeVal">60</b></span><input type="range" class="dk-range" id="dkStrobeAmt" min="0" max="100" step="1" value="60" aria-label="Strobe intensity"></label></div></div><div class="dk-beatrow"><button type="button" class="dk-beatsw" id="dkCBeat" aria-pressed="false" title="Colour beat: the Mask\'s colour steps through the theme\'s colours on the beat of the music (3 a second at most). Off until you click."><i></i>Colour beat</button><button type="button" class="dk-beatsw" id="dkGShift" aria-pressed="false" title="Gradient shift: the light the Mask\'s textures are shaded with glides through the theme\'s colours on the beat. Off until you click."><i></i>Gradient shift</button></div></div>'
     + '<div class="dk-ask" id="dkAsk" hidden><div class="dk-lbl">Your camera <em>click the picture that shows you</em></div><div id="dkAlertSlot"></div></div>'
     + '</div>'
     // ---- STATUS
@@ -202,8 +202,8 @@
     overlay: '<h3>Live overlay (URL)</h3><p>Your ReactivVibe overlay page, shown in a frame over the picture.</p><p class="dk-wait" id="dkOverlayWait" hidden></p><div class="dk-classic" data-classic="overlay"></div>',
     gifts: '<h3>Gifts</h3><div class="dk-classic" data-classic="gifts"></div>'
       // V9 ROLL CALL's off switch (fix round 1): what shows on stream; LIVE Link links the codes viewers type either way (unseen)
-      + '<h3>Roll call</h3><p>The 90 s ROLL CALL board and the "Linked: @handle" toasts on stream. Off: neither shows and the Roll call button greys. Viewers who type their link code in chat are still linked.</p>'
-      + SWX('dkRcOn', 'Roll call on stream', 'the 90 s board and the Linked toasts'),      // (no double quote in a sub line: SWX puts it in an attribute)
+      + '<h3>Roll call</h3><p>The ROLL CALL board (5 minutes, or the length you pick under its button) and the "Linked: @handle" toasts on stream. Off: neither shows and the Roll call button greys. Viewers who type their link code in chat are still linked.</p>'
+      + SWX('dkRcOn', 'Roll call on stream', 'the board and the Linked toasts'),      // (no double quote in a sub line: SWX puts it in an attribute)
     try: '<h3>Try the effects</h3><div class="dk-classic" data-classic="try"></div>',
   };
 
@@ -283,16 +283,26 @@
   const hook = (name) => { const h = window.VTDeckHooks && window.VTDeckHooks[name]; return h && typeof h === 'object' ? h : null; };
 
   // ---------------------------------------------------------------- V9 ROLL CALL: one click, beside Eat it (ON AIR)
-  // LIVE Link runs it with the site (the window's request, js/vtuber.js hostReq); the avatar page shows the 90 s board
+  // LIVE Link runs it with the site (the window's request, js/vtuber.js hostReq); the avatar page shows the board
   // and reports it back (st.maskAck.rollcall), so the pad greys while one is on stream. Greyed outside LIVE Link.
   let rcAt = -1e9, rcSaid = '';
   {
     const rc = document.createElement('button'); rc.type = 'button'; rc.className = 'dk-pad dk-rollcall'; rc.id = 'dkRollcall';
     rc.innerHTML = '<span class="dk-rcico"><svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="16.5" stroke="currentColor" stroke-width="3" stroke-dasharray="2.2 2.1" opacity=".55"/><circle class="dk-rcarc" cx="20" cy="20" r="16.5" stroke="#ff4a63" stroke-width="3.4" stroke-linecap="round" pathLength="1" stroke-dasharray="1 1" transform="rotate(-90 20 20)"/><path d="M12.5 20.5 18 26 28 14.5" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>'
-      + '<span class="dk-rct"><b>Roll call</b><small id="dkRollcallSub">90 s board</small></span>';
-    rc.addEventListener('click', () => { if (rc.disabled) return; rcAt = now(); rcSaid = ''; vt.hostReq('rollcall-start'); say('Roll call: LIVE Link starts it (90 s).'); after(); });
+      + '<span class="dk-rct"><b>Roll call</b><small id="dkRollcallSub">5:00 board</small></span>';
+    // DEC 9: the length is his (5 minutes as standard): ONE click on the pad starts a roll call of the saved length
+    rc.addEventListener('click', () => { if (rc.disabled) return; rcAt = now(); rcSaid = ''; vt.hostReq(D.rollcallReq(S.rollcallSecs)); vt.hostReq('rollcall-start'); /* (the plain name second: a LIVE Link from before Dec 9 knows only that one and runs its 90 s; the new one is already running and drops it) */ say('Roll call: LIVE Link starts it (' + D.rollcallClock(D.rollcallSecs(S.rollcallSecs)) + ').'); after(); });
+    // ... and the length: one click on a chip, or his own minutes in the box (kept between starts)
+    const len = document.createElement('div'); len.className = 'dk-rclen'; len.setAttribute('role', 'group'); len.setAttribute('aria-label', 'Roll call length');
+    len.innerHTML = '<div class="dk-chips" id="dkRcLen">' + D.ROLLCALL.picks.map((s) => '<button type="button" data-secs="' + s + '" title="A ' + D.rollcallClock(s) + ' roll call">' + D.rollcallClock(s) + '</button>').join('') + '</div>'
+      + '<label class="dk-rcmin" title="Your own length in minutes (0.5 to 15)"><input id="dkRcMin" type="text" inputmode="decimal" maxlength="4" placeholder="min" aria-label="Roll call length in minutes"></label>';
+    const setLen = (secs, how) => { vt.claim(); S.rollcallSecs = D.rollcallSecs(secs); vt.save(); say('Roll call length: ' + D.rollcallClock(S.rollcallSecs) + (how || '') + '.'); after(); };
+    len.querySelector('#dkRcLen').addEventListener('click', (e) => { const b = e.target.closest('button[data-secs]'); if (!b) return; setLen(Number(b.dataset.secs)); len.querySelector('#dkRcMin').value = ''; b.blur(); });
+    const minBox = len.querySelector('#dkRcMin'), takeMin = () => { const s = D.rollcallMinutes(minBox.value); if (s === null) { if (minBox.value.trim()) say('Roll call length: type minutes, 0.5 to 15.'); minBox.value = ''; return; } setLen(s, ' (your own)'); minBox.value = ''; minBox.blur(); };
+    minBox.addEventListener('change', takeMin);      // (Enter, or leaving the box; the window's own keys never fire while he types in a box)
+    const wrap = document.createElement('div'); wrap.className = 'dk-rcwrap'; wrap.appendChild(rc); wrap.appendChild(len);
     const eat = $('dkEat'), blk = eat && eat.parentNode;
-    if (blk) { blk.classList.add('dk-eatrow'); blk.appendChild(rc); }
+    if (blk) { blk.classList.add('dk-eatrow'); blk.appendChild(wrap); }
   }
   // ---------------------------------------------------------------- V9 MELT: one tap, beside Roll call (ON AIR)
   // The 30-second melt of the particle Mask (mask/mask-melt.js): he ends as a puddle on the floor that still talks, then
@@ -395,10 +405,23 @@
   // window's own way (vt.themeCmd), and sent again when the avatar page says it shows something else (it was restarted).
   let themeSentAt = 0, themeLoaded = false;
   const strobeSeen = { n: 0, at: -1e9 };                   // (SHOW FIX 2) the avatar page's flash count, and when it last went up
-  const sendTheme = () => { if (!TH || !vt.themeCmd) return; themeSentAt = now(); vt.themeCmd(TH.message({ theme: pref.theme, strobe: pref.strobe, intensity: pref.intensity })); if (st.relay) themeLoaded = true; };
+  const sendTheme = () => { if (!TH || !vt.themeCmd) return; themeSentAt = now(); vt.themeCmd(TH.message({ theme: pref.theme, strobe: pref.strobe, intensity: pref.intensity, own: pref.own === true && pref.theme !== TH.DEFAULT, cbeat: pref.cbeat === true, gshift: pref.gshift === true })); if (st.relay) themeLoaded = true; };
   function pickTheme(id) {
-    pref.theme = TH.byId(id).id; savePref(); sendTheme();
-    say('Colour theme: ' + TH.byId(pref.theme).label + (pref.theme === TH.DEFAULT ? ' (your own colour; shuffle may move it).' : ' (it stays until you pick another).'));
+    pref.theme = TH.byId(id).id; pref.own = false; savePref(); sendTheme();      // (DEC 9: a theme pick gives the Mask the theme's colour again)
+    say('Colour theme: ' + TH.byId(pref.theme).label + (pref.theme === TH.DEFAULT ? ' (your own colour; shuffle may move it).' : ' (pick a colour after it to put your own on the Mask).'));
+  }
+  // DEC 9, item 4: a colour picked AFTER a theme goes on the Mask (it was kept but never shown: the theme held the colour).
+  // Every pick counts, also of the colour that is already kept (js/vtuber.js setMaskColour tells). Auto = the theme's colour.
+  window.__vtColourPick = (hex) => {
+    if (!TH || !vt.themeCmd || pref.theme === TH.DEFAULT) return;
+    if (hex) { if (pref.own !== true) { pref.own = true; savePref(); sendTheme(); } say('Your colour is on the Mask; ' + TH.byId(pref.theme).label + ' keeps its lights.'); }
+    else if (pref.own === true) { pref.own = false; savePref(); sendTheme(); say('Auto: the Mask takes the ' + TH.byId(pref.theme).label + ' colour again.'); }
+    after();
+  };
+  // DEC 9, item 5: the beat colour modes, one click each, kept, OFF until he clicks
+  function toggleBeat(k) {
+    pref[k] = !pref[k]; savePref(); sendTheme();
+    say(k === 'cbeat' ? (pref.cbeat ? 'Colour beat ON: the Mask\'s colour steps through the theme on the beat.' : 'Colour beat off.') : (pref.gshift ? 'Gradient shift ON: the Mask\'s light glides through the theme on the beat.' : 'Gradient shift off.'));
   }
   function toggleStrobe() { pref.strobe = !pref.strobe; savePref(); sendTheme(); say(pref.strobe ? 'Strobe ON: it flashes on the beat of the music, 3 a second at most.' : 'Strobe off.'); }
   if (TH) {
@@ -408,6 +431,8 @@
     }
     $('dkThemes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; pickTheme(b.dataset.theme); });
     $('dkStrobe').addEventListener('click', (e) => { if (e.currentTarget.disabled) return; toggleStrobe(); });
+    $('dkCBeat').addEventListener('click', (e) => { if (e.currentTarget.disabled) return; toggleBeat('cbeat'); e.currentTarget.blur(); });
+    $('dkGShift').addEventListener('click', (e) => { if (e.currentTarget.disabled) return; toggleBeat('gshift'); e.currentTarget.blur(); });
     $('dkStrobeAmt').addEventListener('input', (e) => { paintRange(e.target); pref.intensity = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))); T($('dkStrobeVal'), String(pref.intensity)); savePref(); sendTheme(); });
     // V9 PACK, Dec 3: the theme goes to the avatar page ONCE on load, as soon as this window can speak (the relay is up and
     // the window is in charge: it never takes charge for this), so the strobe starts at once, in either view. A pick sent
@@ -715,11 +740,13 @@
       { const line = D.rollcallSays({ ack, said: rcSaid }); if (line) { rcSaid = line; say(line); } else if (ack && !ack.status) rcSaid = ''; }   // SHOW FIX 6: why it will not run (not live...), said once
       const why = D.rollcallWhy({ embedded: !!(vt.SAY && vt.SAY.embedded), on: !!live.on, running: !!ack, off: S.rollcall === false });
       DIS(rc, !!why || asked); C(rc, 'on', !!ack); C(rc, 'dk-ask', asked);
-      const left = ack && ack.phase === 'run' ? Math.max(0, Math.min(90, Number(ack.left) || 0)) : 0;
-      rc.style.setProperty('--rcf', String(ack ? left / 90 : asked ? 1 : 0));
-      const sub = ack ? (ack.phase === 'run' ? left + ' s · ' + (Number(ack.count) || 0) + ' in' : ack.phase === 'tally' ? 'counting' : (Number(ack.count) || 0) + ' present') : asked ? 'starting' : '90 s board';
+      const secs = D.rollcallSecs(S.rollcallSecs), left = ack && ack.phase === 'run' ? Math.max(0, Math.min(D.ROLLCALL.max, Number(ack.left) || 0)) : 0;
+      rc.style.setProperty('--rcf', String(ack ? Math.min(1, left / secs) : asked ? 1 : 0));
+      for (const b of document.querySelectorAll('#dkRcLen button')) C(b, 'on', Number(b.dataset.secs) === secs);
+      { const mb = $('dkRcMin'); if (mb && document.activeElement !== mb) mb.placeholder = D.ROLLCALL.picks.includes(secs) ? 'min' : D.rollcallClock(secs); C(mb.parentNode, 'on', !D.ROLLCALL.picks.includes(secs)); }
+      const sub = ack ? (ack.phase === 'run' ? (left > 99 ? D.rollcallClock(left) : left + ' s') + ' · ' + (Number(ack.count) || 0) + ' in' : ack.phase === 'tally' ? 'counting' : (Number(ack.count) || 0) + ' present') : asked ? 'starting' : D.rollcallClock(secs) + ' board';
       padSub($('dkRollcallSub'), sub, ack || asked ? '' : why);
-      TIP(rc, why || 'One click: a 90 s ROLL CALL board takes the stream. Viewers whose TikTok is linked type their ReactivVibe username (or "here") in chat; at the end their songs move up in your queue.');
+      TIP(rc, why || 'One click: a ' + D.rollcallClock(secs) + ' ROLL CALL board takes the stream (pick the length under this button). Viewers whose TikTok is linked type their ReactivVibe username (or "here") in chat; at the end their songs move up in your queue.');
     });
     guard('melt30', () => {
       const ml = $('dkMelt30'); if (!ml) return;
@@ -885,6 +912,7 @@
       for (const b of $('dkThemes').children) { C(b, 'on', b.dataset.theme === pref.theme); DIS(b, !!thWhy); }
       const sb = $('dkStrobe'), sa = $('dkStrobeAmt');
       C(sb, 'on', pref.strobe && !thWhy); DIS(sb, !!thWhy); DIS(sa, !!thWhy); sb.setAttribute('aria-pressed', String(!!pref.strobe));
+      for (const [id, k] of [['dkCBeat', 'cbeat'], ['dkGShift', 'gshift']]) { const b = $(id); if (b) { C(b, 'on', pref[k] === true && !thWhy); DIS(b, !!thWhy); b.setAttribute('aria-pressed', String(pref[k] === true)); } }
       if (document.activeElement !== sa && sa.value !== String(pref.intensity)) sa.value = String(pref.intensity);
       paintRange(sa); T($('dkStrobeVal'), String(pref.intensity));
       // (SHOW FIX 2: the line says what the avatar page really does: flashing, no music heard, off over the camera)
@@ -896,7 +924,8 @@
       // the avatar page tells what it shows (in its answers): when that is not what is picked here (OBS or the app was
       // started again), it is sent again; only from the window that is in charge, and not more than once in 2 s
       const ta = !thWhy && live.on && vt.panel.active && st.maskAck && now() - st.maskAckAt < 3500 ? st.maskAck.theme : null;
-      if (ta && (ta.theme !== pref.theme || ta.strobe !== pref.strobe || ta.intensity !== pref.intensity) && now() - themeSentAt > 2000) sendTheme();
+      const ownWant = pref.own === true && TH && pref.theme !== TH.DEFAULT;
+      if (ta && (ta.theme !== pref.theme || ta.strobe !== pref.strobe || ta.intensity !== pref.intensity || (ta.own === true) !== ownWant || (ta.cbeat === true) !== (pref.cbeat === true) || (ta.gshift === true) !== (pref.gshift === true)) && now() - themeSentAt > 2000) sendTheme();
       // the monitor's stand-in (no fresh small picture): the face's own swatch
       const swEl = $('dkMonSw'), cur = S.mask ? document.querySelector('#maskStyles [data-style="' + S.maskStyle + '"]') : null;
       const bgStand = S.mask ? (cur ? cur.style.background : '') || '#120d0b' : 'linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,.7)), url("assets/ui/' + S.character + '.jpg") center 22% / cover no-repeat';

@@ -318,11 +318,14 @@
     box.appendChild(f); put(box);
     f.src = cfg.url;
   }
+  /** DEC 9: where the show sign is on screen right now (picture px), or null: the overlay's strip goes just under it */
+  function signShown() { const s = G.sign; return s && s.rect && s.drawn && s.shownK > 0.5 ? s.rect : null; }
   function placeOverlay(h, cfg) {
-    const k = scale(), key = [cfg.x, cfg.y, cfg.w, cfg.h, cfg.zoom, k].join('|');
+    const sr = signShown(), k = scale(), key = [cfg.x, cfg.y, cfg.w, cfg.h, cfg.zoom, k, sr ? sr.x + ',' + sr.y + ',' + sr.w + ',' + sr.h : ''].join('|');
     if (key === h.rectKey) return;
+    h.box.style.transition = h.rectKey ? 'top 0.35s ease' : '';      // (the sign came or went: the strip glides to its place, it never jumps)
     h.rectKey = key;
-    const r = VS.overlayRect(cfg);
+    const r = VS.overlayRect(cfg, signShown());
     h.box.style.left = (r.x * k) + 'px'; h.box.style.top = (r.y * k) + 'px'; h.box.style.width = (r.w * k) + 'px'; h.box.style.height = (r.h * k) + 'px';
     h.f.style.width = r.pw + 'px'; h.f.style.height = r.ph + 'px'; h.f.style.transform = 'scale(' + (r.zoom * k) + ')';
     h.rect = r;
@@ -382,7 +385,10 @@
       } else { if (s.el.style.display !== 'none') s.el.style.display = 'none'; moveNames(null); }
     }
     if (hy && G.overlay) {
-      const h = G.overlay, r = G.slotH.step(t, { want: hy.show, busy: VS.anyOf(G.tr, ['countdown']) });
+      // DEC 9: an overlay whose strip is in the top part of the picture (the standard place now) is in the lane of the chat
+      // vote, the boss fight's bars, album eating and the rank banner: it steps aside for them as the sign does (the boss's bar
+      // takes the hype bar's place); put lower by hand it only hides for the countdown, as before
+      const h = G.overlay, topLane = !h.rect || h.rect.y + h.rect.h < 760, r = G.slotH.step(t, { want: hy.show, busy: topLane ? VS.anyOf(G.tr) : VS.anyOf(G.tr, ['countdown']) });
       G.st.overlay = { state: !h.loaded ? 'loading' : r.state, why: r.why };
       placeOverlay(h, hy);
       if (r.k !== h.shownK) { h.shownK = r.k; h.box.style.display = r.k > 0.002 ? 'block' : 'none'; h.box.style.opacity = String(Math.round(r.k * 1000) / 1000); }

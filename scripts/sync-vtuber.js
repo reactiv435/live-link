@@ -38,6 +38,12 @@ const NEVER_EXCEPT = new Set([
   'assets/v9/missiles/sfx/boom-3.mp3',
   'assets/v9/missiles/sfx/boom-4.mp3',
   'assets/v9/missiles/sfx/boom-5.mp3',
+  // 2.6.0 (the Dec 9 show build): the show board's 30 soundboard sounds (the owner's own generations for this show,
+  // VTuber repo docs/licenses/v9-board-sfx.md) and the Abyss Club worlds' four video loops (his AI loops, 720p; the beat layers draw over them)
+  ...['airhorn', 'applause', 'aww', 'bassdrop', 'boing', 'boo', 'buzzer', 'cheer', 'crickets', 'ding', 'drumroll', 'explosion',
+    'fall', 'fart1', 'fart2', 'fart3', 'gasp', 'goat', 'impact', 'kaching', 'laugh', 'ooh', 'revcym', 'rimshot', 'scratch',
+    'scream', 'slide', 'squeak', 'trombone', 'whoosh'].map((n) => 'assets/sfx/' + n + '.mp3'),
+  ...['abyss', 'code', 'helix', 'leviathan'].map((n) => 'mask/v9/worlds/' + n + '-loop.mp4'),
 ]);
 const isNever = (f) => NEVER.test(f) && !NEVER_EXCEPT.has(f);
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');

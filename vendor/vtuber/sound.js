@@ -57,6 +57,19 @@ function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = 
   let meterNames = null;
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const pack = (f) => [r3(f.bass), r3(f.mid), r3(f.high), r3(f.beat), r3(f.kick || 0), r3(f.hit || 0), r3(f.level), r3(f.bright === undefined ? 0.8 : f.bright)];
+  // 3D WORLDS (js/v9/world3d-bus.js, a.fft): the spectrum as 32 bands, 40 Hz .. 14 kHz on a log scale, each the loudest bin of its
+  // band, -85 dB .. -20 dB as 0 .. 99. Sent beside the eight numbers (`b`); a page that does not know it never looks at it.
+  const BANDS = 32, bandsOut = new Array(BANDS).fill(0);
+  function bands(dbs) {
+    const hz = rate / N;
+    for (let i = 0; i < BANDS; i++) {
+      const lo = 40 * Math.pow(350, i / BANDS), hi = 40 * Math.pow(350, (i + 1) / BANDS);
+      const k0 = Math.max(1, Math.floor(lo / hz)), k1 = Math.min(N / 2 - 1, Math.max(k0, Math.ceil(hi / hz) - 1));
+      let top = -160; for (let k = k0; k <= k1; k++) if (dbs[k] > top) top = dbs[k];
+      bandsOut[i] = Math.max(0, Math.min(99, Math.round((top + 85) / 65 * 99)));
+    }
+    return bandsOut.slice();
+  }
 
   function push(v) { ring[written % RING] = v; written++; }
   function onData(d) {
@@ -122,7 +135,7 @@ function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = 
         for (let i = 0; i < N; i++) { const v = from + i < 0 ? 0 : ring[(from + i) % RING]; frame[i] = v; if (i >= N - 800) sq += v * v; }
         if (Math.sqrt(sq / 800) > 0.0006) S.pcLoudAt = now;           // above about -64 dB: something is playing
         const f = an.push(spectrumDb(frame, db, re, im));
-        if (S.src === 'pc') onAudio({ t: 'mask-audio', s: 'pc', f: pack(f) });
+        if (S.src === 'pc') onAudio({ t: 'mask-audio', s: 'pc', f: pack(f), b: bands(db) });
         nextEnd += hop;
       }
     }

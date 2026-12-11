@@ -1,0 +1,167 @@
+{
+ "whale.glb": {
+  "faces": 40000,
+  "bboxMin": [
+   -0.3639,
+   -0.2927,
+   -0.5
+  ],
+  "bboxMax": [
+   0.3639,
+   0.2927,
+   0.5
+  ],
+  "bytes": 1583340,
+  "notes": "Meshy humpback. Nose +Z, up +Y, length(Z)=1. Body is banana-curved (tail flukes raised, at -Z end, y~+0.2); long pectoral fins hang down/out (x to +-0.36, y to -0.29). Blowhole approx z=+0.30, y=+0.10 (estimate from preview). Base colour texture 1024 JPEG only."
+ },
+ "shark.glb": {
+  "faces": 14000,
+  "bboxMin": [
+   -0.3276,
+   -0.2033,
+   -0.5
+  ],
+  "bboxMax": [
+   0.3276,
+   0.2033,
+   0.5
+  ],
+  "bytes": 662012,
+  "notes": "Meshy great white, mouth slightly open. Nose +Z, up +Y, length=1. Dorsal fin approx z=+0.05, top y=+0.20; pectorals to x=+-0.33; eyes approx z=+0.42. Tail (vertical caudal fin) at -Z. 1024 base colour."
+ },
+ "fish.glb": {
+  "faces": 700,
+  "bboxMin": [
+   -0.1107,
+   -0.201,
+   -0.5
+  ],
+  "bboxMax": [
+   0.1107,
+   0.201,
+   0.5
+  ],
+  "bytes": 55068,
+  "notes": "Meshy fusilier, silver with crimson stripe/tail. Nose +Z, up +Y, length=1, 700 tris, 256 base colour. For thin-instanced schools."
+ },
+ "manta.glb": {
+  "faces": 8000,
+  "bboxMin": [
+   -0.5995,
+   -0.2322,
+   -0.5
+  ],
+  "bboxMax": [
+   0.5995,
+   0.2322,
+   0.5
+  ],
+  "bytes": 360564,
+  "notes": "Meshy manta. Nose (cephalic lobes) +Z, up +Y, length=1 incl. the whip tail (-Z); wings x to +-0.60. Source was pitched ~35 deg; levelled by eye. 512 base colour."
+ },
+ "jelly.glb": {
+  "faces": 6976,
+  "bboxMin": [
+   -0.244,
+   -0.5,
+   -0.2442
+  ],
+  "bboxMax": [
+   0.244,
+   0.5,
+   0.2442
+  ],
+  "bytes": 537688,
+  "notes": "Meshy jellyfish. Bell up +Y, HEIGHT(Y)=1 (bell top y=+0.5, bell rim approx y=+0.33, tentacles/oral arms down to y=-0.5). Thin tentacles are coarse at 7k tris. 512 base colour."
+ },
+ "octopus.glb": {
+  "faces": 14000,
+  "bboxMin": [
+   -0.5,
+   -0.0994,
+   -0.4585
+  ],
+  "bboxMax": [
+   0.5,
+   0.0994,
+   0.4585
+  ],
+  "bytes": 819516,
+  "notes": "Meshy octopus, crimson, flat star pose. Body bulge up +Y (thin: y +-0.10), arms spread in XZ, max horizontal extent(X)=1. Mantle sac points toward -Z, eyes on top near z=-0.15; arms radiate mostly toward +Z and +-X. Underside (suckers) faces -Y. 1024 base colour."
+ },
+ "train.glb": {
+  "faces": 15999,
+  "bboxMin": [
+   -0.096,
+   -0.1237,
+   -0.5
+  ],
+  "bboxMax": [
+   0.096,
+   0.1237,
+   0.5
+  ],
+  "bytes": 818352,
+  "notes": "Meshy metro car (cab at both ends). Nose +Z, up +Y, length=1 (x +-0.096, y +-0.124: i.e. ~19% wide, 25% tall of its length; wheels at the bottom y=-0.124). Base colour 1024 (crimson strips are painted in the base colour; the model had no usable separate emissive)."
+ },
+ "station.glb": {
+  "faces": 60184,
+  "objects": {
+   "st_floor": 13,
+   "st_wall": 3319,
+   "st_ribs": 18094,
+   "st_lamps": 2406,
+   "st_rails": 3222,
+   "st_bench": 3888
+  },
+  "bytes": 2344472,
+  "notes": "Blender procedural, metres, track along +Z, rail-top y=0, hall z -30..+30, round portals (r 3.2, centre y 1.6) + 10 m tunnel stubs at both ends (z +-30..+-40). Platform edge x=+-2.1, top y=1.1, walls x=+-7.1, vault springing y=4.5, apex y=8.5, coffered with ribs every 4 m (z=-30+4k). Columns x=+-4.4 at z=-26+8k (flipped sign after the 180 turn is symmetric). Pendant lamps x=+-2.95, y~5.25, every 4 m. Objects: st_floor, st_wall, st_ribs (chrome: arch ribs, columns, cornice, portal rings, lamp hoods/rods), st_lamps (pendant tubes, cove strips at y~4.6, platform-edge strips at x=+-2.34..2.5), st_rails (rails+sleepers), st_bench. Smart-project UVs, sharp edges split at 38 deg, faces verified facing the hall interior with backface culling. No materials/textures."
+ },
+ "tubeparts.glb": {
+  "faces": 4424,
+  "objects": {
+   "rib": 4060,
+   "glass": 96,
+   "rails": 268
+  },
+  "bytes": 230924,
+  "rib_bbox_gltf": [
+   [
+    -1.14,
+    -1.14,
+    -0.06
+   ],
+   [
+    1.14,
+    1.14,
+    0.06
+   ]
+  ],
+  "glass_bbox_gltf": [
+   [
+    -1.0,
+    -1.0,
+    -0.0
+   ],
+   [
+    1.0,
+    1.0,
+    1.0
+   ]
+  ],
+  "rails_bbox_gltf": [
+   [
+    -0.39,
+    -0.72,
+    -0.0
+   ],
+   [
+    0.39,
+    -0.64,
+    1.0
+   ]
+  ],
+  "notes": "Unit tunnel parts, no materials. rib: I-beam ring, inner radius 1.0 around Z, z +-0.06, radial 1.0..1.14, 64 bolt heads, walkway chord at y=-0.72. glass: cylinder r=1, z 0..1, 48 sides, outward normals, UV u around (0..1) / v along. rails: two rails (x=+-0.224) + 5 sleepers for z 0..1, on y=-0.72."
+ },
+ "_conventions": "All bbox values in glTF coordinates (+Y up, nose/travel +Z). Babylon LH loader maps glTF (x,y,z) -> (-x,y,z), so +Z stays +Z."
+}

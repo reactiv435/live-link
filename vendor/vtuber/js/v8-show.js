@@ -109,7 +109,7 @@
     { id: 'colour', title: 'His colour', question: 'What colour should he be?', options: [{ label: 'Hot Pink', words: ['pink', 'hot pink'], action: { colour: '#ff2d95' } }, { label: 'Gold', words: ['gold', 'yellow'], action: { colour: '#ffb224' } }, { label: 'Ember', words: ['ember', 'orange'], action: { colour: '#ff5a1f' } }, { label: 'Crimson', words: ['crimson', 'red'], action: { colour: '#e01f3d' } }], seconds: 30 },
     { id: 'power', title: 'Which move next', question: 'Which move next?', options: [{ label: 'Goo', action: { puppet: 'goo' } }, { label: 'Fire', action: { puppet: 'fire' } }, { label: 'Melt', action: { puppet: 'melt' } }, { label: 'Crack', action: { puppet: 'crack' } }], seconds: 25 },
   ];
-  const OVER = { shrink: { zoom: 0.2, secs: 20 }, huge: { zoom: 1.7, secs: 20 }, colour: { secs: 60 } };
+  const OVER = { shrink: { zoom: 0.2, secs: 20 }, huge: { zoom: 1.7, secs: 20 }, colour: { secs: 60 }, pick: { secs: 90 } };
   /** a question he typed himself: two to four plain answers, no action (a poll only) */
   function customVote(question, options) {
     const tidy = (s, n) => String(s == null ? '' : s).normalize('NFKC').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -144,6 +144,8 @@
     const boss = E.VTBoss ? E.VTBoss.create({ seed, params: bossParams || undefined }) : null;
     const trig = E.VTFaceTriggers ? E.VTFaceTriggers.create({ bsNames }) : null;
     const votes = E.VTVotes ? E.VTVotes.create({ seed }) : null;
+    // DEC 9: the question pool (js/v8/vote-pool.js) and "Whose song is up next?" (js/v8/song-next.js); either may be missing (old pages)
+    const POOL = E.VTVotePool || null, SN = E.VTSongNext || null;
     const sched = E.VTVotes ? E.VTVotes.scheduler({ every: 240, first: 90 }) : null;
     const puppets = E.VTHandPuppets ? E.VTHandPuppets.create({ sourceMirrored: false }) : null;
     const ear = createEar();
@@ -157,6 +159,8 @@
       move: {}, queue: [], acts: [], comments: [], lastChatAt: -1e9, lastGiftAt: -1e9, perViewer: new Map(), giftFlip: false,
       bs: null, vs: null, voteDef: null, note: '', noteAt: -1e9, t: 0, lastFight: null, counts: { chatMoves: 0, giftMoves: 0, votes: 0, taps: 0, trig: {} },
       viewers: new Map(),
+      // DEC 9: what a "pick" vote may offer (the page's own lists), and the song-next round trip with LIVE Link
+      picks: { world: [], look: [], power: [] }, sn: { ask: null, askAt: -1e9, n: 0, move: null }, voteType: '',
       // album eating: the songs seen on air (id -> { title, cover }), the ids already eaten, the eat in progress
       songs: new Map(), eaten: new Map(), owed: new Map(), finSeen: [], eat: null, eatAt: -1e9, showN: 0, lastId: null, offAt: -1e9,
     };
@@ -231,7 +235,9 @@
       if (HAND_MOVES.includes(c.action) || c.action === 'charge') return handMove(c, t);
       if (c.action === 'fight') return startFight(t, 'button');
       if (c.action === 'stop') { if (boss && boss.stop(t)) { note('Fight called off.', t); return true; } return false; }
+      if (c.action === 'vote' && typeof c.type === 'string' && !c.custom) return startType(c.type, t);      // DEC 9: startVote(type) from the board
       if (c.action === 'vote') return startVote(c.custom ? customVote(c.custom.question, c.custom.options) : VOTES.find((v) => v.id === c.id) || null, t);
+      if (c.action === 'vote-settle') { const r = votes && votes.settle(Number(c.i), t); if (r) note(r.n ? r.n + ' called it: ' + r.label + '.' : 'Nobody called it: ' + r.label + '.', t); return !!r; }
       if (c.action === 'vote-stop') { if (votes && votes.active) { votes.cancel(t); return true; } return false; }
       return false;
     }
@@ -250,17 +256,93 @@
     function startVote(def, t) {
       if (!votes || !S.cfg.on || votes.active || busyFight()) return false;
       if (S.cfg.cam) { note('Votes rest in camera mode.', t); return false; }      // (the vote's panel is the Mask's)
-      if (!def) def = votes.pickRandom(VOTES, { songPlaying: songBlocks(t), fight: busyFight() });
-      if (!def || (def.needsNoSong && songBlocks(t))) { if (def) note('That vote waits until the song is over.', t); return false; }
-      const ok = votes.start({ id: def.id, question: def.question, options: def.options, seconds: voteSeconds || def.seconds || 30 }, t);
-      if (ok) { S.voteDef = def; S.counts.votes++; }
+      if (!def) {      // the "random vote" switch: the show's own votes and (DEC 9) the new families, each no more often than its `every`
+        const list = VOTES.concat(POOL ? POOL.ROTATION : []);
+        const pick = votes.pickRandom(list, { songPlaying: songBlocks(t), fight: busyFight(), t, song: S.songOn, can: canRotate });
+        if (!pick) return false;
+        return pick.family ? startType(pick.id, t) : startVote(pick, t);
+      }
+      if (def.needsNoSong && songBlocks(t)) { note('That vote waits until the song is over.', t); return false; }
+      const seconds = def.kind && def.kind !== 'poll' ? def.seconds || 30 : voteSeconds || def.seconds || 30;
+      const ok = votes.start(Object.assign({}, def, { seconds }), t);
+      if (ok) { S.voteDef = def; S.counts.votes++; votes.ran(def.family || def.id, t); }
       return ok;
+    }
+    // ---- DEC 9: a vote by its TYPE (VTVotePool.TYPES, or an old vote's id): the board's one-tap buttons and the rotation
+    const canRotate = (d) => (d.family === 'song-next' ? !!(SN && freshShow(S.t)) : d.family === 'pick' ? pickOptions(d.what, true).length >= 2 : true);
+    function pickOptions(what, peek) {
+      const l = (S.picks[what] || []).slice();
+      if (peek) return l;
+      for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(votes.rnd() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+      return l.slice(0, 4);
+    }
+    function startType(type, t) {
+      if (!votes || !S.cfg.on || votes.active || busyFight()) return false;
+      if (S.cfg.cam) { note('Votes rest in camera mode.', t); return false; }
+      const old = VOTES.find((v) => v.id === type);
+      if (old) return startVote(old, t);
+      if (type === 'random') return startVote(null, t);
+      if (!POOL) return false;
+      let def = null;
+      if (type === 'song-next') return askSongNext(t);
+      if (type === 'rate' || type === 'verdict' || type === 'predict' || type === 'trivia') def = POOL.draw(type, votes.rnd);
+      else if (type === 'genre') {
+        const g = S.show && S.show.song && S.show.song.genre;
+        def = (g && POOL.genreGuess(g, votes.rnd)) || POOL.draw('predict', votes.rnd, (d) => /genre/i.test(d.id + ' ' + d.question));
+      } else if (/^pick-(world|look|power)$/.test(type)) {
+        const what = type.slice(5), opts = pickOptions(what);
+        if (opts.length < 2) { note(what === 'world' ? 'No worlds to pick from yet.' : what === 'look' ? 'No looks to pick from yet.' : 'No hand powers to pick from yet.', t); return false; }
+        def = { id: type, kind: 'pick', question: POOL.pickQuestion(what, votes.rnd), seconds: 30, options: opts.map((o) => ({ label: o.label, words: [], action: { [what === 'world' ? 'bg' : what === 'look' ? 'style' : 'power']: o.ref } })) };
+      }
+      if (!def) return false;
+      return startVote(Object.assign({}, def, { family: type }), t);
+    }
+    /** "Whose song is up next?": ask LIVE Link (through the window) for the free songs of the artists in the LIVE */
+    function askSongNext(t) {
+      if (!SN) return false;
+      if (!freshShow(t)) { note('Song votes need LIVE Link linked to the show.', t); return false; }
+      if (S.sn.ask && t - S.sn.askAt < SN.ASK_WAIT) return false;
+      S.sn.n++; S.sn.ask = 'sn' + S.sn.n + '-' + Math.floor(votes.rnd() * 1e6).toString(36); S.sn.askAt = t;
+      note('Finding the artists in the LIVE...', t);
+      return true;
+    }
+    /** LIVE Link's answers (mask-page hands its 'songnext' events here): the candidates, then the move's outcome */
+    function songNext(ev, t) {
+      if (!SN || !ev || typeof ev !== 'object') return false;
+      if (ev.phase === 'candidates') {
+        if (!S.sn.ask || ev.ask !== S.sn.ask) return false;
+        S.sn.ask = null;
+        if (ev.error) { note(SN.lineFor(ev.error), t); return false; }
+        const picks = SN.pick(ev.candidates, votes.rnd);
+        if (!picks) { note('A song vote needs 2 artists in the LIVE with free songs waiting (found ' + (Number(ev.present) || 0) + ').', t); return false; }
+        const ok = startVote(Object.assign(SN.voteDef(picks, SN.voteId(votes.rnd)), { family: 'song-next' }), t);
+        if (ok) votes.ran('song-next', t);
+        return ok;
+      }
+      if ((ev.phase === 'moved' || ev.phase === 'refused') && S.sn.move && ev.vote === S.sn.move.vote && S.sn.move.state === 'pending') {
+        S.sn.move.state = ev.phase; S.sn.move.line = ev.phase === 'refused' ? SN.lineFor(ev.status) : '';
+        note(ev.phase === 'moved' ? 'Chat picked the next song: ' + S.sn.move.label + '.' : S.sn.move.line, t);
+        return true;
+      }
+      return false;
+    }
+    /** the pick lists (the page's own): { world: [{ label, ref }], look: [...], power: [...] } */
+    function setPicks(p) {
+      if (!p || typeof p !== 'object') return;
+      for (const k of ['world', 'look', 'power']) if (Array.isArray(p[k])) S.picks[k] = p[k].filter((o) => o && typeof o.label === 'string' && o.label && o.ref != null).slice(0, 24).map((o) => ({ label: String(o.label).slice(0, 22), ref: String(o.ref).slice(0, 60) }));
     }
     function applyVote(action, label, t) {
       if (action === 'boss') { if (!startFight(t, 'vote')) note('Chat voted for a fight, but a song is on air.', t); }
       else if (action === 'shrink' || action === 'huge') S.acts.push({ do: 'over', zoom: OVER[action].zoom, secs: OVER[action].secs });
       else if (action && typeof action === 'object' && typeof action.colour === 'string') S.acts.push({ do: 'over', colour: action.colour, secs: OVER.colour.secs });
       else if (action && typeof action === 'object' && MOVES.includes(action.puppet)) S.queue.push({ at: t + 1.2, move: action.puppet });
+      else if (action && typeof action === 'object' && typeof action.bg === 'string') S.acts.push({ do: 'over', bg: action.bg, secs: OVER.pick.secs });       // DEC 9: chat picks the world
+      else if (action && typeof action === 'object' && typeof action.style === 'string') S.acts.push({ do: 'over', style: action.style, secs: OVER.pick.secs });      // ... the look
+      else if (action && typeof action === 'object' && typeof action.power === 'string') {      // ... the next hand power
+        if (MOVES.includes(action.power)) S.queue.push({ at: t + 1.2, move: action.power });
+        else if (GALAXY_MOVES.includes(action.power)) S.acts.push({ do: 'galaxy', name: action.power });
+        else S.acts.push({ do: 'power', name: action.power });
+      }
       if (label) note('Chat voted: ' + label + '.', t);
     }
 
@@ -295,6 +377,9 @@
     }
     // ---- V9: out of his mouth. Never while the Visualizer hides the face (there is no mouth to fire from); camera mode always has his real one.
     const faceHidden = () => S.cfg.viz && !S.cfg.cam;
+    const FREE_HYPER_COOL = 6;
+    // DEC 10: and in the Mask's world too (js/mask-page.js draws it over the Mask's picture), when the page asks for it (cfg.worldBeam === true; until then the Mask's hyper beam stays a fight move, as it was) and the Visualizer does not hide the face
+    const freeHyper = () => !!(boss && boss.phase === 'idle' && S.cfg.on && (S.cfg.cam === true || (S.cfg.worldBeam === true && !S.cfg.viz)));
     function mouthMove(name, how, t) {
       if (!boss || !S.cfg.on) return false;
       const Y = S.hy;
@@ -302,7 +387,11 @@
         if (Y.at === null || Y.auto) return false;
         return fireHyper(Math.max(HYPER_MIN, clamp((t - Y.at) / HYPER_TIME, 0, 1)), t);      // (SHOW FIX 5: a quick tap = the small beam)
       }
-      if (boss.phase !== 'fight') return false;
+      // DEC 9, item 7: in camera mode (his plain camera + the overlay) the hyper beam is his outside a fight too: the same
+      // hold-to-charge, out of his tracked mouth (js/v9/boss-cam.js draws it); nothing is hit, no bar moves. 6 s until the next.
+      const free = freeHyper();
+      if (boss.phase !== 'fight' && !(free && name === 'hyper')) return false;
+      if (free) { if (Y.at !== null || t - Y.firedAt < FREE_HYPER_COOL) return false; Y.at = t; Y.auto = how === 'tap'; Y.charge = 0; return true; }
       if (faceHidden()) { note('Not while the Visualizer hides the face.', t); return false; }
       if (name === 'mouth') { if (!boss.special('mouth', t, clamp((S.jaw - 0.08) / 0.35, 0, 1))) return false; S.mouthN++; return true; }
       if (Y.at !== null || t - Y.firedAt < boss.params.hyper.cooldown) return false;
@@ -311,8 +400,9 @@
     }
     function fireHyper(power, t) {
       const Y = S.hy; Y.at = null; Y.charge = 0;
-      if (!boss.special('hyper', t, power)) return false;
-      Y.firedAt = t; Y.power = power;
+      const free = freeHyper();
+      if (!free && !boss.special('hyper', t, power)) return false;
+      Y.firedAt = t; Y.power = power; Y.free = free; if (free) S.freeHypers = (S.freeHypers || 0) + 1;
       return true;
     }
     function fireLaser(power, t) {
@@ -447,7 +537,7 @@
         return { v4: true };
       }
       if (ev.type === 'comment') {
-        if (votes && votes.active && votes.cast(who.id, ev.text, t) >= 0) return { v4: false };
+        if (votes && votes.active && votes.cast({ id: who.id, name: who.name }, ev.text, t) >= 0) return { v4: false };
         const w = chatWord(ev.text);
         if (w) {
           if (S.cfg.chat && !S.cfg.cam && !inFight && chatAllowed(who.id, t)) {      // (fix round S1: never in a fight, where Goo / Fire head are HIS attacks on chat)
@@ -510,9 +600,9 @@
         let a = null;
         if (S.a && t - S.faceAt < 0.5) { a = S.a; if (S.fired.shock || S.fired.scream) { a = Object.assign({}, a, { shockwave: Object.assign({}, a.shockwave, { fired: S.fired.shock }), scream: Object.assign({}, a.scream, { fired: S.fired.scream }) }); } else if ((a.shockwave && a.shockwave.fired) || (a.scream && a.scream.fired)) a = Object.assign({}, a, { shockwave: Object.assign({}, a.shockwave, { fired: false }), scream: Object.assign({}, a.scream, { fired: false }) }); }
         S.fired.shock = S.fired.scream = false;
-        { const Y = S.hy; if (Y.at !== null) { if (boss.phase !== 'fight' || faceHidden()) { Y.at = null; Y.charge = 0; } else { Y.charge = clamp((t - Y.at) / HYPER_TIME, 0, 1); if (Y.charge >= 1 && (Y.auto || t - Y.at >= HYPER_TIME + HYPER_HOLD)) fireHyper(1, t); } } }
+        { const Y = S.hy; if (Y.at !== null) { if ((boss.phase !== 'fight' && !freeHyper()) || faceHidden()) { Y.at = null; Y.charge = 0; } else { Y.charge = clamp((t - Y.at) / HYPER_TIME, 0, 1); if (Y.charge >= 1 && (Y.auto || t - Y.at >= HYPER_TIME + HYPER_HOLD)) fireHyper(1, t); } } }
         const bs = noCrowd(boss.step(t, a)); S.bs = bs;
-        bs.v9 = { cam: S.cfg.cam, song: song, charge: S.hm.charge, charging: S.hm.charging, src: S.hm.src, firedAge: t - S.hm.firedAt, power: S.hm.power, swatAge: t - S.hm.swatAt, hyper: { charge: S.hy.at !== null ? S.hy.charge : 0, charging: S.hy.at !== null, firedAge: t - S.hy.firedAt, power: S.hy.power, fizzleAge: t - S.hy.fizzleAt }, jaw: S.jaw };      // V9: what the camera-mode fight draws besides the engine's state
+        bs.v9 = { cam: S.cfg.cam, song: song, charge: S.hm.charge, charging: S.hm.charging, src: S.hm.src, firedAge: t - S.hm.firedAt, power: S.hm.power, swatAge: t - S.hm.swatAt, hyper: { free: freeHyper() || (S.hy.free === true && boss.phase === 'idle'), world: S.cfg.cam !== true && S.cfg.worldBeam === true, charge: S.hy.at !== null ? S.hy.charge : 0, charging: S.hy.at !== null, firedAge: t - S.hy.firedAt, power: S.hy.power, fizzleAge: t - S.hy.fizzleAt }, jaw: S.jaw };      // V9: what the camera-mode fight draws besides the engine's state
         for (const e of bs.events || []) { if (e.type === 'fight-end') { S.lastFight = { winner: e.winner, reason: e.reason, length: Math.round(e.length || 0), at: t }; note(e.winner === 'boss' ? 'You won the fight.' : e.winner === 'chat' ? 'Chat won the fight.' : e.reason === 'song' ? 'The fight ended: a song went on air.' : 'Fight called off.', t); } }
         mask.boss(bs.phase === 'idle' || S.cfg.cam ? null : bs);      // (V9 camera mode: the fight is drawn on his real face by js/v9/boss-cam.js, not by the Mask)
       }
@@ -521,8 +611,17 @@
         if (sched && sched.due(t, { on: on && S.cfg.rand && !S.cfg.cam, busy: votes.active || busyFight() })) startVote(null, t);
         if (!on && votes.active) votes.cancel(t);
         const v = votes.step(t); S.vs = v;
-        for (const e of v.events || []) if (e.type === 'vote-end') applyVote(e.action, e.winner >= 0 ? e.label : '', t);
-        mask.vote(v.active || v.result ? v : null);
+        for (const e of v.events || []) {
+          if (e.type !== 'vote-end') continue;
+          if (e.kind === 'song-next') { const m = SN && SN.moveOf(e); S.sn.move = m ? Object.assign(m, { state: 'pending', label: e.label, at: t }) : null; if (!m) note('No votes: the queue stays as it is.', t); continue; }
+          if (e.kind === 'rate') { if (e.total) note('Chat rated it ' + e.avg + '/10 (' + e.total + ' scores).', t); continue; }
+          if (e.kind === 'trivia' || e.kind === 'predict') continue;
+          applyVote(e.action, e.winner >= 0 ? e.label : '', t);
+        }
+        if (SN && S.sn.ask && t - S.sn.askAt > SN.ASK_WAIT) { S.sn.ask = null; note(SN.lineFor('offline'), t); }
+        if (S.sn.move && S.sn.move.state === 'pending' && t - S.sn.move.at > 30) { S.sn.move.state = 'refused'; S.sn.move.line = SN.lineFor('offline'); }
+        if (v.kind === 'song-next' && v.result && S.sn.move) v.move = { state: S.sn.move.state, line: S.sn.move.line || '' };
+        mask.vote(v.active || v.result || v.shout ? v : null);
       }
       // the hand puppets (the hand model runs slower than the picture: a quiet moment is filled in, so they poof away)
       if (puppets && t - S.handsStepAt > 0.12) stepHands(t);
@@ -556,7 +655,10 @@
         hype: S.hypeRank, moves: mv, attack: f,
         fight: bs && bs.phase !== 'idle' ? { phase: bs.phase, boss: Math.round(bs.boss.hp * 100), chat: Math.round(bs.chat.hp * 100), stage: bs.boss.stage, left: Math.round(bs.fightLeft || 0), tappers: bs.chat.tappers || 0, winner: bs.ending ? bs.ending.winner : undefined } : null,
         lastFight: S.lastFight && t - S.lastFight.at < 600 ? { winner: S.lastFight.winner, reason: S.lastFight.reason, length: S.lastFight.length } : null,
-        vote: v && (v.active || v.result) ? { active: !!v.active, id: v.id, question: v.question, left: Math.ceil(v.left || 0), total: v.total, lead: v.active ? (v.options.find((o) => o.leading) || {}).label || '' : v.result && v.result.winner >= 0 ? v.result.label : '' } : null,
+        vote: v && (v.active || v.result) ? { active: !!v.active, id: v.id, kind: v.kind || 'poll', question: v.question, left: Math.ceil(v.left || 0), total: v.total, avg: v.kind === 'rate' ? v.avg || 0 : undefined, lead: v.active ? (v.options.find((o) => o.leading) || {}).label || '' : v.result && v.result.winner >= 0 ? v.result.label : '' } : null,
+        // DEC 9: the window turns these into LIVE Link requests (host-req 'songnext-candidates' / 'songnext-move'); a prediction he can settle
+        songNext: S.sn.ask || (S.sn.move && S.sn.move.state === 'pending') ? { ask: S.sn.ask || '', move: S.sn.move && S.sn.move.state === 'pending' ? { vote: S.sn.move.vote, song: S.sn.move.song } : null } : null,
+        predict: (() => { const p = votes && votes.pendingPrediction(t); return p ? { question: p.question, labels: p.labels } : null; })(),
         puppets: S.p ? { angel: !!S.p.angel.on, devil: !!S.p.devil.on } : null, handsSeen: t - S.handsAt < 1.5,
         face: t - S.faceAt < 1, note: t - S.noteAt < 8 ? S.note : '', counts: S.counts,
       };
@@ -573,9 +675,9 @@
       return { state, reason, busy: !!e, eaten: !!(air && S.eaten.has(idOf(air))) };
     }
     return {
-      settings(c) { if (!c || typeof c !== 'object') return; for (const k of ['on', 'chat', 'hands', 'rand', 'swap', 'orbit', 'fightSong', 'cam', 'handMoves', 'viz']) if (typeof c[k] === 'boolean') S.cfg[k] = c[k]; if (puppets && puppets.setSourceMirrored) puppets.setSourceMirrored(S.cfg.swap);      // (swap: the angel showed on his left hand)
+      settings(c) { if (!c || typeof c !== 'object') return; for (const k of ['on', 'chat', 'hands', 'rand', 'swap', 'orbit', 'fightSong', 'cam', 'handMoves', 'viz', 'worldBeam']) if (typeof c[k] === 'boolean') S.cfg[k] = c[k]; if (puppets && puppets.setSourceMirrored) puppets.setSourceMirrored(S.cfg.swap);      // (swap: the angel showed on his left hand)
         if (!S.cfg.on || S.cfg.cam) { for (const m of MOVES) releaseMove(m, S.t); S.queue = []; } if (S.cfg.cam && votes && votes.active) votes.cancel(S.t); },
-      cmd, setShow, ear: (v, s, t) => ear.push(clamp(Number(v) || 0, 0, 1), s, t), event, face, mic, hands, step, status,
+      cmd, setShow, songNext, setPicks, ear: (v, s, t) => ear.push(clamp(Number(v) || 0, 0, 1), s, t), event, face, mic, hands, step, status,
       /** V9 FIX, Dec 4 (final review I-2): the page says whether gifts may still queue a puppet move (false while Gift missiles is on). Chat words, keys and pads: as ever */
       giftMoves(on) { S.noGiftMoves = on === false; return !S.noGiftMoves; },
       takeActs() { const a = S.acts; S.acts = []; return a; },

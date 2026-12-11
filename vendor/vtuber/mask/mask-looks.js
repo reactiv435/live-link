@@ -53,6 +53,9 @@
   // dark, a light crossing the face, glow); uHyW = (the front 0..1 or -1, how it crosses, lift, on); uHyP = (shards open, the light's
   // height, held breath, spare); uHyC = what burns, uHyC2 = the gold
   uniform vec4 uHyA, uHyB, uHyA2, uHyB2, uHyW, uHyP; uniform vec3 uHyC, uHyC2;
+  // DEC 9 HANDS v2 (js/v9/fx-hand-powers.js lights(); uHL[i].w = 0 = nothing changes): up to 4 lights of his hand powers fall on the face.
+  // uHL = (x, y in the frame: x -uHLA..uHLA, y -1..1; reach; strength), uHLc = their colours
+  uniform vec4 uHL[4]; uniform vec3 uHLc[4]; uniform float uHLA;
   float hyFront(vec3 at, out float band) {
     band = 0.0; if (uHyW.x < 0.0) return 1.0;
     float kd = uHyW.y, d;
@@ -802,6 +805,12 @@
     vec3 heatCol = ht > 0.6 ? mix(vec3(1.0, 0.62, 0.16), vec3(1.0, 0.96, 0.90), (ht - 0.6) / 0.4) : mix(CRIM, vec3(1.0, 0.62, 0.16), ht / 0.6);
     col = mix(col, heatCol * (lum * 2.6 + 0.14), clamp(uRainbow * 1.6, 0.0, 1.0));
     if (uMode == 1) col *= 1.0 - smoothstep(0.0, 0.35, uViz);
+    for (int i = 0; i < 4; i++) {      // DEC 9 HANDS v2: his hands' fire and light fall on the face (the side that faces them, falling off with distance)
+      if (uHL[i].w <= 0.0) continue;
+      vec2 sp = clip.xy / clip.w; sp.x *= uHLA; vec2 dl = uHL[i].xy - sp; float q = dot(dl, dl) / (uHL[i].z * uHL[i].z), fall = 1.0 / (1.0 + q * 4.0);
+      float lam = 0.25 + 0.75 * max(dot(Nw, normalize(vec3(dl, 0.22))), 0.0);
+      col += uHLc[i] * (uHL[i].w * fall * lam * (0.9 + 0.6 * line + 0.4 * rim)) * (uMode == 1 ? 0.3 : 1.0);
+    }
     float spv = uVizFa == 0 && uVizK >= 1.0 ? sp : step(0.955, fract(aRnd.x * 7.31 + aRnd.w * 3.77)) * (uHigh * uSparkle + 2.5 * uPulse) * (0.5 + 0.5 * sin(t * (9.0 + aRnd.y * 14.0) + aRnd.z * 60.0)) * 0.55 * min(1.0, dot(vcol, vcol) * 2.0);
     vec3 vizCol = (vcol + uAccent * spv * 1.6) * (0.7 + 0.5 * aRnd.x) * (1.0 + 0.55 * uPulse) + impCol * 2.5 + uAccent * tapRing;
     col = mix(col, vizCol, vm);
@@ -1147,9 +1156,15 @@
 
   function create(G, core) {
     const gl = G.gl, M = core.mesh, nF = M.nFine;
-    const progs = { chrome: G.program(FACE_VS, CHROME_FS), obsidian: G.program(FACE_VS, OBS_FS), clay: G.program(FACE_VS, CLAY_FS), occlude: G.program(FACE_VS, OCCLUDE_FS) };
-    progs.skin = G.program(FACE_VS, SKIN_FS);
-    const pEye = G.program(EYE_VS, EYE_FS), pMouth = G.program(MOUTH_VS, MOUTH_FS), pPart = G.program(PART_VS, PART_FS), pPart2 = G.program(PART2_VS, PART_FS), pFx = G.program(FXP_VS, PART_FS), pBg = G.program(G.FS_TRI, BG_FS);
+    // DEC 9 HANDS v2: the hand lights (uHL*) are compiled into the face shaders and sent only on a page that has the hand powers
+    // (js/v9/fx-hand-powers.js); without them the shader texts and the graphics calls are the old ones to the byte (off = no change)
+    const HL_ON = !!root.VTHandPowersFx;
+    const hlCut = (s) => (HL_ON ? s : s.replace(/\n  \/\/ DEC 9 HANDS v2 \(js[^\n]*\n[^\n]*\n  uniform vec4 uHL\[4\];[^\n]*/g, '').replace(/\n    for \(int i = 0; i < 4; i\+\+\) \{      \/\/ DEC 9 HANDS v2[\s\S]*?\n    \}(?=\n)/g, ''));
+    const prog = (v, f) => G.program(hlCut(v), hlCut(f));
+    const hlU = (q, X) => (HL_ON ? q.uv('uHL', 4, X ? X.pos : HL0).uv('uHLc', 3, X ? X.col : HLC0).u('uHLA', G.W / G.H) : q);
+    const progs = { chrome: prog(FACE_VS, CHROME_FS), obsidian: prog(FACE_VS, OBS_FS), clay: prog(FACE_VS, CLAY_FS), occlude: prog(FACE_VS, OCCLUDE_FS) };
+    progs.skin = prog(FACE_VS, SKIN_FS);
+    const pEye = prog(EYE_VS, EYE_FS), pMouth = prog(MOUTH_VS, MOUTH_FS), pPart = prog(PART_VS, PART_FS), pPart2 = prog(PART2_VS, PART_FS), pFx = prog(FXP_VS, PART_FS), pBg = prog(G.FS_TRI, BG_FS);
     // ---- the face mesh
     const bPos = G.buffer(core.pos, true), bNrm = G.buffer(core.nrm, true), bAct = G.buffer(core.act, true), bRest = G.buffer(M.rest);
     const mask4 = new Float32Array(nF * 4), mask2 = new Float32Array(nF * 2);
@@ -1313,6 +1328,7 @@
 
     // ---- HEAD options (V4-MASK.md, "Head options"): point sets fixed in head space round the face, so it reads as a head
     // made of particles and not a front mask. Units: his eye distance = 1; eyes at y = 0; +z toward the camera.
+    const HL0 = new Float32Array(16), HLC0 = new Float32Array(12);      // DEC 9 HANDS v2: no hand lights
     const HEADS = { none: [], head: ['skull'], hair: ['skull', 'hair'], horns: ['skull', 'horns'], flames: ['skull', 'flames'], demon: ['skull', 'horns', 'embers'] };
     const headSets = {};
     function buildHeadSet(kind) {
@@ -1521,14 +1537,15 @@
       // V9 (mask-v9.js; S.v9 not given = nothing changes): a style drawn on top of this look. fade = how much of the classic face
       // is still shown, solo = none of it (its points are not drawn at all), back = the camera steps back, render = the style itself
       const V9 = S.v9 || null; let gainK = 1;
+      let HLX = null; try { HLX = S.hfx && typeof S.hfx.lights === 'function' ? S.hfx.lights() : null; } catch (e) { HLX = null; }      // DEC 9 HANDS v2: the hand powers' lights
       const envRot = 0.22 * Math.sin(t * 0.19) + 0.10 * Math.sin(t * 0.43 + 2.0);
-      const common = (p) => p.use().u('uModel', model).u('uViewProj', vp).u('uCam', cam).u('uTime', t).u('uBass', A.bass).u('uMid', A.mid).u('uHigh', A.high).u('uBeat', A.beat).u('uLevel', A.level).u('uEnvRot', envRot).uv('uKick', 2, kickU).uv('uHit', 2, hitU)
+      const common = (p) => hlU(p.use().u('uModel', model).u('uViewProj', vp).u('uCam', cam).u('uTime', t).u('uBass', A.bass).u('uMid', A.mid).u('uHigh', A.high).u('uBeat', A.beat).u('uLevel', A.level).u('uEnvRot', envRot).uv('uKick', 2, kickU).uv('uHit', 2, hitU)
         .u('uShade', PAL ? PAL.shade : CRIM3).u('uShade2', PAL ? PAL.shade2 : CRIM3).u('uKeyCol', PAL ? PAL.key : CHROME3).u('uAccent', PAL ? PAL.accent : CHROME3).u('uGain', (PAL ? PAL.gain : 1) * (FX ? 1 - 0.42 * FX.brace : 1) * gainK)
         .u('uLock', FX && FX.lock ? [FX.lock.pos[0], FX.lock.pos[1], FX.lock.pos[2], FX.lock.r] : [0, 0, 0, 9]).u('uLockCol', FX && FX.lock ? [FX.lock.col[0], FX.lock.col[1], FX.lock.col[2], FX.lock.a] : [0, 0, 0, 0])
         .u('uFlash', flashU).u('uRainbow', FX ? FX.rainbow : 0).u('uPulse', FX ? FX.pulse : 0).u('uShatter', FX ? FX.shatter : 0).u('uRing', FX ? FX.ring : [99, 0]).u('uRingCol', FX ? FX.ringCol : CRIM3).u('uCrim', S.crim || CRIM3)
         .ui('uNImp', FX ? FX.nImp : 0).uv('uTap', 4, FX ? FX.taps : TAP0).u('uStreak', FX ? FX.streak : 0).u('uViz', FX ? FX.viz : 0).ui('uVizFa', VZF[0]).ui('uVizFb', VZF[1]).u('uVizK', VZK).u('uVizEnv', VZ.env).u('uVizMove', VZ.move).u('uVizC1', VC[0]).u('uVizC2', VC[1]).ui('uBg', BGI).uv('uImp', 4, FX ? FX.imp : IMP0).uv('uImpT', 4, FX ? FX.impT : IMPT0).uv('uImpC', 3, FX ? FX.impC : IMPC0)
         .ui('uNDmg', V8U ? V8U.nDmg : 0).uv('uDmg', 4, V8U ? V8U.dmg : DMG0).u('uV8', V8U ? V8U.v8 : V80).u('uV8Fire', V8U ? V8U.fire : V8FIRE0)
-        .u('uHyA', HY ? HY.a : V80).u('uHyB', HY ? HY.b : V80).u('uHyA2', HY ? HY.a2 : V80).u('uHyB2', HY ? HY.b2 : V80).u('uHyW', HY ? HY.w : HYW0).u('uHyP', HY ? HY.p : V80).u('uHyC', HY ? HY.c : V8FIRE0).u('uHyC2', HY ? HY.c2 : V8FIRE0);
+        .u('uHyA', HY ? HY.a : V80).u('uHyB', HY ? HY.b : V80).u('uHyA2', HY ? HY.a2 : V80).u('uHyB2', HY ? HY.b2 : V80).u('uHyW', HY ? HY.w : HYW0).u('uHyP', HY ? HY.p : V80).u('uHyC', HY ? HY.c : V8FIRE0).u('uHyC2', HY ? HY.c2 : V8FIRE0), HLX);
       // where the head is on screen (for the background)
       const hc = [hx, hy - 0.45 * sc, 0];
       const cw = vp[3] * hc[0] + vp[7] * hc[1] + vp[11] * hc[2] + vp[15];
@@ -1564,10 +1581,17 @@
       const faceProg = v2 ? 'skin' : look === 'particles' ? 'occlude' : look;
       common(progs[faceProg]).u('uRipple', look === 'chrome' ? 0.022 : look === 'obsidian' ? 0.006 : 0).u('uShrink', look === 'particles' || v2 ? 0.03 : 0).u('uSkin', v2 ? v2.skin : 0);
       const solid = VIZ < 0.04 && !(V8U && V8U.gone) && FH;                     // in the visualizer there is no head to hide points behind (V8: nor after the boss has exploded)
+      // DEC 11 (owner bug: a BLACK disc round the rabbit's chin and jaw): a host model (the Hatter, Conjure, Neon, Toxic) owns the head and is smaller
+      // than his tracked face, so the dark face under it showed past its jaw. Its hook's seeThrough (0..1) fades this dark face, its eyeballs and its
+      // mouth out of the PICTURE (constant-alpha blend; at 1 depth only, colours off): the points behind his head stay hidden, the world shows round the model.
+      const seeK = V9 && V9.seeThrough > 0 ? Math.min(1, V9.seeThrough) : 0, seeBlend = seeK > 0 && gl.isEnabled(gl.BLEND);
+      if (seeK >= 0.999) gl.colorMask(false, false, false, false);
+      else if (seeK > 0) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - seeK); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
       if (solid) { gl.bindVertexArray(faceVao[faceProg]); gl.drawElements(gl.TRIANGLES, M.index.length, gl.UNSIGNED_INT, 0); }
       common(pEye).ui('uStyle', style); gl.bindVertexArray(eyeVao);
       if (solid) for (const e of core.eyes) { pEye.u('uCenter', e.c).u('uRadius', look === 'particles' ? e.r * 0.94 : e.r).u('uGaze', e.gaze); gl.drawElements(gl.TRIANGLES, si.length, gl.UNSIGNED_SHORT, 0); }
       common(pMouth).ui('uStyle', v2 ? 3 : style).u('uOpen', core.mouth.open); gl.bindVertexArray(mouthVao); if (solid && !(V9 && V9.solo)) gl.drawElements(gl.TRIANGLES, mi.length, gl.UNSIGNED_SHORT, 0);
+      if (seeK > 0) { gl.colorMask(true, true, true, true); if (!seeBlend) gl.disable(gl.BLEND); }      // (the state as it was: what follows sets its own blend)
 
       if (look === 'particles') {
         if (!part) buildParticles();

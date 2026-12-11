@@ -44,6 +44,8 @@
     portal: { dur: 1.1, swap: 0, hold: 0, land: 0.55 },
   };
   const HOLD_MAX = 2.5, REVERSE_SPEED = 1.6;
+  // V9 SHOW BOARD, FINE CONTROLS (js/v9/fx-tune.js): a transform's speed (1 = today's times exactly; not loaded = 1)
+  const timesOf = (k) => { const F = root && root.VTFxTune, sp = F && typeof F.get === 'function' ? F.get(k).speed : 1; return sp === 1 || !(sp > 0) ? TIMES[k] : Object.assign({}, TIMES[k], { dur: TIMES[k].dur / sp }); };
   const pick = (k, offered) => (KINDS.includes(k) && (!offered || offered.includes(k)) ? k : 'scan');
 
   function faceKey(a) {
@@ -55,7 +57,7 @@
 
   /** when the transform starts so that its land point falls on the beat (t when there is no beat, or not asked) */
   function startFor(kind, t, beat, onBeat) {
-    const T = TIMES[kind];
+    const T = timesOf(kind);
     if (!onBeat || !beat || !Open || typeof Open.landing !== 'function') return { at: t, on: 'now' };
     const lead = T.land * T.dur, L = Open.landing(t, lead, beat);
     return { at: Math.max(t, L.at - lead), on: L.on, land: L.at };
@@ -85,7 +87,7 @@
     const deliver = (msg, a) => { if (a) cur = faceKey(a); return { do: 'deliver', msg }; };
     function begin(kind, msg, a, now, beat, onBeat) {
       const k = pick(kind), s = startFor(k, now, beat, onBeat);
-      R = { kind: k, T: TIMES[k], from: cur, to: faceKey(a), msg, a, t0: s.at, on: s.on, phase: now >= s.at ? 'run' : 'lead', u: 0, dir: 1, swapped: false, held: 0, last: now, began: now, seed: ++seed };
+      R = { kind: k, T: timesOf(k), from: cur, to: faceKey(a), msg, a, t0: s.at, on: s.on, phase: now >= s.at ? 'run' : 'lead', u: 0, dir: 1, swapped: false, held: 0, last: now, began: now, seed: ++seed };
       return R;
     }
     function offer(msg, a, now, env = {}) {

@@ -30,6 +30,7 @@ let cfg = {
   relayUrl: '', source: 'none', faceMax: 60, bodyMax: 30, bodyOn: true, v1FaceHz: 5, mirror: 'follow', line: 'follow',
   crop: 'auto', cropManual: { l: 0, r: 0, t: 0, b: 0 }, turn: 0, flip: 'none', shed: 'auto', preview: false, tap: false,
   smoothHands: false,                                // SMOOTH HANDS (the switch; off = exactly the tracker as it was)
+  handsFirst: true,                                  // DEC 9 (tracking b): false = the pose model always runs and the ladder may halve the hands, as before
   obs: { host: '127.0.0.1', port: 4455, sourceName: '', width: 540, quality: 60, inflight: 2, fps: 30, view: 'auto', turn: 0, flip: 'none', cropL: 0, cropR: 0, cropT: 0, cropB: 0 },
 };
 const ports = { F: null, P: null, H: null };
@@ -60,11 +61,17 @@ const bodyReady = () => ready.P && (!split() || ready.H);
 // ---------------------------------------------------------------- handing frames to the model workers
 let handSeenAt = -1e12, handProbeAt = -1e12, wristSeen = false, gate = { seq: -1, run: true };
 const flags = () => (cfg.shed === 'off' ? { lite: false, half: false, small: false, gate: false } : ladder.flags);
+// DEC 9 (tracking b): the Mask never reads the body (js/mask-page.js, mask/mask-live.js: no use of perf.body), yet the pose
+// model ran before every hand check (17-20 ms of the graphics card), and the ladder's last step halved body + hands to
+// protect the face (on for 86 % of the Dec 5 show: hands at 8-12 a second). noPose: the Mask is the character -> the pose
+// model is not run. handsFirst: ...and a hand effect is on -> the hands run on every picture, never on every 2nd.
+const noPose = () => cfg.handsFirst !== false && ctl.mask === true;
+const handsFirst = () => noPose() && ctl.puppets === true;
 /** Load shedding: hands only when one was seen in the last second, the pose sees a wrist, or as a probe twice a second. */
 function runHandsFor(seq) {
   if (gate.seq === seq) return gate.run;
   const now = epoch();
-  const run = !flags().gate || now - handSeenAt < 1000 || wristSeen || now - handProbeAt > 500;
+  const run = !flags().gate || now - handSeenAt < 1000 || wristSeen || now - handProbeAt > (handsFirst() ? 200 : 500);      // (hands first: no pose, so no wrist to go by: look 5 times a second instead of twice)
   if (run) handProbeAt = now;
   gate = { seq, run };
   return run;
@@ -81,7 +88,10 @@ let smoothFaults = 0;
 function smoothStep(hands, at, w, h) { try { return smooth.step(hands, at, w, h); } catch (e) { smoothFaults++; try { smooth.reset(); } catch (e2) { /* nothing more to do */ } return hands || []; } }
 const fast = { port: null, ready: false, readyAt: 0, want: false, tookSeq: -1, at: -1e12, seenAt: -1e12, hands: null, step: 0, slowS: 0, okS: 0, needOk: 15, upAt: 0, idle: false, stallAt: 0, sent: 0 };
 const FAST_CAPS = [60, 30, 15];                      // hand checks a second: full, then two steps down for the face
-const fastWanted = () => cfg.smoothHands === true && cfg.bodyOn && ctl.puppets === true;
+// DEC 9 (tracking d): while the hands come first the body worker runs the hand model alone on every picture, which is what
+// this lane was for: no second copy of the hand model is started then (no 0.3 s hitch when a hand effect goes on, and no
+// lane that steps itself down to 15 a second for the face). The steadier filter (1) works on the body worker's hands.
+const fastWanted = () => cfg.smoothHands === true && cfg.bodyOn && ctl.puppets === true && !handsFirst();
 const fastLive = () => fast.want && fast.ready && epoch() - fast.at < 250;      // worker X's results are fresh: it owns the hands
 const fastCap = () => (fast.idle ? Math.min(20, FAST_CAPS[fast.step]) : FAST_CAPS[fast.step]);
 /** the lane's state from the facts: wanted (the page starts / stops worker X on this), live (its results are fresh) */
@@ -150,7 +160,7 @@ const disp = new Dispatcher({
     }
     (id === 'F' ? W.waitF : W.waitB).add(wait);
     const m = { t: 'frame', frame, at: info.at, seq: info.seq, w: info.w, h: info.h };
-    if (id !== 'F') { if (fastLive()) { m.runHands = false; fast.tookSeq = info.seq; } else m.runHands = runHandsFor(info.seq); m.small = flags().small; }      // (SMOOTH HANDS: while worker X does the hands, the body worker does the pose only)
+    if (id !== 'F') { if (fastLive()) { m.runHands = false; fast.tookSeq = info.seq; } else m.runHands = runHandsFor(info.seq); m.small = flags().small; if (noPose()) m.runPose = false; }      // (SMOOTH HANDS: while worker X does the hands, the body worker does the pose only)
     try { ports[id].postMessage(m, [frame]); }
     catch (e) { try { frame.close(); } catch (e2) { /* ignore */ } disp.ready(id); }
   },
@@ -160,7 +170,7 @@ function applyPolicies() {
   // OBS screenshots are already asked for at a set rate: only cap below that rate (their ask times jitter too much to cap at it)
   const paced = cfg.source === 'obs' ? cfg.obs.fps : Infinity;
   disp.policy('F', { enabled: ready.F, minGapMs: paced <= cfg.faceMax ? 0 : 1000 / Math.max(1, cfg.faceMax) });
-  disp.policy('body', { enabled: cfg.bodyOn && bodyReady(), minGapMs: paced <= cfg.bodyMax ? 0 : 1000 / Math.max(1, cfg.bodyMax), every: flags().half ? 2 : 1 });
+  disp.policy('body', { enabled: cfg.bodyOn && bodyReady(), minGapMs: paced <= cfg.bodyMax ? 0 : 1000 / Math.max(1, cfg.bodyMax), every: flags().half && !handsFirst() ? 2 : 1 });
   if (!cfg.bodyOn) lastBody = null;
 }
 function pushShed() {
@@ -203,10 +213,12 @@ function onRaw(who, m) {
   disp.ready(who);
   if (!cur || cur.seq !== m.seq) cur = { seq: m.seq, at: m.at, w: m.w, h: m.h, pose: undefined, hands: undefined, ms: [0, 0], got: 0, ok: true };
   if (!m.ok) cur.ok = false;
+  if (m.poseSkipped) cur.noPose = true;
   if (m.pose !== undefined) { cur.pose = m.pose; cur.ms[0] = m.ms[0]; }
   if (m.hands !== undefined) { cur.hands = m.hands; cur.ms[1] = m.ms[1]; }
   if (++cur.got < (split() ? 2 : 1)) return;
   const c = cur; cur = null;
+  if (c.ok && !c.pose && c.noPose) { onHandsOnly(c); return; }
   if (!c.ok || !c.pose) return;
   const now = epoch();
   const a = performance.now();
@@ -239,6 +251,24 @@ function onRaw(who, m) {
     const hl = (c.hands || []).map((x) => { const o = new Float32Array(42); for (let i = 0; i < 21; i++) { o[i * 2] = x.lm[i * 3]; o[i * 2 + 1] = x.lm[i * 3 + 1]; } return o; });
     post({ t: 'pv', who: 'B', pose: pa, hands: hl, at: c.at });
   }
+}
+
+/** DEC 9 (tracking b): a body check without the pose model (the Mask is the character): the hands go on as they always did, no body is made */
+function onHandsOnly(c) {
+  const now = epoch();
+  const lane = fastLive() || fast.tookSeq === c.seq;
+  if (lane && c.hands == null) c.hands = fast.hands;
+  const hres = handsShape(c.hands);
+  const v1 = handsV1.process(hres ? hres.landmarks : [], c.at, c.w, c.h, mirrorOn(), lineOn());
+  if (c.hands && c.hands.length) { handSeenAt = now; S.bodiesHand++; }
+  wristSeen = false;
+  S.bodiesDone++; S.lastBodyRan = now; R.body.hit(now);
+  lastBody = null;
+  send(JSON.stringify(v1));
+  if (!lane && ctl.puppets && c.hands !== undefined && ws && wsOpen && ws.readyState === 1) sendHands(c.at, c.w, c.h, smooth.active() ? smoothStep(c.hands || [], c.at, c.w, c.h) : (c.hands || []));
+  else if (!lane && smooth.active()) smoothStep(c.hands || [], c.at, c.w, c.h);
+  if (c.hands && !lane) W.handsMs.add(c.ms[1]); W.bodyDelay.add(now - c.at);
+  if (dbg) { dbg.poseMs.push(-1); dbg.handsMs.push(c.hands ? c.ms[1] : -1); dbg.sigB.push(0); dbg.bodyDelay.push(now - c.at); }
 }
 
 function wirePort(who, port) {
@@ -282,7 +312,7 @@ function connectRelay() {
     let m;
     try { m = JSON.parse(text); } catch (e) { return; }
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'avatar' && typeof m.mirror === 'boolean') { const mask = m.mask === true, changed = mask !== ctl.mask || m.mirror !== ctl.mirror; ctl.mirror = m.mirror; ctl.mask = mask; ctl.puppets = mask && m.on === true && ((!!m.v8 && m.v8.on !== false && m.v8.hands === true) || m.camMode === true || (!!m.galaxy && m.galaxy.on === true) || m.handFx === true); if (changed) pushControl(); }      // (V8: puppets = the angel / devil hand puppets are switched on; V9: or camera mode (its hand moves), or the galaxy's key is on (his hands play it), or the deck's Hand effect (Particle Play between his hands))
+    if (m.t === 'avatar' && typeof m.mirror === 'boolean') { const mask = m.mask === true, changed = mask !== ctl.mask || m.mirror !== ctl.mirror; ctl.mirror = m.mirror; ctl.mask = mask; ctl.puppets = mask && m.on === true && ((!!m.v8 && m.v8.on !== false && m.v8.hands === true) || m.camMode === true || (!!m.galaxy && m.galaxy.on === true) || m.handFx === true || (!!m.camHands && ['album', 'viz', 'hole', 'trails', 'fire'].some((k) => m.camHands[k] === true))); if (changed) pushControl(); applyPolicies(); }      // (V8: puppets = the angel / devil hand puppets are switched on; V9: or camera mode (its hand moves), or the galaxy's key is on (his hands play it), or the deck's Hand effect (Particle Play between his hands), or any Camera Hands switch (DEC 9 CAMERA HANDS: the album, visualizer, black hole, trails, fire))
     else if (m.t === 'hands-line') { ctl.line = !!m.on; pushControl(); }
   };
 }
@@ -599,7 +629,7 @@ setInterval(() => {                                   // once a second: the load
   // judge only a settled tracker: all workers ready, and the picture flowing, for 10 s
   if (cfg.shed === 'off' || !cfg.bodyOn || !ready.F || !bodyReady() || now - Math.max(S.startedAt, readySince.F, readySince.P, readySince.H) < 10000) return;
   // the goals follow the caps set on the page: a body that runs at its own "Up to 15" is on target, not behind
-  if (ladder.update({ inFps: R.in.get(now), faceMax: cfg.faceMax, bodyMax: cfg.bodyMax, faceFps: R.face.get(now), bodyFps: R.body.get(now), bodyOn: true })) pushShed();
+  if (ladder.update({ inFps: R.in.get(now), faceMax: cfg.faceMax, bodyMax: cfg.bodyMax, faceFps: R.face.get(now), bodyFps: R.body.get(now), bodyOn: true, handsFirst: handsFirst() })) pushShed();
 }, 1000);
 
 setInterval(() => { if (obs) obsReadView(); }, 2000);
@@ -672,3 +702,6 @@ self.onmessage = async (ev) => {
     else { const d = dbg; dbg = null; post({ t: 'measured', id: m.id, data: d ? { ...d, end: snapNow() } : null }); }
   }
 };
+
+// PHONE LINK (the host's phone as the source instead of the PC's models): the whole switch lives in phone-hub.js
+try { importScripts('./lib/phone-source.js', './phone-hub.js'); } catch (e) { /* without these files the tracker is the PC-camera tracker it always was */ }

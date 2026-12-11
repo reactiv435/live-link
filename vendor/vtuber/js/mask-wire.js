@@ -91,6 +91,7 @@
   /** The event checked and clipped (only the fields the contract names), or null when it is not one. v 1 and v 2. */
   function cleanEvent(e) {
     if (e && typeof e === 'object' && !Array.isArray(e) && e.v === 2 && (e.type === 'rollcall' || e.type === 'linked')) return cleanRollcall(e);   // V9 roll call (below)
+    if (e && typeof e === 'object' && !Array.isArray(e) && e.v === 2 && e.type === 'songnext') return cleanSongNext(e);      // DEC 9 votes (below)
     if (!e || typeof e !== 'object' || Array.isArray(e) || (e.v !== 1 && e.v !== 2) || !EVENT_TYPES.includes(e.type)) return null;
     const out = { type: e.type, name: text(e.name, 40), gift: null, coins: null, count: null, text: null };
     if (e.type === 'gift') {
@@ -125,6 +126,25 @@
       count: typeof e.count === 'number' ? int(e.count, 0, 100000) : present ? present.length : null,
       moved: int(e.moved, 0, 100000), status: typeof e.status === 'string' ? text(e.status, 120) : null,
     };
+  }
+  // ---- DEC 9 VOTES: LIVE Link's answers for "Whose song is up next?" (v 2 only)
+  //   { v: 2, type: 'songnext', phase: 'candidates', ask, candidates: [{ id, title, artist }] (<= 60), present, error }
+  //   { v: 2, type: 'songnext', phase: 'moved' | 'refused', vote, status }      status / error = a short code (js/v8/song-next.js LINES)
+  const SN_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, SN_CODE = /^[a-z_]{1,30}$/;
+  function cleanSongNext(e) {
+    const code = (v) => (typeof v === 'string' && SN_CODE.test(v) ? v : null);
+    if (e.phase === 'candidates') {
+      if (typeof e.ask !== 'string' || !/^[a-z0-9-]{1,24}$/.test(e.ask)) return null;
+      const candidates = [];
+      for (const c of Array.isArray(e.candidates) ? e.candidates.slice(0, 60) : []) {
+        if (!c || typeof c !== 'object' || Array.isArray(c) || !SN_UUID.test(String(c.id))) continue;
+        const title = text(c.title, 60), artist = text(c.artist, 40);
+        if (title && artist) candidates.push({ id: String(c.id).toLowerCase(), title, artist });
+      }
+      return { type: 'songnext', phase: 'candidates', ask: e.ask, candidates, present: int(e.present, 0, 100000) || 0, error: code(e.error) };
+    }
+    if ((e.phase === 'moved' || e.phase === 'refused') && SN_UUID.test(String(e.vote))) return { type: 'songnext', phase: e.phase, vote: String(e.vote).toLowerCase(), status: code(e.status) };
+    return null;
   }
   const HYPE_LABELS = ['', 'WARMING UP', 'HEATING UP', 'ON FIRE', 'WILDFIRE', 'LEGENDARY', 'MYTHIC'];
   // RELEASE A (album eating): two ADDITIVE fields of the same v 2 message. `grade` = his verdict as a word, `finish` =

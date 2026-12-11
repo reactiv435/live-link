@@ -31,6 +31,14 @@
 // it out over 0.5 s. While it plays for this countdown the zero is held on its own time (never moved onto a heard beat)
 // and the Mask hears the song from this page: VTShowPage.onMusic(fn) gets its numbers, musicOwns() says when (two more
 // calls from js/mask-page.js). No `music` in the command, or music off: nothing of it runs, exactly as before.
+//
+// THE HATTER COUNTDOWN (Dec 12, branch countdown; js/v9/hatter-countdown*.js): when those three files and the skin rig
+// (js/v9/mask-skin.js) are loaded, the countdown is the Mad Hatter asleep, plugged into glass tubes of glowing fluid that
+// the room pumps (taps, gifts, new viewers: their names ride the tubes in, WELCOME @name), waking up as the clock runs
+// down; at the zero its eyes open on a spiral (the opening sting), the tubes are thrown off and the next scene is the
+// live Hatter on his face, on a black void. avatar.html?countdown=2 = the 2.0 card instead; ?countdown=classic = the old.
+// EVERY countdown now ends on the void (the Mask, live, on black): his real face is never revealed at the zero. The
+// Transform button still goes to his camera, but only when he presses it.
 (function (root) {
   'use strict';
   const Open = root.VTShowOpen, doc = root.document;
@@ -40,6 +48,12 @@
   const C2 = root.VTCountdown2, CLASSIC2 = /[?&]countdown=classic(?:&|$)/.test(root.location ? root.location.search : ''), CARD2_PLACE = { zoom: 0.78, x: 0, y: 0.005 }, ALIVE_HOLD = 1.5;
   const cables = () => { const c = root.VTMaskCables; return c && typeof c.wake === 'function' ? c : null; };
   const canMode2 = () => !!(C2 && cables() && root.VTCountdownCard && !CLASSIC2);
+  // THE HATTER COUNTDOWN: the default when its files are here (?countdown=2 or ?countdown=classic: the older cards)
+  const HCX = root.VTHatterCountdown, WANT2 = /[?&]countdown=2(?:&|$)/.test(root.location ? root.location.search : '');
+  const canMode3 = () => !!(HCX && root.VTHatterTubes && root.VTHatterCard && root.VTSkinMask && !CLASSIC2 && !WANT2);
+  const CARD3_PLACE = { zoom: 0.74, x: 0, y: 0.035 }, VOID_BG = 'black', VOID_STYLE = 'hatter';
+  // where the six tubes plug into the Hatter (its own mesh units): high by the ears, the temples, the jaw, each side
+  const SOCKETS = [[-0.52, 0.46, -0.08], [0.44, 0.48, 0.0], [-0.56, -0.12, 0.30], [0.52, -0.14, 0.32], [-0.36, -0.60, 0.34], [0.33, -0.61, 0.34]];
   const S = { state: 'off', cd: null, tf: Open.createTransform(), gl: null, card: null, showEl: null, cardEl: null, clock: null, beat: null, pulse: 0, face: null, queue: [], covers: new Map(), power: 0, style: 'classic', place: null, idle: 0, warmTried: false, queued: false, lastT: 0, error: '', fired: 0, cdFired: false, map: null, lastImpact: null, m2: null, card2: null, home: null, lastLive: null };
 
   function layers(canvas) {
@@ -89,6 +103,9 @@
     if (S.music) { try { S.music.stop(0.5); } catch (e) { /* silent */ } }      // COUNTDOWN MUSIC
     S.tf.cancel(); S.cd = null; S.cdFired = false; S.queued = false;
     release2();
+    const was3 = release3();
+    if (S.lookHold) { S.lookHold = null; S.lookRelease = true; }      // DEC 11 (owner): a Stop gives him back what he had (mask-page re-applies his picks)
+    if (was3 && mask && S.prevBg) { try { mask.setBackground(S.prevBg); } catch (e) { /* as it is */ } }      // stopped mid-countdown: his own background back
     if (S.state === 'card' && mask) { try { mask.setPlace(S.place); } catch (e) { /* home */ } }
     if (S.state !== 'off' && mask) { try { mask.setStyle(S.style); } catch (e) { /* classic */ } }
     S.state = 'off';
@@ -150,9 +167,10 @@
     const K = cables(); if (K) { try { K.wake(null); K.charge(m2.charge0); } catch (e) { /* as it is */ } }
     handsBack(m2);
   }
-  function holdsFace() { return !!(S.m2 && S.m2.hold); }
+  function holdsFace() { return !!((S.m2 && S.m2.hold) || (S.m3 && S.m3.hold)); }
   /** right before the Mask draws: while it sleeps, its face is the sleeping one (his resting face, bowed, eyes shut) */
   function beforeDraw(mask) {
+    if (S.m3) return beforeDraw3(mask);
     const m2 = S.m2; if (!m2 || !m2.hold || !m2.w || !mask) return false;
     const home = S.home || { cx: 0, cy: 14, iod: 140, w: 1280, h: 720 };
     m2.lm = C2.sleepFace(m2.N, home, m2.w, m2.lm); if (!m2.lm) return false;
@@ -160,20 +178,134 @@
     let tMs = Date.now(); if (tMs <= m2.tLast) tMs = m2.tLast + 1; m2.tLast = tMs;
     try { return mask.frame(m2.lm, m2.bs, null, { width: home.w, height: home.h }, tMs) !== false; } catch (e) { return false; }
   }
+  // ---------------------------------------------------------------- THE HATTER COUNTDOWN (mode 3)
+  function start3(m, mask, o, carry) {
+    let ok = false;
+    try { ok = mask.setStyle('hatter') !== false; } catch (e) { ok = false; }
+    if (!ok) return false;                                  // this Mask has no Hatter: the older cards
+    try {
+      if (!S.tubeEl) { const c = doc.createElement('canvas'); c.id = 'hattertubes'; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none;z-index:4'; (S.cardEl.parentNode || doc.body).insertBefore(c, S.cardEl); S.tubeEl = c; }
+      if (!S.tubes || S.tubeSize !== S.cardEl.width + 'x' + S.cardEl.height) { S.tubes = root.VTHatterTubes.create(S.tubeEl, { width: S.cardEl.width, height: S.cardEl.height }); S.tubeSize = S.cardEl.width + 'x' + S.cardEl.height; }
+      S.card3 = root.VTHatterCard.create(S.cardEl, { width: S.cardEl.width, height: S.cardEl.height });
+    } catch (e) { S.error = 'hatter countdown: ' + String(e && e.message ? e.message : e).slice(0, 120); try { mask.setStyle(S.style); } catch (er) { /* as it was */ } return false; }
+    try { mask.setBackground(VOID_BG); } catch (e) { /* a Mask without backgrounds */ }
+    const names = o && Array.isArray(o.bsNames) ? o.bsNames : null, N = C2 ? neutralFor(o) : null;
+    const hc = HCX.create({ startAt: S.cd.state.startAt, endAt: S.cd.endAt, carry: carry && carry.h3 ? carry.h3 : null, seed: (Date.now() & 0xffff) || 7 });
+    S.m3 = { hc, f: null, N, names, bs: names ? new Array(names.length).fill(0) : null, idx: {}, lm: null, tLast: 0, hold: !!(N && names && C2), mask, hands: false, place: CARD3_PLACE };
+    if (names) names.forEach((n, i) => { S.m3.idx[n] = i; });
+    root.VTSkinMask.wake = { lid: 1, life: 0, spiral: 0, gain: 0.3, socks: [] };
+    try { if (mask.handsStats && mask.handsStats().on) { S.m3.hands = true; mask.handsFx(false); } } catch (e) { /* no hands layer */ }
+    S.m3.f = hc.step(S.cd.state.startAt, null);
+    return true;
+  }
+  /** the Hatter countdown let go: the skin as built, the layers hidden (what the Mask then wears is the caller's call) */
+  function release3() {
+    const m3 = S.m3; if (!m3) return false; S.m3 = null;
+    if (root.VTSkinMask) root.VTSkinMask.wake = null;
+    if (m3.hands && m3.mask) { try { m3.mask.handsFx(true); } catch (e) { /* as it is */ } }
+    if (S.tubes) { try { S.tubes.clear(); } catch (e) { /* gone */ } }
+    if (S.tubeEl) S.tubeEl.style.display = 'none';
+    if (S.card3) { try { S.card3.clear(); } catch (e) { /* gone */ } }
+    return true;
+  }
+  /** while it sleeps the Hatter wears a sleeping face (his resting face bowed, breathing, twitching); after the zero it
+   *  blends over onto his live face, then lets go (the page feeds his tracked face again) */
+  function beforeDraw3(mask) {
+    const m3 = S.m3, f = m3 && m3.f; if (!m3 || !m3.hold || !f || !mask) return false;
+    const home = S.home || { cx: 0, cy: 14, iod: 140, w: 1280, h: 720 };
+    m3.lm = C2.sleepFace(m3.N, home, f, m3.lm); if (!m3.lm) return false;
+    const bs = m3.bs; bs.fill(0);
+    for (const k of Object.keys(f.bs)) { const i = m3.idx[k]; if (i !== undefined) bs[i] = f.bs[k]; }
+    const Lv = S.lastLive, k = f.faceK;
+    if (k > 0 && Lv && Lv.lm && Lv.lm.length === m3.lm.length && Lv.w === home.w && Lv.h === home.h) {
+      for (let i = 0; i < m3.lm.length; i++) m3.lm[i] += (Lv.lm[i] - m3.lm[i]) * k;
+      if (Lv.bs && Lv.bs.length === bs.length) for (let i = 0; i < bs.length; i++) bs[i] += ((Lv.bs[i] || 0) - bs[i]) * k;
+    }
+    if (k >= 1) { m3.hold = false; return false; }      // his own face from the next frame on
+    let tMs = Date.now(); if (tMs <= m3.tLast) tMs = m3.tLast + 1; m3.tLast = tMs;
+    try { return mask.frame(m3.lm, bs, null, { width: home.w, height: home.h }, tMs) !== false; } catch (e) { return false; }
+  }
+  // column-major 4x4 times [x, y, z, w]
+  const mv = (m, v) => [m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12] * v[3], m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13] * v[3], m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14] * v[3], m[3] * v[0] + m[7] * v[1] + m[11] * v[2] + m[15] * v[3]];
+  /** a point of the Hatter (its mesh units) -> the canvas's pixels, from where the skin drew it this frame */
+  function project(p, W, H) {
+    const L = root.VTSkinMask && root.VTSkinMask.last; if (!L || !L.vp || !L.model || !L.fit) return null;
+    const c = mv(L.vp, mv(L.model, mv(L.fit, [p[0], p[1], p[2], 1])));
+    if (!(c[3] > 1e-6)) return null;
+    const x = (c[0] / c[3] * 0.5 + 0.5) * W, y = (0.5 - c[1] / c[3] * 0.5) * H;
+    return Number.isFinite(x + y) ? [x, y] : null;
+  }
+  /** the tubes' sockets on the canvas, each tube to the socket on its own side (left tubes 0 2 4 top to bottom) */
+  function sockets3(W, H) {
+    const pr = SOCKETS.map((p, i) => ({ i, q: project(p, W, H) }));
+    if (pr.some((x) => !x.q)) return null;
+    const byX = pr.slice().sort((a, b) => a.q[0] - b.q[0]), left = byX.slice(0, 3).sort((a, b) => a.q[1] - b.q[1]), right = byX.slice(3).sort((a, b) => a.q[1] - b.q[1]);
+    const out = new Array(6), src = new Array(6);
+    for (let j = 0; j < 3; j++) { out[j * 2] = left[j].q; src[j * 2] = left[j].i; out[j * 2 + 1] = right[j].q; src[j * 2 + 1] = right[j].i; }
+    const hd = project([0, -0.1, 0.2], W, H), ed = project([0.8, -0.1, 0.2], W, H);
+    return { sockets: out, src, head: hd, r: hd && ed ? Math.hypot(ed[0] - hd[0], ed[1] - hd[1]) : W * 0.25 };
+  }
+  /** the opening has played: the live Hatter on his face, on black (THE VOID). Never his camera. */
+  function toVoid(mask, canvas) {
+    if (S.m3) S.m3.hands = false;      // (DEC 11 owner: the void is the Hatter alone: no hands layer until his next pick)
+    release2(); release3();
+    S.cdFired = true; S.state = 'off'; S.opened = (S.opened || 0) + 1;      // (S.cd is kept: its zero stays readable; a new press or a stop replaces it)
+    try { mask.setStyle(VOID_STYLE); } catch (e) { /* the Mask as it is */ }
+    try { mask.setBackground(VOID_BG); } catch (e) { /* the Mask as it is */ }
+    try { mask.setPlace(S.place); } catch (e) { /* home */ }
+    if (S.card) S.card.clear(); if (S.card3) S.card3.clear();
+    if (S.cardEl) { S.cardEl.style.display = 'none'; S.cardEl.style.clipPath = ''; }
+    if (canvas) canvas.style.opacity = '';
+  }
+  const lerpPlace = (a, b, k) => { const A = a || { zoom: 1, x: 0, y: 0 }, B = b || { zoom: 1, x: 0, y: 0 }; return { zoom: A.zoom + (B.zoom - A.zoom) * k, x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k }; };
+  function draw3(mask, canvas, o, t, view) {
+    const m3 = S.m3, f = m3.f = m3.hc.step(t, view), W = canvas.width, H = canvas.height;
+    const vk = f.voidK, home = S.place || { zoom: 1, x: 0, y: 0 };
+    try { mask.setPlace(vk > 0 ? lerpPlace(CARD3_PLACE, home, vk * vk * (3 - 2 * vk)) : CARD3_PLACE); } catch (e) { /* home */ }
+    // (DEC 11 owner: the hands stay off through the zero and the void; mask-page gives them back with his next pick, js/mask-page.js holdsLook)
+    const geo = sockets3(W, H) || { sockets: null, src: [0, 1, 2, 3, 4, 5], head: [W / 2, H * 0.45], r: W * 0.3 };
+    const wk = root.VTSkinMask.wake || (root.VTSkinMask.wake = {});
+    wk.lid = f.lid; wk.life = f.colour; wk.spiral = f.spiral; wk.gain = f.gain;
+    wk.socks = geo.src.map((si, tube) => [SOCKETS[si][0], SOCKETS[si][1], SOCKETS[si][2], f.flash[tube] || 0]);
+    geo.t = t;
+    canvas.style.opacity = '';                              // the Mask shows itself (the tubes and the words go over it)
+    if (S.showEl) S.showEl.style.display = 'none'; S.up = false;
+    if (S.tubeEl) { S.tubeEl.style.display = 'block'; S.tubeEl.style.transform = canvas.style.transform || ''; }
+    S.cardEl.style.display = 'block'; S.cardEl.style.clipPath = '';
+    try { S.tubes.draw(f, geo); } catch (e) { S.error = 'tubes: ' + String(e && e.message ? e.message : e).slice(0, 120); }
+    try { S.card3.draw(f, { t, pointAt: S.tubes.pointAt, mirror: /scaleX\(-1\)/.test(canvas.style.transform || '') }); } catch (e) { /* the next frame */ }
+    if (f.done) toVoid(mask, canvas);
+    return true;
+  }
+  /** DEC 11 (owner): does the opening hold the Mask's look (plain black, no world, no galaxy, no hand layer)? Asked by js/mask-page.js
+   *  with each avatar message a: true = keep the deck's background / style / galaxy / hand effect off the Mask; 'release' (once) = he
+   *  picked a world or a look of his own after the void, or pressed Stop: re-apply all his picks; false = nothing held. */
+  function holdsLook(a) {
+    if (S.lookRelease) { S.lookRelease = false; return 'release'; }
+    const H = S.lookHold; if (!H) return false;
+    const bg = (a && a.maskBg) || '', style = (a && a.maskStyle) || 'classic';
+    if (S.m3 || S.state !== 'off') { H.bg = bg; H.style = style; return true; }      // the countdown runs: a pick then is taken as the one he has
+    if (bg !== H.bg || style !== H.style) { S.lookHold = null; return 'release'; }      // the void: his own new pick ends it
+    return true;
+  }
   function cmd(m, mask, canvas, o) {
     if (!m || !mask || !canvas) return false;
     if (m.do === 'stop') { stop(mask, canvas); return true; }
     if (m.do === 'countdown') {
       const secs = Number(m.seconds) > 0 ? Number(m.seconds) : (Number(m.minutes) || 10) * 60;
       if (!layers(canvas)) return false;
-      if (S.state === 'off') { try { S.style = mask.styleStats().style || 'classic'; const st = mask.stats(); S.place = st.place || null; } catch (e) { S.style = 'classic'; S.place = null; } }
+      if (S.state === 'off') { try { S.style = mask.styleStats().style || 'classic'; const st = mask.stats(); S.place = st.place || null; } catch (e) { S.style = 'classic'; S.place = null; }
+        try { const P = root.VTMaskPage, ap = P && P.debug && P.debug.S ? P.debug.S.applied : null; S.prevBg = ap && typeof ap.bg === 'string' ? ap.bg : null; } catch (e) { S.prevBg = null; } }
+      // DEC 11 (owner): the opening is on PLAIN BLACK whatever world he has: from the press, through the zero and in the void, the Mask's
+      // background, style, galaxy and hand layer are the opening's (holdsLook); his world comes back when he picks one himself, or on Stop
+      { let a0 = null; try { const P = root.VTMaskPage; a0 = P && P.debug && P.debug.S ? P.debug.S.a : null; } catch (e) { a0 = null; } S.lookHold = { bg: a0 && a0.maskBg || '', style: a0 && a0.maskStyle || 'classic' }; S.lookRelease = false; }
       const carry = carryOf();
       S.tf.cancel(); S.cdFired = false; S.power = 0;
       // taps never move the start: no `shave` is passed (the engine's option stays off)
       S.cd = Open.createCountdown({ seconds: Math.min(3600, Math.max(5, secs)), startAt: mask.clock(), queue: S.queue, carry });
       S.state = 'card';
-      release2();
-      if (canMode2()) start2(m, mask, o, carry);
+      release2(); release3();
+      if (!(canMode3() && start3(m, mask, o, carry)) && canMode2()) start2(m, mask, o, carry);
       // COUNTDOWN MUSIC: the drop on this zero (pressed again / a new time: it seeks there, never from the top)
       S.musicOpt = cleanMusic(m.music);
       const M = S.musicOpt.on ? music(mask) : S.music;
@@ -196,10 +328,11 @@
   function carryOf() {
     if (S.state !== 'card' || !S.cd || (S.view && S.view.done)) return null;
     const st = S.cd.state, w = S.m2 && S.m2.w && !S.m2.w.zero && !S.m2.w.done ? S.m2.w : null;
-    return { taps: st.taps, gifts: st.gifts, points: st.points, fill: w ? w.fill : 0, rich: w ? w.rich : 0 };
+    return { taps: st.taps, gifts: st.gifts, points: st.points, fill: w ? w.fill : 0, rich: w ? w.rich : 0, h3: S.m3 && S.m3.f && !S.m3.f.zeroAge ? S.m3.hc.carry() : null };
   }
   function event(e) {
     if (S.state !== 'card' || !S.cd || !e) return;
+    if (S.m3) { try { S.m3.hc.event(e, S.lastT); } catch (er) { /* one event lost */ } }      // (its names are cleaned there: canvas text only)
     if (e.type === 'like') { S.cd.tap(Number(e.count) || 1, S.lastT); if (S.m2) S.m2.cd.tap(Number(e.count) || 1, S.lastT); }
     else if (e.type === 'gift') { S.cd.gift(Number(e.coins) || 1, Number(e.count) || 1, S.lastT); if (S.m2) S.m2.cd.gift(Number(e.coins) || 1, Number(e.count) || 1, S.lastT); }
   }
@@ -214,7 +347,7 @@
   }
   function face(lm, w, h, bs, mat) {
     if (S.state === 'real' || S.tf.running) S.face = { lm, w: w || 1, h: h || 1 };
-    if (C2 && !CLASSIC2 && lm) {
+    if (C2 && !CLASSIC2 && lm) {      // (the Hatter countdown uses these too)
       // countdown 2.0: where his face usually sits (the slow average the Mask keeps too), and his last full frame
       const f = C2.faceHome(lm, w, h), H = S.home;
       if (f) { if (!H || H.w !== f.w || H.h !== f.h) S.home = f; else { const k = 0.004; H.cx += (f.cx - H.cx) * k; H.cy += (f.cy - H.cy) * k; H.iod += (f.iod - H.iod) * k; } }
@@ -267,6 +400,7 @@
     let w2 = null;
     if (S.state === 'card' && S.cd) {
       view = S.view = S.cd.step(t, S.music ? beatFor(t) : beatInfo()); S.power = view.power;      // (COUNTDOWN MUSIC: beatFor)
+      if (S.m3) return draw3(mask, canvas, o, t, view);      // THE HATTER COUNTDOWN draws itself (no show layer, no transform)
       if (S.m2) {
         // countdown 2.0: the brain tells the cables, the eyes and the light inside what to do; the Mask is the meter
         const w = w2 = S.m2.w = S.m2.cd.step(t, view), W2 = S.m2.wake;
@@ -278,10 +412,10 @@
         if (w.zero && S.music && typeof mask.draw === 'function') { let aim = false; try { aim = S.music.aims(S.cd.endAt); } catch (e) { aim = false; } if (aim) { try { mask.draw(); } catch (e) { /* the next frame */ } } }
         // the zero: it comes alive, is seen alive a moment, then the same hand-over as before
         if (w.alive > 0.5) handsBack(S.m2);
-        if (w.done && !S.cdFired && w.zeroAge >= ALIVE_HOLD) { S.cdFired = true; fire('cardToReal', mask); }
+        if (w.done && !S.cdFired && w.zeroAge >= ALIVE_HOLD) { toVoid(mask, canvas); return true; }      // (was: burned away to his real face; now the live Mask on the void)
       } else {
         try { mask.setPlace(CARD_PLACE); } catch (e) { /* home */ }
-        if (view.done && !S.cdFired) { S.cdFired = true; fire('cardToReal', mask); }
+        if (view.done && !S.cdFired && view.doneAge >= 0.6) { toVoid(mask, canvas); return true; }      // (was: burned away to his real face; now the live Mask on the void)
       }
     }
     const s = S.tf.sample(t);
@@ -319,7 +453,9 @@
     return true;
   }
   root.VTShowPage = {
-    cmd, event, audio, face, show, afterDraw, stop, rest, swap, holdsFace, beforeDraw,
+    cmd, event, audio, face, show, afterDraw, stop, rest, swap, holdsFace, beforeDraw, holdsLook,
+    /** THE HATTER COUNTDOWN: while it runs the room's events are its own (the tubes); the Mask's other gift / tap effects wait for the void */
+    ownsEvents: () => !!S.m3,
     // COUNTDOWN MUSIC: the Mask's ear while the song plays (js/mask-page.js), and a made engine for tools (an offline one)
     onMusic(fn) { S.musicSink = typeof fn === 'function' ? fn : null; },
     musicOwns() { try { return !!(S.music && S.music.feeding()); } catch (e) { return false; } },
@@ -329,7 +465,7 @@
     fire: () => { const P = root.VTMaskPage; const m = P && P.debug ? P.debug.mask : null, c = P && P.debug ? P.debug.canvas : null; return m && c ? toggle(m, c) : false; },
     /** camera mode's own picture -> page mapping (v9-cam), when it is there: (x, y, W, H) -> [x, y] */
     setCamMap(fn) { S.map = typeof fn === 'function' ? fn : null; },
-    status() { const v = S.cd && S.state === 'card' ? S.view || null : null; return { state: S.state, running: S.tf.running, queued: !!S.queued, warm: !!S.gl, left: v ? Math.ceil(v.remaining) : 0, meter: v ? Math.round(v.meter * 100) / 100 : Math.round(S.power * 100) / 100, taps: v ? v.taps : 0, gifts: v ? v.gifts : 0, beat: !!S.beat, queue: S.queue.length, ms: S.gl ? Math.round(S.gl.stats().drawMs * 100) / 100 : 0, error: S.error, land: S.lastImpact ? S.lastImpact.on : '', music: S.music ? S.music.status() : null, c2: S.m2 && S.m2.w ? { fill: Math.round(S.m2.w.fill * 1000) / 1000, rich: Math.round(S.m2.w.rich * 100) / 100, pulses: S.m2.w.pulses, taps: S.m2.w.taps, hold: S.m2.hold, alive: S.m2.w.alive } : null }; },
+    status() { const v = S.cd && S.state === 'card' ? S.view || null : null; return { state: S.state, running: S.tf.running, queued: !!S.queued, warm: !!S.gl, left: v ? Math.ceil(v.remaining) : 0, meter: v ? Math.round(v.meter * 100) / 100 : Math.round(S.power * 100) / 100, taps: v ? v.taps : 0, gifts: v ? v.gifts : 0, beat: !!S.beat, queue: S.queue.length, ms: S.gl ? Math.round(S.gl.stats().drawMs * 100) / 100 : 0, error: S.error, opened: S.opened || 0, h3: S.m3 && S.m3.f ? { phase: S.m3.f.phase, life: Math.round(S.m3.f.life * 1000) / 1000, lid: Math.round(S.m3.f.lid * 100) / 100, spiral: Math.round(S.m3.f.spiral * 100) / 100, riders: S.m3.f.riders.length, viewers: S.m3.f.viewers, hold: S.m3.hold, tubes: S.tubes ? S.tubes.stats() : null } : null, land: S.lastImpact ? S.lastImpact.on : '', music: S.music ? S.music.status() : null, c2: S.m2 && S.m2.w ? { fill: Math.round(S.m2.w.fill * 1000) / 1000, rich: Math.round(S.m2.w.rich * 100) / 100, pulses: S.m2.w.pulses, taps: S.m2.w.taps, hold: S.m2.hold, alive: S.m2.w.alive } : null }; },
     debug: S,
   };
   root.VTShowFire = root.VTShowPage.fire;

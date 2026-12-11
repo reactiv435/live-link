@@ -37,7 +37,7 @@
     { id: 'inferno', label: 'Inferno Orange', accent: '#ff5a1f', set: ['#ff5a1f', '#ff8a1f', '#ffb224', '#e01f3d'] },  // fire: orange, amber, gold, back to crimson
     { id: 'chrome', label: 'Chrome', accent: '#efe6df', set: ['#efe6df', '#ffffff', '#cfc4bb', '#ffd9b8'] },           // warm whites: chrome, pure, a steel shadow, a warm glint
   ].map(freeze));
-  const DEFAULT = 'crimson', FADE_MS = 300, INTENSITY_DEFAULT = 60;
+  const DEFAULT = 'crimson', FADE_MS = 300, INTENSITY_DEFAULT = 60, EXTRA = Object.freeze(['own', 'cbeat', 'gshift']);
   const BY = new Map(THEMES.map((t) => [t.id, t]));
   const byId = (id) => BY.get(id) || BY.get(DEFAULT);
   // the Mask's own colour: its points are shaded in linear light, where Inferno's accent (#ff5a1f, green 0.10 of red) burns
@@ -80,7 +80,39 @@
   // ---------------------------------------------------------------- the deck's message
   function clean(m) {
     const q = m && typeof m === 'object' ? m : {}, i = Number(q.intensity);
-    return { theme: byId(q.theme).id, strobe: q.strobe === true, intensity: typeof q.intensity === 'number' && Number.isFinite(i) ? Math.round(clamp(i, 0, 100)) : INTENSITY_DEFAULT };
+    const c = { theme: byId(q.theme).id, strobe: q.strobe === true, intensity: typeof q.intensity === 'number' && Number.isFinite(i) ? Math.round(clamp(i, 0, 100)) : INTENSITY_DEFAULT };
+    // DEC 9: three more switches, each in the message only when it is ON (an older page reads the rest as before):
+    //   own    = he picked a colour AFTER the theme: the Mask takes his colour, the theme keeps its lights (item 4)
+    //   cbeat  = COLOUR BEAT: the Mask's colour steps through the theme's colours on the beat (item 5)
+    //   gshift = GRADIENT SHIFT: the light the textures are shaded with glides through them on the beat (item 5)
+    for (const k of EXTRA) if (q[k] === true) c[k] = true;
+    return c;
+  }
+  // ---------------------------------------------------------------- DEC 9: the beat colour modes (both OFF until he clicks)
+  // The same safety cap as the strobe: a beat is taken at most 3 times a second. A colour step is a change of hue between
+  // the theme's own colours (never a flash to white: the Mask's points keep their shading), the light glides (no jump).
+  const BEAT = Object.freeze({ gapMs: 334, stepMs: 70, glideMs: 260, holdMs: 2500 });
+  /** the colours the Mask steps through: its home colour first, then the theme's others */
+  function beatRing(id, home) {
+    const h = isHex(home) ? home.toLowerCase() : maskOf(id), out = [h];
+    for (const c of byId(id).set) if (c.toLowerCase() !== h && !out.includes(c.toLowerCase())) out.push(c.toLowerCase());
+    return out;
+  }
+  /** a colour as a shader light (the numbers of LIGHTS below: brightest channel 1, dimmed to crimson's weight, blue never leads) */
+  function lightFrom(hex) {
+    if (hex.toLowerCase() === BY.get(DEFAULT).accent) return CRIM;
+    const c = hexLin(hex), mx = Math.max(c[0], c[1], c[2], 1e-3), n = [c[0] / mx, c[1] / mx, c[2] / mx];
+    n[2] = Math.min(n[2], Math.max(n[0], n[1]));
+    const k = Math.pow(LUM(CRIM) / Math.max(LUM(CRIM), LUM(n)), 0.42);
+    return [n[0] * k, n[1] * k, n[2] * k];
+  }
+  /** the lights the gradient shifts through: the theme's own first, then its other colours' (two that read the same are
+   *  one stop; a theme of whites alone gets a dimmed stop, so the shift still shows) */
+  function lightRing(id) {
+    const home = Array.from(lightOf(id)), out = [home], far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.06;
+    for (const c of byId(id).set) { const l = lightFrom(c); if (out.every((o) => far(o, l))) out.push(l); }
+    if (out.length < 3) out.push([home[0] * 0.5, home[1] * 0.5, home[2] * 0.5]);
+    return out;
   }
   const message = (s) => ({ t: 'v9-theme', ...clean(s) });
 
@@ -214,10 +246,14 @@
     const kAt = (now) => clamp((now - F.t0) / FADE_MS, 0, 1);
     const locked = () => st.theme !== DEFAULT;
     const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+    // DEC 9, item 4 ("after selecting a theme, picking a colour no longer works"): a theme other than Crimson held the
+    // Mask's colour and his own pick was never painted. A colour picked AFTER the theme (`own`, said by the deck) is
+    // painted; the theme keeps its lights, its strobe colours and the sign. Auto (no colour of his) = the theme's colour.
+    const ownNow = () => locked() && st.own === true && !!O.base;
     /** the Mask's colour now: '' = Auto (his own pick is `base`) */
     function colourAt(now) {
       const k = kAt(now), th = byId(st.theme);
-      if (locked()) return k >= 1 ? maskOf(th.id) : mixHex(F.hex || maskOf(th.id), maskOf(th.id), k);
+      if (locked() && !ownNow()) return k >= 1 ? maskOf(th.id) : mixHex(F.hex || maskOf(th.id), maskOf(th.id), k);
       if (k >= 1 || !F.hex) return O.base;
       return mixHex(F.hex, O.base || th.accent, k);
     }
@@ -235,12 +271,45 @@
     }
     function set(msg, nowMs) {
       const c = clean(msg), now = Number(nowMs) || 0;
-      if (c.theme !== st.theme) {
+      if (c.theme !== st.theme || (c.own === true) !== (st.own === true)) {
         const hex = colourAt(now) || BY.get(DEFAULT).accent, light = lightAt(now) || CRIM, signHex = signAt(now) || BY.get(DEFAULT).accent;
         st.theme = c.theme; F.t0 = now; F.hex = hex; F.light = Array.from(light); F.signHex = signHex;
       }
       st.strobe = c.strobe; st.intensity = c.intensity;
+      for (const k of EXTRA) { if (c[k] === true) st[k] = true; else delete st[k]; }
+      if (!beatOn()) B.n = 0;
       return { ...st };
+    }
+    // ---- DEC 9, item 5: the beat colour modes
+    const B = { n: 0, t: -1e9 };                             // beats taken in this run of music, and when the last one was
+    const beatOn = () => st.cbeat === true || st.gshift === true;
+    /** a beat of the music (real music only: the page says so). true = taken (at most 3 a second) */
+    function beat(nowMs) {
+      const t = Number(nowMs);
+      if (!beatOn() || !Number.isFinite(t)) return false;
+      if (t < B.t - 2000) B.t = -1e9;                        // the clock started again
+      if (t - B.t < BEAT.gapMs) return false;
+      if (t - B.t > BEAT.holdMs + FADE_MS) B.n = 0;          // the music was quiet: a new run starts from home
+      B.t = t; B.n++;
+      return true;
+    }
+    const moving = (nowMs) => beatOn() && B.n > 0 && Number(nowMs) - B.t <= BEAT.holdMs + FADE_MS + 40;
+    const ease = (k) => k * k * (3 - 2 * k);
+    /** COLOUR BEAT: the Mask's colour on this beat (null = its home colour) */
+    function beatColour(now, home) {
+      if (st.cbeat !== true || B.n === 0) return null;
+      const age = now - B.t, ring = beatRing(st.theme, home), L = ring.length, cur = ring[B.n % L], prev = ring[(B.n - 1) % L];
+      if (age <= BEAT.holdMs) return mixHex(prev, cur, clamp(age / BEAT.stepMs, 0, 1));
+      if (age < BEAT.holdMs + FADE_MS) return mixHex(cur, ring[0], (age - BEAT.holdMs) / FADE_MS);
+      return null;
+    }
+    /** GRADIENT SHIFT: the shaders' light on this beat (null = the theme's own) */
+    function beatLight(now) {
+      if (st.gshift !== true || B.n === 0) return null;
+      const age = now - B.t, ring = lightRing(st.theme), L = ring.length, cur = ring[B.n % L], prev = ring[(B.n - 1) % L];
+      if (age <= BEAT.holdMs) return mix3(prev, cur, ease(clamp(age / BEAT.glideMs, 0, 1)));
+      if (age < BEAT.holdMs + FADE_MS) return mix3(cur, ring[0], ease((age - BEAT.holdMs) / FADE_MS));
+      return null;
     }
     /**
      * Paint what the theme asks for now. Called by the page whenever its own colour changes (opts) and once a frame
@@ -254,9 +323,9 @@
       P.mask = mask;
       let done = false;
       if (mask) {
-        const col = O.over ? O.base : colourAt(now), ck = col + '|' + O.music;
+        const home = colourAt(now), col = O.over ? O.base : (beatColour(now, home) || home), ck = col + '|' + O.music;
         if ((all || ck !== P.col) && typeof mask.setColour === 'function') { P.col = ck; mask.setColour(col || null, O.music); done = true; }
-        const li = lightAt(now), lk = li ? li.map((v) => v.toFixed(4)).join(',') : '';
+        const li = beatLight(now) || lightAt(now), lk = li ? li.map((v) => v.toFixed(4)).join(',') : '';
         if ((all || lk !== P.light) && typeof mask.setTheme === 'function') { P.light = lk; mask.setTheme(li ? { light: li } : null); done = true; }
       }
       if (sign && typeof sign.setAccent === 'function') {
@@ -265,8 +334,8 @@
       }
       return done;
     }
-    return { set, paint, locked, fading: (nowMs) => kAt(Number(nowMs) || 0) < 1, status: () => ({ ...st }), colourAt, lightAt, signAt };
+    return { set, paint, beat, moving, locked, fading: (nowMs) => kAt(Number(nowMs) || 0) < 1, status: () => ({ ...st }), colourAt, lightAt, signAt };
   }
 
-  return { THEMES, DEFAULT, FADE_MS, INTENSITY_DEFAULT, STROBE_MAX, STROBE_GAP_MS, WASH_LIGHT, BLIND_LIGHT, FULL_LIGHT, MEAN_LIGHT, BLIND_MAX, LAMPS, byId, lightOf, maskOf, clean, message, mixHex, hexLin, linHex, lumHex, createStrobe, flashLook, flashLight, createRunner };
+  return { BEAT, beatRing, lightRing, THEMES, DEFAULT, FADE_MS, INTENSITY_DEFAULT, STROBE_MAX, STROBE_GAP_MS, WASH_LIGHT, BLIND_LIGHT, FULL_LIGHT, MEAN_LIGHT, BLIND_MAX, LAMPS, byId, lightOf, maskOf, clean, message, mixHex, hexLin, linHex, lumHex, createStrobe, flashLook, flashLight, createRunner };
 });

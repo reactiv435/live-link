@@ -19,6 +19,10 @@ const sync = require('../scripts/sync-vtuber');
 const MUSIC = 'assets/music/countdown-music.mp3';
 const SHOW = ['assets/v9/boss/mortis-rex.mp3', 'assets/v9/missiles/sfx/spinup.mp3', 'assets/v9/missiles/sfx/launch.mp3',
   ...[1, 2, 3, 4, 5].map((n) => `assets/v9/missiles/sfx/boom-${n}.mp3`)];
+// 2.6.0: the show board's 30 soundboard sounds and the four worlds' video loops (the owner's own, made for the Dec 12 show)
+const BOARD = ['airhorn', 'applause', 'aww', 'bassdrop', 'boing', 'boo', 'buzzer', 'cheer', 'crickets', 'ding', 'drumroll', 'explosion',
+  'fall', 'fart1', 'fart2', 'fart3', 'gasp', 'goat', 'impact', 'kaching', 'laugh', 'ooh', 'revcym', 'rimshot', 'scratch',
+  'scream', 'slide', 'squeak', 'trombone', 'whoosh'].map((n) => `assets/sfx/${n}.mp3`).concat(['abyss', 'code', 'helix', 'leviathan'].map((n) => `mask/v9/worlds/${n}-loop.mp4`));
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'livelink-v9-sync-'));
 test.after(() => { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch {} });
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -45,7 +49,9 @@ const into = (name) => ({ out: path.join(WORK, name, 'vendor-vtuber'), dev: path
 test('the rule: exactly the countdown song and the eight V9 show sounds are exempt; every other .mp3 (and media) is still never copied', () => {
   assert.equal(sync.isNever(MUSIC), false);
   for (const f of SHOW) assert.equal(sync.isNever(f), false, f);
-  assert.deepEqual([...sync.NEVER_EXCEPT].sort(), [MUSIC, ...SHOW].sort(), 'these nine paths, nothing else');
+  for (const f of BOARD) assert.equal(sync.isNever(f), false, f);
+  assert.deepEqual([...sync.NEVER_EXCEPT].sort(), [MUSIC, ...SHOW, ...BOARD].sort(), 'these paths, nothing else');
+  for (const f of ['assets/sfx/other.mp3', 'assets/sfx/airhorn.wav', 'assets/sfx/Airhorn.mp3', 'x/assets/sfx/goat.mp3', 'mask/v9/worlds/other-loop.mp4', 'mask/v9/abyss-loop.mp4']) assert.equal(sync.isNever(f), true, f);
   for (const f of ['assets/v9/boss/other.mp3', 'assets/v9/boss/Mortis-Rex.mp3', 'assets/v9/boss/mortis-rex.wav', 'assets/v9/mortis-rex.mp3',
     'assets/v9/missiles/sfx/boom-6.mp3', 'assets/v9/missiles/sfx/boom-1.MP3', 'assets/v9/missiles/boom-1.mp3', 'assets/v9/missiles/sfx/more/launch.mp3',
     'x/assets/v9/missiles/sfx/spinup.mp3', 'review/assets/v9/boss/mortis-rex.mp3', 'assets/v9/missiles/sfx/tests/boom-2.mp3']) {

@@ -281,6 +281,7 @@ uniform sampler2D uScene, uBA, uBB, uNoise; uniform vec2 uRes; uniform float uTi
 uniform vec4 uImp;     // the impact's shockwave: centre (uv), radius (page heights), strength
 uniform vec3 uGain;    // the glow near, the glow far, the heat haze
 uniform vec2 uShake;   // the whole picture's jolt (uv)
+uniform vec4 uTint;    // V9 fine controls: the glow pulled toward this colour (rgb, its max 1) by a (0 = today's look)
 void main() {
   vec2 asp = vec2(uRes.x / uRes.y, 1.);
   vec3 a = texture(uBA, v).rgb, b = texture(uBB, v).rgb;
@@ -293,6 +294,7 @@ void main() {
   off += (r > 1e-4 ? dq / r : vec2(0.)) / asp * w * x * uImp.w * .012;
   vec4 c = texture(uScene, v + off);
   vec3 B = a * uGain.x + b * uGain.y + vec3(1., .2, .12) * w * uImp.w * .2;
+  B = mix(B, max(B.r, max(B.g, B.b)) * uTint.rgb, uTint.a);
   c.rgb += B * (1. - .45 * min(c.rgb, vec3(1.)));
   c.a = min(1., c.a + dot(B, vec3(.3333)));
   o = c;
@@ -301,6 +303,9 @@ void main() {
   const NZ = 128, SMW = 48, SMH = 86, MAX = 9000, MESH_MAX = 24;
   const CTX = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false };
   const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+  // V9 SHOW BOARD, FINE CONTROLS (js/v9/fx-tune.js): not loaded or never moved = FX0 = today's look exactly
+  const FX0 = Object.freeze({ strength: 1, size: 1, speed: 1, colour: '', rgb: null, def: true });
+  const fxT = (id) => (root.VTFxTune && typeof root.VTFxTune.get === 'function' ? root.VTFxTune.get(id) : FX0);
   const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
   /** a tiling value-noise picture (made here; the shader reads the same bytes, so the burn and its embers agree) */
   function noiseBytes(seed) {
@@ -445,7 +450,7 @@ void main() {
       G.a1 = tex(G.wA, G.hA); G.a2 = tex(G.wA, G.hA); G.b1 = tex(G.wB, G.hB); G.b2 = tex(G.wB, G.hB);
       G.fa1 = fb(G.a1); G.fa2 = fb(G.a2); G.fb1 = fb(G.b1); G.fb2 = fb(G.b2);
       G.PD = prog(VS, DFS); G.PB = prog(VS, BFS); G.PC = prog(VS, CFS);
-      G.UD = uni(G.PD, ['uSrc', 'uTx']); G.UB = uni(G.PB, ['uSrc', 'uDir']); G.UC = uni(G.PC, ['uScene', 'uBA', 'uBB', 'uNoise', 'uRes', 'uTime', 'uImp', 'uGain', 'uShake']);
+      G.UD = uni(G.PD, ['uSrc', 'uTx']); G.UB = uni(G.PB, ['uSrc', 'uDir']); G.UC = uni(G.PC, ['uScene', 'uBA', 'uBB', 'uNoise', 'uRes', 'uTime', 'uImp', 'uGain', 'uShake', 'uTint']);
       G.ok = true;
     } catch (e) { G.ok = false; G.err = String(e && e.message || e); }
     const NB = noise();
@@ -750,6 +755,7 @@ void main() {
         w++;
       }
       E.n = w;
+      { const pT = s ? fxT(s.kind) : FX0; if (!pT.def) for (let k = 0; k < w; k++) { const q = k * 7, c = root.VTFxTune.light(pT, buf[q + 3], buf[q + 4], buf[q + 5]); buf[q + 2] *= pT.size; buf[q + 3] = c[0]; buf[q + 4] = c[1]; buf[q + 5] = c[2]; } }      // (fine controls: the sparks)
     }
 
     function bindCommon(Uq, side, co, cn, t, seed, hole = 1) {
@@ -806,7 +812,7 @@ void main() {
         gl.uniform1f(U.uEnd, smooth(0.9, 1, u));
         if (kind === 'scan') { const post = u >= LAND.scan ? (u - LAND.scan) * 1.2 : -1; gl.uniform4f(U.uScan, S.scanF, post, 0.9 * (1 - smooth(0.85, 1, u)), 1 - smooth(0.88, 1, u)); }
         if (kind === 'embers') gl.uniform4f(U.uEmb, burnOut(u) + S.holdK * 0.012 * (0.5 + 0.5 * Math.sin(t * 4.1)), smooth(0, 0.12, u) * (1 - smooth(0.3, 0.6, u)), smooth(0.4, 0.7, u) * (1 - smooth(0.8, 1, u)), 0);
-        if (kind === 'portal') { const R = portalR(u, co, cn); gl.uniform4f(U.uPor, R.R + S.holdK * 0.006 * (0.5 + 0.5 * Math.sin(t * 7.3)), R.W * (1 + 0.2 * S.aud[0]), R.ch, R.zoom); gl.uniform1f(U.uTwist, 0.9 * (1 - smooth(0.15, 0.8, u))); }
+        if (kind === 'portal') { const R = portalR(u, co, cn); gl.uniform4f(U.uPor, R.R + S.holdK * 0.006 * (0.5 + 0.5 * Math.sin(t * 7.3)), R.W * (1 + 0.2 * S.aud[0]) * fxT('portal').size, R.ch, R.zoom); gl.uniform1f(U.uTwist, 0.9 * (1 - smooth(0.15, 0.8, u))); }
         if (kind === 'shatter') {
           shards(cn, seed);
           gl.uniform4f(U.uSh, 1 - smooth(0.1, 0.13, u), smooth(0.1, 0.13, u), 0.3 + 0.7 * smooth(0.75, 0.92, u), 0);
@@ -866,7 +872,9 @@ void main() {
       gl.uniform2f(G.UC.uRes, width, height); gl.uniform1f(G.UC.uTime, t);
       const cn = S.cn || [0.5, 0.45, 0.2], age = s && S.impRun === s.seed ? Math.max(0, t - S.impT) : 9;
       gl.uniform4f(G.UC.uImp, cn[0], 1 - cn[1], 0.05 + age * 1.6, imp * 0.9);
-      gl.uniform3f(G.UC.uGain, (0.7 + 0.2 * beat) * (1 + 0.5 * imp) * endB, (0.5 + 0.15 * beat) * (1 + 0.6 * imp) * endB, 0.012 * endB);
+      const fT = s ? fxT(s.kind) : FX0;      // (fine controls: the transform's glow x its strength, in its colour)
+      gl.uniform3f(G.UC.uGain, (0.7 + 0.2 * beat) * (1 + 0.5 * imp) * endB * fT.strength, (0.5 + 0.15 * beat) * (1 + 0.6 * imp) * endB * fT.strength, 0.012 * endB);
+      if (fT.rgb) { const m = Math.max(fT.rgb[0], fT.rgb[1], fT.rgb[2]) || 1; gl.uniform4f(G.UC.uTint, fT.rgb[0] / m, fT.rgb[1] / m, fT.rgb[2] / m, 0.75); } else gl.uniform4f(G.UC.uTint, 0, 0, 0, 0);
       // shatter: the picture jolts at the break and at the lock
       let sx = 0, sy = 0;
       if (s && s.kind === 'shatter') for (const at of [S.brkT, S.impRun === s.seed ? S.impT : null]) { if (at == null) continue; const a = t - at; if (a < 0 || a > 0.4) continue; const m = Math.exp(-a * 18) * 6 * endB; sx += Math.sin(a * 95) * m / width; sy += Math.cos(a * 77) * m * 0.7 / height; }
