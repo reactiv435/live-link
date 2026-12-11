@@ -132,6 +132,24 @@ function buildRoll(type, x = {}) {
   return { v: 2, type, phase: x.phase, endsAt: num(x.endsAt, 1e14), present, count: num(x.count, 100000), moved: num(x.moved, 100000), status: typeof x.status === 'string' ? clip(x.status, 120) : null };
 }
 
+// DEC 9 VOTES (core/song-next.js; the VTuber repo's js/mask-wire.js cleanSongNext takes exactly these, v 2 only):
+//   { v: 2, type: 'songnext', phase: 'candidates', ask, candidates: [{ id, title, artist }] (<= 60), present, error }
+//   { v: 2, type: 'songnext', phase: 'moved' | 'refused', vote, status }
+// On the roll call's road and cap.
+const SN_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, SN_CODE = /^[a-z_]{1,30}$/;
+function buildSongNext(x = {}) {
+  if (!x || typeof x !== 'object') return null;
+  const code = (v) => (typeof v === 'string' && SN_CODE.test(v) ? v : null);
+  if (x.phase === 'candidates') {
+    if (typeof x.ask !== 'string' || !/^[a-z0-9-]{1,24}$/.test(x.ask)) return null;
+    const candidates = (Array.isArray(x.candidates) ? x.candidates.slice(0, 60) : []).filter((c) => c && SN_UUID.test(String(c.id))).map((c) => ({ id: String(c.id).toLowerCase(), title: clip(c.title, 60), artist: clip(c.artist, 40) })).filter((c) => c.title && c.artist);
+    const n = Math.floor(Number(x.present));
+    return { v: 2, type: 'songnext', phase: 'candidates', ask: x.ask, candidates, present: Number.isFinite(n) && n >= 0 ? Math.min(n, 100000) : 0, error: code(x.error) };
+  }
+  if ((x.phase === 'moved' || x.phase === 'refused') && SN_UUID.test(String(x.vote))) return { v: 2, type: 'songnext', phase: x.phase, vote: String(x.vote).toLowerCase(), status: code(x.status) };
+  return null;
+}
+
 // (a gift's `userHandle` may be the display name, a fallback the site needs: only a real @id is passed on as the handle)
 const whoOf = (x) => ({ handle: 'handle' in x ? x.handle : x.userHandle, uid: x.userId, avatar: x.avatar });
 
@@ -452,7 +470,7 @@ class VtuberLink {
   sendControl(action, name) { return this._side(buildControl(action, name, this.now()), 'control'); }
   /** V9 ROLL CALL: the board's events (buildRoll above) to a v2 VTuber; false when none listens or the cap is used up */
   sendRoll(type, fields) {
-    const msg = buildRoll(type, fields);
+    const msg = type === 'songnext' ? buildSongNext(fields) : buildRoll(type, fields);      // (DEC 9: the song-next vote's answers share the road and the cap)
     if (!msg) return false;
     const inApp = !this.stopped ? this._inApp() : null;
     if (this.stopped || (!inApp && !this.ok) || this._v(inApp) < 2) return false;
@@ -464,6 +482,8 @@ class VtuberLink {
     if (took) this.stats.roll++;
     return took;
   }
+  /** DEC 9 VOTES: LIVE Link's answers for "Whose song is up next?" (buildSongNext above) */
+  sendSongNext(fields) { return this.sendRoll('songnext', fields); }
   /** can a `show` / `control` message reach a VTuber right now? (the global keys are held only then; 2.3.1: TikTok or not) */
   get canControl() { const inApp = !this.stopped ? this._inApp() : null; return !this.stopped && (!!inApp || this.ok) && this._v(inApp) >= 2; }
 
@@ -501,4 +521,4 @@ class VtuberLink {
   }
 }
 
-module.exports = { VtuberLink, buildEvent, buildControl, buildRoll, ROLL_PHASES, PUPPET_MOVES, CONTROL_ACTIONS, TAPS, CROWD_AFTER_MS, DEFAULT_PORT, PATH, PROBE_EVERY_MS, LIKE_EVERY_MS, COMBO_QUIET_MS };
+module.exports = { VtuberLink, buildEvent, buildControl, buildRoll, buildSongNext, ROLL_PHASES, PUPPET_MOVES, CONTROL_ACTIONS, TAPS, CROWD_AFTER_MS, DEFAULT_PORT, PATH, PROBE_EVERY_MS, LIKE_EVERY_MS, COMBO_QUIET_MS };

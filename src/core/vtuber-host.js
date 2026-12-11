@@ -27,7 +27,7 @@ const START_WAIT_MS = 90000;
 const NAMES = { ryo: 'Ryo', melanie: 'Melanie', mask: 'the Mask' };
 // V9 ROLL CALL: what the VTuber window may ask of LIVE Link ({ t: 'request', req }), by name; anything else is dropped
 // unread (the VTuber repo's one-click.js HOST_REQUESTS is the same list). main.js answers 'rollcall-start' (core/rollcall.js).
-const REQUESTS = ['rollcall-start'];
+const REQUESTS = ['rollcall-start', 'songnext-candidates', 'songnext-move'];      // DEC 9: the song-next vote's two (with one checked argument)
 // OBS CONTROL (Dec 10): may the VTuber's show board switch the host's OBS scenes? The host's own switch (Settings,
 // "OBS control"), OFF until he turns it on. LIVE Link keeps the choice and writes it to ONE small file in the VTuber's
 // data folder; the VTuber (its obs-control.js) only ever READS that file, each time its board asks, so a flip here
@@ -36,6 +36,15 @@ const REQUESTS = ['rollcall-start'];
 const OBS_CONTROL_FILE = 'obs-control.json';
 // DEC 9: ... and 'rollcall-start-<seconds>' (30 .. 900): the roll call's length is the host's (core/rollcall.js lengthOf)
 const requestOk = (req) => typeof req === 'string' && (REQUESTS.includes(req) || require('./rollcall').lengthOf(req) !== null);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** a request's argument, checked again here (the VTuber checked it too): null = the request is dropped */
+function requestArg(req, arg) {
+  if (req === 'rollcall-start' || (typeof req === 'string' && require('./rollcall').lengthOf(req) !== null)) return {};
+  if (!arg || typeof arg !== 'object') return null;
+  if (req === 'songnext-candidates') return typeof arg.ask === 'string' && /^[a-z0-9-]{1,24}$/.test(arg.ask) ? { ask: arg.ask } : null;
+  if (req === 'songnext-move') return UUID_RE.test(String(arg.vote)) && UUID_RE.test(String(arg.song)) ? { vote: String(arg.vote).toLowerCase(), song: String(arg.song).toLowerCase() } : null;
+  return null;
+}
 
 /**
  * The card on the main screen, in plain words: { show, tone: 'off' | 'wait' | 'ok' | 'on' | 'fix', title, text, button }.
@@ -245,7 +254,7 @@ class VtuberHost extends EventEmitter {
       this.emit('camera-window', this.cameraWindow);
     } else if (m.t === 'front') this.emit('front');
     else if (m.t === 'phone-ask') { if (m.what === 'keyframe') this.emit('phone-ask', 'keyframe'); }   // PHONE LINK: a camera page joined, or could not decode
-    else if (m.t === 'request') { if (requestOk(m.req)) this.emit('request', m.req); }   // V9 roll call
+    else if (m.t === 'request') { if (requestOk(m.req)) { const arg = requestArg(m.req, m.arg); if (arg) this.emit('request', m.req, arg); } }   // V9 roll call (DEC 9: its length, and the song-next vote with its argument)
     else if (m.t === 'log') this.log('info', `VTuber: ${String(m.line || '').slice(0, 400)}`);
     else if (m.t === 'failed') {
       this.problem = m.code === 'STANDALONE' || m.code === 'NO_PORT' ? m.code : 'ERROR';
@@ -289,4 +298,4 @@ class VtuberHost extends EventEmitter {
   kill() { const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
 }
 
-module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, requestOk, OBS_CONTROL_FILE };
+module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, requestOk, requestArg, OBS_CONTROL_FILE };
