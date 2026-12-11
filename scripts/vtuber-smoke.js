@@ -9,7 +9,11 @@
 //
 //   node scripts/vtuber-smoke.js [--app <path to the packaged LIVE Link program>] [--video <clip or still picture>]
 //        [--secs 30] [--out <folder>] [--feed 5] [--characters ryo,mask] [--need-face 1] [--min-face 5] [--min-updates 0]
-//        [--soak-min 0] [--no-avatar] [--keep-data]
+//        [--soak-min 0] [--no-avatar] [--keep-data] [--phone]
+// --phone (2.6.0): a FAKE phone (test/fake-phone.js: no adb, no camera, its own free ports, never 8795) is plugged in;
+// once the VTuber is Ready the run presses "Use phone" on the Phone camera card and checks phone -> LIVE Link -> the
+// VTuber's process (/api/vt/phone: LIVE Link holds it, face/hands/video arrive, the start messages are there).
+// Without --phone it checks the opposite: the card is OFF and nothing in the logs is about a phone.
 // --video: what the pretend camera shows (a path; nothing is copied or uploaded). Without it: a plain grey picture
 // (no face to find: the run then only proves the road, not the tracking).
 // Exit code 0 = no problem found. The numbers are written to <out>/result.json.
@@ -98,10 +102,19 @@ async function main() {
   fs.writeFileSync(obsConfig, JSON.stringify({ alerts_enabled: false, auth_required: true, first_load: false, server_enabled: true, server_password: mock.password, server_port: obsPort }));
   const before = mock.snapshot();
 
+  let fakePhone = null, phonePorts = null;
+  if (flag('phone')) {
+    const { FakePhone } = require('../test/fake-phone');
+    const nal = (type, n) => Buffer.concat([Buffer.from([0, 0, 0, 1, type]), Buffer.alloc(n, 0x55)]);
+    fakePhone = new FakePhone({ fps: 30, h264: Buffer.concat([nal(9, 1), nal(0x67, 6), nal(0x68, 3), nal(0x65, 40), nal(9, 1), nal(0x41, 20), nal(9, 1), nal(0x41, 20)]) });
+    phonePorts = await fakePhone.start();
+    cleanup.push(() => fakePhone.stop());
+  }
   const userData = path.join(OUT, 'userdata');
   if (!flag('keep-data')) fs.rmSync(userData, { recursive: true, force: true });   // --keep-data: a second start on the same data folder (how long a host waits after the first time)
   const env = { ...process.env, LIVE_LINK_USER_DATA: userData, LIVE_LINK_API: `http://127.0.0.1:${sitePort}/functions/v1/`, LIVE_LINK_TEST_FEED: String(FEED),
-    LIVE_LINK_VTUBER_TEST: JSON.stringify({ obsUrl: 'ws://127.0.0.1:' + obsPort, obsConfig, ports: [vtPort], windowCapture: false }) };
+    LIVE_LINK_VTUBER_TEST: JSON.stringify({ obsUrl: 'ws://127.0.0.1:' + obsPort, obsConfig, ports: [vtPort], windowCapture: false }),
+    ...(phonePorts ? { LIVE_LINK_PHONE_PORTS: phonePorts.track + ',' + phonePorts.video } : {}) };
   delete env.ELECTRON_RUN_AS_NODE;
   const exe = APP ? path.resolve(APP) : require('electron');
   const args = [...(APP ? [] : [root]), '--remote-debugging-port=' + cdp, '--use-fake-device-for-media-stream', '--mute-audio'];
@@ -139,6 +152,22 @@ async function main() {
   R.capture = (await state()).capture.mode;
   R.cardReady = await ui.eval('({ pill: document.getElementById("vtcard-pill").textContent, text: document.getElementById("vtcard-text").textContent })');
   R.windowTitles = (await getJson(cdp, '/json/list')).filter((t) => t.type === 'page').map((t) => t.title);
+
+  // ---- 2.6.0 the phone camera card
+  const phoneCardNow = () => ui.eval('({ shown: !!document.getElementById("phcard") && !document.getElementById("phcard").classList.contains("hidden"), pill: (document.getElementById("phcard-pill") || {}).textContent || "", button: (document.getElementById("phcard-btn") || {}).textContent || "", obs: (document.getElementById("phobs-url") || {}).textContent || "" })');
+  R.phone = { before: await phoneCardNow(), vt: await getJson(vtPort, '/api/vt/phone').catch(() => null) };
+  if (!R.phone.vt || R.phone.vt.by !== 'none') problem('before "Use phone" the VTuber should hold no phone: ' + JSON.stringify(R.phone.vt));
+  if (fakePhone) {
+    const tPh = Date.now();
+    await ui.eval('document.getElementById("phcard-btn").click(), 1');
+    let last = null;
+    R.phone.readyMs = await until(async () => { const v = last = await getJson(vtPort, '/api/vt/phone').catch(() => null); return !!(v && v.by === 'livelink' && v.relay.track >= 60 && v.relay.video >= 10 && v.relay.hello && v.relay.videoReady); }, 30000, 250);
+    R.phone.vtAfter = last; R.phone.after = await phoneCardNow(); R.phone.ms = Date.now() - tPh;
+    console.log('phone: ' + JSON.stringify(R.phone.after) + ' ' + JSON.stringify(last && last.relay));
+    if (R.phone.readyMs < 0) problem('the fake phone did not reach the VTuber through LIVE Link: ' + JSON.stringify(last));
+    if (last && last.relay && last.relay.bad) problem('the VTuber rejected ' + last.relay.bad + ' phone message(s)');
+    if (!/\/phone-cam\.html$/.test(R.phone.after.obs)) problem('the OBS helper shows no camera address: ' + JSON.stringify(R.phone.after));
+  } else if (R.phone.before.pill && !/OFF/i.test(R.phone.before.pill)) problem('the phone card is not OFF for a host with no phone: ' + JSON.stringify(R.phone.before));
 
   // ---- "the avatar in OBS": the avatar source's own address and size, in a browser with no window (as OBS's own browser has none)
   const input = mock.snapshot().inputs.find((i) => i.name === 'VTuber Avatar');
@@ -251,6 +280,8 @@ async function main() {
   if (/Viewer \d|test comment/.test(logText)) problem('a viewer name or a comment is in a log');
   if (logText.includes(mock.password)) problem('the OBS password is in a log');
   if (/ ERROR |uncaught|unhandled/.test(logText)) problem('errors in the app log');
+  R.phoneLogLines = logText.split('\n').filter((l) => /phone|adb/i.test(l)).slice(0, 12);
+  if (!fakePhone && logText.split('\n').some((l) => /Phone|adb/.test(l) && !/hotspot/i.test(l))) problem('a host with no phone has phone lines in the log: ' + R.phoneLogLines.join(' | '));
   R.missingFiles = [...logText.matchAll(/a file the page asked for is not there: (\S+)/g)].map((m) => m[1]).filter((p) => !/calib-owner\.json$/.test(p));
   if (R.missingFiles.length) problem('files the page asked for are not in the copy: ' + [...new Set(R.missingFiles)].join(', '));
 }
