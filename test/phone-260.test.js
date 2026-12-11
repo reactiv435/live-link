@@ -161,9 +161,9 @@ test('the heal asks nothing while the phone is off or not connected, and replays
 
 test('adb\'s server is ended at quit only when the phone was switched on this session, never in a test run (an update can then replace adb.exe)', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
-  assert.match(src, /function endAdbServer\(\) \{\n\s+if \(!phoneAdbUsed \|\| TEST_RUN \|\| !phone \|\| !phone\.adbPath\) return;/);
+  assert.match(src, /function endAdbServer\(\) \{\r?\n\s+if \(!phoneAdbUsed \|\| TEST_RUN \|\| !phone \|\| !phone\.adbPath\) return;/);
   assert.match(src, /execFileSync\(phone\.adbPath, \['kill-server'\], \{ timeout: 3000/);
-  assert.match(src, /app\.on\('will-quit'[^\n]*endAdbServer\(\)/);
+  assert.match(src, /app\.on\('will-quit'[^\r\n]*endAdbServer\(\)/);
   // declared off; marked used only by the host's own switch or his saved "on" from last time; cleared once ended
   assert.equal((src.match(/phoneAdbUsed = /g) || []).length, 4);
 });
