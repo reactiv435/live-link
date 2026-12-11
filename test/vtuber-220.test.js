@@ -63,13 +63,15 @@ test('2.2.0 vendor/vtuber is exactly the pinned VTuber commit, complete, and hol
   assert.ok(!files.some((f) => /^(tools|tests|review|research)\//.test(f)), 'no tools, tests or review media in the app');
   // 2.5.0: the Saturday Show Pack is ~85 MB (missile turret 5.8, worlds 3.6, boss music 3.0); the VTuber's own release
   // check caps its runtime at 95 MB (tests/v6-embed.test.js), and so does this one
-  assert.ok(pin.bytes > 30e6 && pin.bytes < 95e6, 'size ' + Math.round(pin.bytes / 1e6) + ' MB');
+  // 2.6.0: the Dec 9 show build is ~239 MB (four worlds' AI video loops 86 MB, the four host masks' rigs + maps, the 3D
+  // worlds' models, the board's 30 sounds); the VTuber's own check caps it at 260 MB (tests/v6-embed.test.js), so does this
+  assert.ok(pin.bytes > 30e6 && pin.bytes < 260e6, 'size ' + Math.round(pin.bytes / 1e6) + ' MB');
   // it ships inside the app as plain files (the local server streams them; PowerShell runs the two helper scripts)
   const pkg = require('../package.json');
   assert.ok(pkg.build.extraResources.some((r) => r.from === 'vendor/vtuber' && r.to === 'vtuber'));
   assert.ok(!pkg.build.files.some((f) => /vendor|test/.test(f)), 'the copy is never packed twice, the test helpers never ship');
   assert.match(pkg.build.mac.extendInfo.NSMicrophoneUsageDescription, /microphone/i);
-  assert.equal(pkg.version, '2.5.1');
+  assert.equal(pkg.version, '2.6.0');
 });
 
 // ------------------------------------------------------------------------------------------------ the card
