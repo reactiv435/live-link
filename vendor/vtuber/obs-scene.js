@@ -74,10 +74,16 @@ function viewOf(t) {
 }
 
 /** The size the avatar page is drawn at for a box: the box's shape, at most 720 on the short side and 1280 on the long one. */
+// DEC 12 (his PC, after an OBS restart): a camera whose box read as ~0 (its source not loaded yet) made a 2 x 2 avatar page,
+// and a 2 x 2 page in OBS never answered again, so it was never put back. The page is NEVER made smaller than MIN_PAGE on a
+// side: a box that small (or unknown) = the full page (portrait unless the box is clearly landscape).
+const MIN_PAGE = 100;
+const tinyBox = (box) => !box || !(box.w >= MIN_PAGE && box.h >= MIN_PAGE) || !Number.isFinite(box.w) || !Number.isFinite(box.h);
 function renderSize(box) {
+  if (tinyBox(box)) return box && box.w > box.h * 1.2 ? { width: MAX_LONG, height: MAX_SHORT } : { width: MAX_SHORT, height: MAX_LONG };
   const long = Math.max(box.w, box.h), short = Math.min(box.w, box.h);
   const k = Math.min(1, MAX_LONG / long, MAX_SHORT / short);
-  const even = (v) => Math.max(2, Math.round(v * k / 2) * 2);
+  const even = (v) => Math.max(MIN_PAGE, Math.round(v * k / 2) * 2);
   return { width: even(box.w), height: even(box.h) };
 }
 /** The avatar item's transform so a page of `size` covers `box` exactly (scaled up, the overflow cut off evenly). */
@@ -256,8 +262,8 @@ async function syncAvatar(link, col, camera, { url, on = false, ours = false }) 
     if (anchor && me) {
       const want = me.sceneItemIndex > anchor.sceneItemIndex ? anchor.sceneItemIndex + 1 : anchor.sceneItemIndex;
       if (me.sceneItemIndex !== want) await link.call('SetSceneItemIndex', { sceneName: scene, sceneItemId: id, sceneItemIndex: want });
-      const tr = coverTransform(p.box, size);
-      if (!sameTransform(me.sceneItemTransform || {}, tr)) await link.call('SetSceneItemTransform', { sceneName: scene, sceneItemId: id, sceneItemTransform: tr });
+      const tr = tinyBox(p.box) ? null : coverTransform(p.box, size);      // (DEC 12: a box not read yet: the item keeps its transform; the next refresh fits it)
+      if (tr && !sameTransform(me.sceneItemTransform || {}, tr)) await link.call('SetSceneItemTransform', { sceneName: scene, sceneItemId: id, sceneItemTransform: tr });
       if ((me.sceneItemEnabled !== false) !== !!on) await link.call('SetSceneItemEnabled', { sceneName: scene, sceneItemId: id, sceneItemEnabled: !!on });
     }
     items.push({ scene, id });

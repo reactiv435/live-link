@@ -23,6 +23,11 @@
   layout(location=3) in vec4 aB; layout(location=4) in vec4 aW; layout(location=5) in vec4 aF;
   uniform mat4 uModel, uViewProj, uFit, uBone[${NB}];
   out vec3 vW, vN, vM, vP, vDbg; out vec2 vUV; flat out float vPart, vSide; out float vAux, vAux2;
+  uniform vec4 uWk, uSock[6]; out vec4 vWk;   // DEC 11 THE OPENING: the colour front from the tubes' sockets (mask units, + flash), per vertex
+  float wkH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+  float wkN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(wkH(i), wkH(i + vec3(1, 0, 0)), f.x), mix(wkH(i + vec3(0, 1, 0)), wkH(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(wkH(i + vec3(0, 0, 1)), wkH(i + vec3(1, 0, 1)), f.x), mix(wkH(i + vec3(0, 1, 1)), wkH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
   vec3 hue(float i) { return 0.5 + 0.5 * cos(6.2832 * (i / 9.0 + vec3(0.0, 0.33, 0.67))); }
   void main() {
     mat4 S = uBone[int(aB.x)] * aW.x + uBone[int(aB.y)] * aW.y + uBone[int(aB.z)] * aW.z + uBone[int(aB.w)] * aW.w;
@@ -30,6 +35,10 @@
     vec4 w = uModel * (uFit * vec4(p, 1.0)); vW = w.xyz; vN = mat3(uModel) * mat3(uFit) * n; vM = aPos; vP = p; vUV = vec2(aUV.x, 1.0 - aUV.y);
     vPart = floor(aF.x * 255.0 + 0.5); vSide = floor(aF.y * 255.0 + 0.5); vAux = aF.z; vAux2 = aF.w;
     vDbg = vPart > 0.5 ? vec3(1.0) : (aB.x < 0.5 ? vec3(0.12) : hue(aB.x) * (0.4 + 0.6 * aW.x));
+    vWk = vec4(-9.0, 0.5, 0.0, 0.0);
+    if (uWk.x > 0.5) { float n14 = wkN(aPos * 14.0 + 7.0), wob = (wkN(aPos * 5.5) - 0.5) * 0.5 + (n14 - 0.5) * 0.18, reach = -9.0, hot = 0.0;
+      for (int i = 0; i < 6; i++) { vec4 sk = uSock[i]; float dd = length(aPos - sk.xyz); reach = max(reach, (0.04 + 2.4 * uWk.y) - dd * (1.0 + wob)); hot += sk.w * exp(-dd * dd / 0.010); }
+      vWk = vec4(reach, n14, hot, 0.0); }
     gl_Position = uViewProj * w;
   }`;
   const LIGHT = `
@@ -52,7 +61,10 @@
   uniform vec4 uBallR, uBallL;          // eyeball centre xyz + radius
   uniform vec3 uIris, uIris2, uPupil, uSclera, uLidC, uTeeth, uTongue, uThroat, uKey, uRim1, uRim2, uSweep, uEdge;
   uniform float uEdgeP, uGlitter;
+  uniform vec4 uWk;                     // DEC 11 THE OPENING (js/v9-show-page.js): as js/v9/mask-skin.js: x on, y life (colour reach), z spiral eyes, w gain
+  in vec4 vWk;                          // (its reach, vein noise and socket glow, made per vertex: this shader is the costly one)
   uniform vec4 uTox; uniform vec3 uVein, uCube, uPurp, uNose; uniform vec4 uEarP, uWeb; uniform float uHigh, uBolt, uClear;   // (TOXIC look: uTox = on, veinK, dark, cubeK)
+  uniform vec4 uTox2;   // (TOXIC pass 4, look.tox.fx: [texture-vein weight, glitch bands, X paint glow, crack rim boost])
   uniform float uIrisR, uPupilR, uPupilK, uEyeGlow, uPupilKind, uEyeOpenR, uEyeOpenL, uEmber, uEmberLight;
   ` + LIGHT + `
   // (TOXIC: a 3D voronoi crack web in head space (no uv seams): F2 - F1 is ~0 on a cell wall)
@@ -65,6 +77,13 @@
   vec3 env(vec3 R, float rough) {
     float up = dot(R, uUp);
     return mix(vec3(0.02, 0.015, 0.012), vec3(0.16, 0.13, 0.11), smoothstep(-0.4, 0.9, up)) * (1.0 + 2.0 * pow(max(dot(R, normalize(-uRight * 0.6 + uUp * 0.6 - uFwd * 0.6)), 0.0), mix(60.0, 3.0, rough)));
+  }
+  vec3 envTox(vec3 R) {   // (TOXIC pass 4: what the wet black plates reflect)
+    float up = dot(R, uUp);
+    vec3 c = mix(uVein * 0.16, vec3(0.006, 0.008, 0.006), smoothstep(-0.7, 0.1, up)) + uPurp * 0.13 * smoothstep(0.2, 0.9, up);
+    c += vec3(1.0, 0.98, 0.95) * 1.6 * pow(max(dot(R, normalize(-uRight * 0.55 + uUp * 0.7 - uFwd * 0.45)), 0.0), 90.0);
+    c += uVein * 0.9 * pow(max(dot(R, normalize(uRight * 0.75 - uUp * 0.35 - uFwd * 0.55)), 0.0), 40.0);
+    return c;
   }
   void main() {
     vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N; vec3 V = normalize(uCam - vW);
@@ -86,7 +105,7 @@
         // (the base texture is sampled LINEAR (sRGB-decoded): the veins are g > ~0.1, the dark fur below ~0.02)
         float gd = base.g - max(base.r, base.b); wh = smoothstep(0.12, 0.3, l0) * (1.0 - smoothstep(0.05, 0.15, gd));   // wh: white / pale hardware (the X, spikes) is kept
         vm = smoothstep(0.025, 0.09, gd) * smoothstep(0.04, 0.14, base.g);
-        vm = max(vm * 0.6, m.a);   // (pass 3: the BAKED crack mask, ORM alpha, tools/skin/toxic_cracks.py: fine branching cracks crowding the feature lines)
+        vm = max(vm * uTox2.x, m.a); vm = min(vm * vm * 1.8, 1.0);   // (pass 4: squared, so the baked halo's low floor stays black and the lines stay hot)   // (pass 3: the BAKED crack mask, ORM alpha, tools/skin/toxic_cracks.py: fine branching cracks crowding the feature lines)
         float nz = 1.0 - smoothstep(uNose.z * 0.55, uNose.z, length(vM.xy - uNose.xy));                         // the nose
         // the crack web (look.tox.web [scale, width, scale2, width2]) over the face front only: brow, cheeks, muzzle; never the ears, cubes, nose
         if (uWeb.x > 0.0) { float reg = smoothstep(0.05, 0.2, vM.z) * (1.0 - smoothstep(0.55, 0.64, abs(vM.x))) * (1.0 - smoothstep(0.5, 0.6, vM.y)) * smoothstep(-0.8, -0.7, vM.y) * (1.0 - nz) * (1.0 - wh);
@@ -94,7 +113,7 @@
             vm = max(vm, max(c1 * 0.85, c2 * 0.4) * reg); } }
         { float ax = abs(vM.x), ty = clamp((vM.y - uEarP.z) / (uEarP.w - uEarP.z), 0.0, 1.0), mid = 0.5 * (uEarP.x + uEarP.y), hw = 0.5 * (uEarP.y - uEarP.x) * (1.0 - 0.85 * ty);
           pe = (1.0 - smoothstep(hw * 0.2, hw * 1.05, abs(ax - mid))) * smoothstep(0.0, 0.15, ty) * (1.0 - smoothstep(0.75, 1.0, ty)) * (1.0 - vm) * step(0.0, vM.z);
-          pg = pe * pow(1.0 - ty, 1.3); }   // inner ears (look.tox.ears): purple at the root fading to black at the tip, over the ear's own texture
+          pg = pe * pow(1.0 - ty, 1.3) * (0.8 + 0.2 * sin(vM.x * 140.0 + 4.0 * sin(vM.y * 31.0 + vM.x * 17.0))); }   // inner ears (look.tox.ears): purple at the root fading to black at the tip, over the ear's own texture
         vec3 dk = vec3(0.004, 0.007, 0.005) + vec3(l0) * uTox.z * vec3(0.8, 1.0, 0.85);   // glossy black: neutral, a whisper of green
         base = mix(dk, mix(base, uVein * 0.35, 0.5), max(vm * 0.8, 0.0));
         base = mix(base, texture(uBase, vUV).rgb, wh);
@@ -110,8 +129,9 @@
       col = lobe(N, V, Lk, uKey * 2.4, base, rough, metal, 0.35) + lobe(N, V, Lr, uRim1 * 3.2, base, rough, metal, 0.2)
           + lobe(N, V, Lc, uRim2 * 2.6, base, rough, metal, 0.2) + lobe(N, V, Lf, vec3(0.5), base, rough, metal, 0.4);
       float nv = max(dot(N, V), 1e-3); vec3 f0 = mix(vec3(0.04), base, metal);
-      col += env(reflect(-V, N), rough) * (f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0)) * mix(0.6, 1.4, metal);
+      col += (uTox.x > 0.5 ? envTox(reflect(-V, N)) : env(reflect(-V, N), rough)) * (f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0)) * mix(0.6, 1.4, metal);
       col += base * vec3(0.05, 0.045, 0.045);
+      if (uTox.x > 0.5) col *= mix(vec3(0.55, 0.95, 0.62), vec3(1.0), wh);   // (p4c) black-green tinted glass: every reflection off the plates goes green
       col += base * glow * uGlowK * (1.0 + 0.45 * uBass + 0.5 * uBeat);
       // NEON EDGE (Neon Kitty): the silhouette lit in the mask's own neon (look.edge; off when unset), it breathes with the bass
       if (uEdge.r + uEdge.g + uEdge.b > 0.0) {
@@ -131,12 +151,25 @@
       if (uTox.x > 0.5) {
         col *= mix(1.0, m.r, 0.85);   // (baked cavity AO, ORM red: the creases round the brow, socket and muzzle go dark, the plates stay lit)
         float pulse = 1.0 + 0.9 * uBass + 0.6 * uBeat;
-        col += uVein * vm * uTox.y * pulse;                                   // the veins: emissive lime, breathing with the bass
+        float frv = pow(1.0 - abs(dot(normalize(vN), V)), 2.0), ring = exp(-pow((length(vM.xy - uNose.xy) - (1.0 - uBeat) * 1.1) / 0.14, 2.0)) * uBeat;
+        col += uVein * vm * uTox.y * pulse * (1.0 + uTox2.w * frv + 1.6 * ring);   // the veins: emissive lime, breathing with the bass; a ring runs out from the nose on each kick
         col += uPurp * (pm * 0.2 + pg * 0.45) * (1.0 + 0.5 * uBass);           // purple nose + the inner-ear sheen
         // CLEAR COAT: wet cracked black glass. The head shape reads through sharp highlights, not colour; the forehead plates glint purple
-        if (uClear > 0.0) { vec3 tint = mix(vec3(1.0, 1.0, 0.96), uPurp * 1.7, smoothstep(0.2, 0.45, vM.y) * (1.0 - pe) * 0.85);
+        if (uClear > 0.0) { vec3 tint = mix(vec3(0.62, 1.0, 0.68), uPurp * 1.7, smoothstep(0.2, 0.45, vM.y) * (1.0 - pe) * 0.85);
           float sp = pow(max(dot(N, normalize(Lk + V)), 0.0), 140.0) * 2.6 + pow(max(dot(N, normalize(Lr + V)), 0.0), 70.0) * 1.1 + pow(max(dot(N, normalize(Lc + V)), 0.0), 70.0) * 1.0;
-          col += (tint * sp + env(reflect(-V, N), 0.04) * (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * 2.2) * uClear * (1.0 - wh * 0.7); }
+          col += (tint * sp + envTox(reflect(-V, N)) * (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * 2.2) * uClear * (1.0 - wh * 0.7);
+          // (p4b) FORM: a rim on the dome and broad catch-lights from above and the sides, so the head reads as a sculpted 3D form
+          float upN = max(dot(N, uUp), 0.0), rimT = pow(1.0 - nv, 2.5);
+          col += (uVein * 0.3 + uPurp * 0.25) * rimT * smoothstep(0.15, 0.7, upN) * uClear;
+          float ct = max(dot(N, normalize(uUp * 0.85 - uFwd * 0.5 + V)), 0.0); ct *= ct; ct *= ct;
+          col += vec3(0.72, 1.0, 0.76) * ct * ct * ct * 0.6 * uClear * (1.0 - wh); }
+        // the X (the stitched eye): bold white paint that reads at stream size, a faint self-light
+        if (uTox2.z > 0.0) { float xr = (1.0 - smoothstep(0.85, 1.0, length((vM.xy - uEyeR.xy) / vec2(0.27, 0.25)))) * step(0.05, vM.z) * wh;
+          col = mix(col, vec3(0.9, 0.93, 0.88) * (0.6 + 0.4 * max(dot(N, Lk), 0.0)) * mix(1.0, m.r, 0.3), xr * 0.85) + vec3(0.7, 1.0, 0.75) * xr * uTox2.z * 0.12 * (1.0 + 0.5 * uBass); }
+        // GLITCH (music): on the hats a few horizontal bands of the face jump to lime / purple for a frame (colour only: the mesh never tears)
+        if (uTox2.y > 0.0 && uHigh > 0.3) { float tq = floor(uTime * 15.0), bd = floor(vM.y * 26.0 + fract(tq * 0.618) * 7.0);
+          float on = step(1.0 - 0.05 * uHigh, fract(sin(bd * 91.7 + tq * 13.1) * 43758.5)), sd = fract(sin(bd * 7.3 + tq) * 917.1);
+          col += mix(uCube, uPurp, step(0.6, sd)) * on * uTox2.y * (0.06 + 1.5 * vm) * (1.0 - wh) * smoothstep(0.0, 0.2, vM.z); }
         // the glitch cubes either side: brighter lime, each cube cell flickering on the hi-hats (uHigh), its own random clock
         float cm = smoothstep(0.6, 0.68, abs(vM.x)) * (1.0 - smoothstep(0.2, 0.35, vM.z));
         if (cm > 0.0) { vec3 cc = floor(vM * 22.0); float hc = fract(sin(dot(cc, vec3(41.3, 289.1, 113.7))) * 24634.63);
@@ -180,6 +213,12 @@
       col *= 1.0 - 0.55 * smoothstep(0.95, 1.05, r) * (1.0 - smoothstep(1.05, 1.25, r)) * front;
       float openK = vSide < 0.5 ? uEyeOpenR : uEyeOpenL; col *= mix(0.25, 1.0, openK);   // occlusion as the lids close
       }
+      if (uWk.z > 0.001) {   // DEC 11 THE OPENING: at the zero the eyes open on a hypnotic spiral in the look's own iris colours (the two eyes turning opposite ways)
+        float rr = max(length(d.xy) / max(1e-3, uIrisR * 1.15), 0.015), an = atan(d.y, d.x), dir = vSide < 0.5 ? 1.0 : -1.0;
+        float arm = sin(an * 2.0 * dir - log(rr) * 6.5 + uTime * 8.0), sp = smoothstep(-0.25, 0.45, arm);
+        vec3 hc = mix(uIris2, uIris, 0.65), sc = hc * (0.06 + 2.8 * sp) * (0.75 + 0.5 * smoothstep(1.0, 0.2, rr)) + vec3(2.0, 1.7, 1.5) * exp(-rr * rr * 60.0) * 1.6;
+        col = mix(col, sc, uWk.z * front * (vSide < 0.5 ? uEyeOpenR : uEyeOpenL));
+      }
     } else if (vPart < 3.5) {
       // ---- LIDS: the skin round the eye (its texture), a darker lash line at the edge
       vec4 Eo = vSide < 0.5 ? uEyeR : uEyeL;
@@ -201,6 +240,16 @@
       // ---- THROAT: an inward bag (only its far side shows) and the gums
       if (vAux < 0.5 && dot(normalize(vN), V) < 0.0) discard;
       col = uThroat * (vAux > 0.5 ? 1.6 : 1.0) * (0.35 + 0.65 * clamp(dot(N, Lk) * 0.5 + 0.5, 0.0, 1.0));
+    }
+    if (uWk.x > 0.5) {   // DEC 11 THE OPENING: dormant = grey and dim; the colour sprawls out from the tubes' sockets as it wakes (a ragged, veined front in the look's own sweep colour)
+      float n14 = vWk.y, life = uWk.y, reach = vWk.x;
+      vec3 sw = uSweep / max(0.4, max(uSweep.r, max(uSweep.g, uSweep.b))) * 1.8, hot = sw * vWk.z;
+      float ck = max(smoothstep(-0.03, 0.12, reach), smoothstep(0.80, 0.98, life));
+      float front = exp(-pow(reach / 0.04, 2.0)) * (1.0 - smoothstep(0.80, 0.97, life)) * step(0.015, life);
+      float vein = (1.0 - smoothstep(0.0, 0.06, abs(n14 - 0.5))) * smoothstep(-0.30, -0.02, reach) * (1.0 - ck);
+      float gr = dot(col, vec3(0.3, 0.59, 0.11));
+      col = mix(vec3(gr) * vec3(0.80, 0.78, 0.77), col, ck) * uWk.w;
+      col += sw * front * 1.1 + sw * 0.8 * vein * (0.25 + 0.6 * life) + hot;
     }
     if (seen < 0.01 && lt < 0.02) discard;
     o = vec4((col * seen + uSweep * lt * 2.0) * uGain, a);   // (the arrival edge in the mask's own palette: look.sweep)
@@ -292,6 +341,7 @@
       let off = 0;
       const vb = (bytes, setupFn) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bin, off, bytes), gl.STATIC_DRAW); setupFn(); off += bytes; };
       st.p0 = new Float32Array(bin.slice(0, nV * 32)); st.moRef = null;
+      st.vb0 = new Uint8Array(bin.slice(nV * 32, nV * 36)); st.vw0 = new Uint8Array(bin.slice(nV * 36, nV * 40)); st.vf0 = new Uint8Array(bin.slice(nV * 40, nV * 44));   // (DEC 11: for snap(): the tubes' sockets onto the head's own skin)
       vb(nV * 32, () => { st.pvb = gl.getParameter(gl.ARRAY_BUFFER_BINDING); for (const [loc, n, o] of [[0, 3, 0], [1, 3, 12], [2, 2, 24]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 32, o); } });
       vb(nV * 4, () => { gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, false, 4, 0); });
       vb(nV * 4, () => { gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, 4, 0); });
@@ -464,6 +514,8 @@
       const ov = root.VTHostSkin.override || (root.VTSkinMask && root.VTSkinMask.override) || null, w = st.w;
       if (ov) { for (const n of ARKIT) w[n] = Math.max(0, Math.min(1, ov[n] || 0)); }
       else { const sc = scores(core, dt); for (const n of ARKIT) w[n] = curve(st.f[n](sc[n], dt), CURVE(n)); w.eyeBlinkLeft = sc.eyeBlinkLeft; w.eyeBlinkRight = sc.eyeBlinkRight; }
+      const WK = root.VTHostSkin.wake && typeof root.VTHostSkin.wake === 'object' ? root.VTHostSkin.wake : null;   // DEC 11 THE OPENING: the countdown's hold on the lids and the colour (null = the mask as built)
+      if (WK && Number.isFinite(WK.lid)) { const k = Math.max(0, Math.min(1, WK.lid)); w.eyeBlinkLeft = Math.max(w.eyeBlinkLeft * (1 - k), k); w.eyeBlinkRight = Math.max(w.eyeBlinkRight * (1 - k), k); }
       const lv = ctx.levels || {};
       if (!ov) w.tongueOut = Math.max(w.tongueOut, Math.min(1, lv.tongue || 0));
       springs(model, dt, A, t);
@@ -493,10 +545,13 @@
         .u('uIris', v3(LK.iris, [1.0, 0.55, 0.1])).u('uIris2', v3(LK.iris2, [0.5, 0.12, 0.02])).u('uPupil', v3(LK.pupil, [0.01, 0.005, 0.004])).u('uSclera', v3(LK.sclera, [0.85, 0.82, 0.78]))
         .u('uLidC', v3(LK.lid, [0, 0, 0])).u('uTeeth', v3(LK.teeth, [0.86, 0.82, 0.74])).u('uTongue', v3(LK.tongue, [0.62, 0.12, 0.16])).u('uThroat', v3(LK.throat, [0.05, 0.008, 0.01]))
         .u('uKey', v3(LK.key, [1.0, 0.9, 0.82])).u('uRim1', v3(LK.rim1, [1.0, 0.2, 0.15])).u('uRim2', v3(LK.rim2, [0.6, 0.75, 1.0])).u('uSweep', v3(LK.sweep, [1.6, 0.25, 0.1])).u('uEdge', v3(LK.edge, [0, 0, 0])).u('uEdgeP', LK.edgeP || 3.0).u('uGlitter', LK.glitter || 0)
-        .u('uTox', LK.tox ? [1, LK.tox.veinK || 1, LK.tox.dark || 0.2, LK.tox.cubeK || 1] : [0, 0, 0, 0]).u('uVein', v3(LK.tox && LK.tox.vein, [0.4, 1.0, 0.1])).u('uCube', v3(LK.tox && LK.tox.cube, [0.5, 1.0, 0.15])).u('uPurp', v3(LK.tox && LK.tox.purple, [0.6, 0.15, 1.0])).u('uNose', (LK.tox && LK.tox.nose) || [0, -9, 0.001]).u('uHigh', A.high || 0).u('uBolt', (LK.tox && LK.tox.bolt) || 0).u('uEarP', (LK.tox && LK.tox.ears) || [9, 9, 9, 9]).u('uWeb', (LK.tox && LK.tox.web) || [0, 0, 0, 0]).u('uClear', (LK.tox && LK.tox.clear) || 0)
+        .u('uTox', LK.tox ? [1, LK.tox.veinK || 1, LK.tox.dark || 0.2, LK.tox.cubeK || 1] : [0, 0, 0, 0]).u('uVein', v3(LK.tox && LK.tox.vein, [0.4, 1.0, 0.1])).u('uCube', v3(LK.tox && LK.tox.cube, [0.5, 1.0, 0.15])).u('uPurp', v3(LK.tox && LK.tox.purple, [0.6, 0.15, 1.0])).u('uNose', (LK.tox && LK.tox.nose) || [0, -9, 0.001]).u('uHigh', A.high || 0).u('uBolt', (LK.tox && LK.tox.bolt) || 0).u('uEarP', (LK.tox && LK.tox.ears) || [9, 9, 9, 9]).u('uWeb', (LK.tox && LK.tox.web) || [0, 0, 0, 0]).u('uClear', (LK.tox && LK.tox.clear) || 0).u('uTox2', (LK.tox && LK.tox.fx) || [0.6, 0, 0, 0])
         .u('uIrisR', LK.irisR || 0.62).u('uPupilR', LK.pupilR || 0.3).u('uPupilK', 1 / (1 + 0.25 * (A.beat || 0))).u('uEyeGlow', LK.eyeGlow === undefined ? 1.2 : LK.eyeGlow)
         .u('uPupilKind', PUPIL[LK.pupilKind || 'round'] || 0).u('uEmber', LK.ember ? 1 : 0).u('uEmberLight', LK.emberLight || 0).u('uEyeOpenR', 1 - st.lidC[0]).u('uEyeOpenL', 1 - st.lidC[1]);
       // (dev, Faceit-vs-hand sheets only: VTHostSkin.morph = Float32Array(points * 3) of bind-space offsets, another rig's baked shape)
+      P.u('uWk', WK ? [1, Math.max(0, Math.min(1, +WK.life || 0)), Math.max(0, Math.min(1, +WK.spiral || 0)), Math.max(0, Math.min(2, WK.gain === undefined ? 1 : +WK.gain || 0))] : [0, 1, 0, 1]);
+      if (WK) { const sk = st.sockU || (st.sockU = new Float32Array(24)); sk.fill(0); const L = Array.isArray(WK.socks) ? WK.socks : []; for (let i = 0; i < 6; i++) { const q = L[i]; if (q && q.length >= 3) { sk[i * 4] = +q[0] || 0; sk[i * 4 + 1] = +q[1] || 0; sk[i * 4 + 2] = +q[2] || 0; sk[i * 4 + 3] = Math.max(0, Math.min(3, +q[3] || 0)); } else sk[i * 4 + 1] = 99; } gl.uniform4fv(gl.getUniformLocation(P.p, 'uSock[0]'), sk); }
+      root.VTHostSkin.last = { name, vp: Float32Array.from(vp), model: Float32Array.from(model), fit: Float32Array.from(st.fit), at: t, snap, box: M.bbox };   // DEC 11 THE OPENING: where the mask is (the tubes plug into it)
       const mo = root.VTHostSkin.morph || null;
       if (mo !== st.moRef) { st.moRef = mo; const a = st.p0.slice(); if (mo) for (let i = 0, n = a.length / 8; i < n; i++) { a[i * 8] += mo[i * 3]; a[i * 8 + 1] += mo[i * 3 + 1]; a[i * 8 + 2] += mo[i * 3 + 2]; } gl.bindBuffer(gl.ARRAY_BUFFER, st.pvb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a); }
       gl.bindVertexArray(st.vao); gl.drawElements(gl.TRIANGLES, st.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
@@ -505,8 +560,15 @@
       st.dbg = { lid: st.lidC.map((x) => +x.toFixed(2)), base: st.blink.map((L) => +L.base.toFixed(2)), gaze: st.gz.map((v) => v.map((x) => +x.toFixed(2))), gap: st.dbgGap, top: Object.entries(w).filter(([, v]) => v > 0.25).map(([k, v]) => k + ' ' + v.toFixed(2)).slice(0, 8), tongue: +st.tongue.toFixed(2), jaw: +g('jawAng').toFixed(3) };
       return true;
     }
+    /** DEC 11 THE OPENING: each point (mask units) -> the nearest point of the head's own skin (part 0, all on the head bone), pushed out a hair along its normal */
+    function snap(pts) {
+      if (!st.p0 || !st.vf0 || !Array.isArray(pts)) return null;
+      const P0 = st.p0, nV = P0.length / 8;
+      return pts.map((q) => { let bi = -1, bd = Infinity; for (let i = 0; i < nV; i++) { if (st.vf0[i * 4] !== 0 || st.vb0[i * 4] !== 0 || st.vw0[i * 4] < 250) continue; const dx = P0[i * 8] - q[0], dy = P0[i * 8 + 1] - q[1], dz = P0[i * 8 + 2] - q[2], d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; bi = i; } }
+        if (bi < 0) return q.slice(0, 3); const o = 0.01; return [P0[bi * 8] + P0[bi * 8 + 3] * o, P0[bi * 8 + 1] + P0[bi * 8 + 4] * o, P0[bi * 8 + 2] + P0[bi * 8 + 5] * o]; });
+    }
     const pct = (a, p) => { if (!a || !a.length) return null; const s = a.slice().sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(3); };
-    return { draw, state: () => st.state, stats: () => ({ state: st.state, name, tris: st.n / 3, gpuMs: tq.avg === null ? (tq.ext ? 'pending' : 'no timer ext') : +tq.avg.toFixed(3), gpuP50: pct(tq.samples, 0.5), gpuP95: pct(tq.samples, 0.95), fit: st.fitS, ...st.dbg }) };
+    return { draw, snap, state: () => st.state, stats: () => ({ state: st.state, name, tris: st.n / 3, gpuMs: tq.avg === null ? (tq.ext ? 'pending' : 'no timer ext') : +tq.avg.toFixed(3), gpuP50: pct(tq.samples, 0.5), gpuP95: pct(tq.samples, 0.95), fit: st.fitS, ...st.dbg }) };
   }
   root.VTHostSkin = { create, ARKIT, SHAPES, NAMES: ['conjure', 'neoncat', 'toxiccat'] };   // .override (pose by ARKit name), .debug (bone colours)
 })(typeof globalThis !== 'undefined' ? globalThis : self);

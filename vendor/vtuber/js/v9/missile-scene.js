@@ -180,7 +180,7 @@
     return B.smoke * 0.5 * Math.pow((B.s * (small ? 0.55 : 1)) / BOOM[5].s, 2);
   }
   /** how long a blast's smoke stays: every puff lives its blast's life x 2.2 plus up to 1 s, and starts up to 0.18 s late */
-  const smokeLife = (tier, small) => BOOM[tier].life * (small ? 0.75 : 1) * 2.2 + 1.18;
+  const smokeLife = (tier, small) => Math.min(1.2, BOOM[tier].life * (small ? 0.75 : 1) * 0.9 + 0.3);      // (DEC 11 rehearsal: was life x 2.2 + 1.18, ~4.7 s for a Universe: a brown cloud parked on his face; now <= 1.2 s)
   /** blasts come in with their light and how long they burn (each fades out over that time); gain(t) = what every live blast's
    *  added light is drawn at now (1 = as it is): the sum of their light, drawn, never above the cap */
   function lightGov(o) {
@@ -399,6 +399,17 @@
       OCC.setEnabled(true);
     }
     /** is a page point hidden by his head (behind it, inside its outline)? for the 2D tags */
+    /** the head's ellipse on the tag canvas (the occluder's, 10 % larger): null when there is no head */
+    function faceOnScreen(lg) {
+      try { const h = lg.head(), c = lg.face(OCC_C), s = h.scale; if (!c || !(s > 0)) return null; const k = S.D / Math.max(1, S.D - c.z);
+        return { x: S.W / 2 + (c.x - S.W / 2) * k, y: S.H / 2 + (c.y - S.H / 2) * k, rx: OCC_R[0] * s * k * 1.1, ry: OCC_R[1] * s * k * 1.1 }; } catch (e) { return null; }
+    }
+    /** a tag's box (x, y, w, h) touches that ellipse: its nearest point to the centre is inside */
+    function tagOnFace(f, x, y, w, h) {
+      if (!f) return false;
+      const nx = clamp(f.x, x, x + w), ny = clamp(f.y, y, y + h), dx = (nx - f.x) / f.rx, dy = (ny - f.y) / f.ry;
+      return dx * dx + dy * dy < 1;
+    }
     function behindHead(lg, x, y, z) {
       const h = lg.head(), c = lg.face(OCC_C), s = h.scale, dx = (x - c.x) / (OCC_R[0] * s), dy = (y - c.y) / (OCC_R[1] * s);
       return z < c.z + OCC_R[2] * s * 0.3 && dx * dx + dy * dy < 1;
@@ -591,14 +602,21 @@
     const parts = [];
     function emit(o) { if (parts.length >= FX_MAX - 120) { if (o.kind === 5 || o.optional) return; parts.shift(); } parts.push(o); return o; }
     const rnd = Math.random, rs = (a) => (rnd() - 0.5) * 2 * a;
-    function particlesDraw(sec) {
+    /** DEC 11 rehearsal: smoke never parks over his face. A smoke puff whose centre falls on the face (its ellipse x 1.3)
+     *  is drawn at 15 %, rising to full at the edge, so stacked blasts can't build a dark cloud over the look. */
+    function smokeOnFace(fe, p) {
+      if (!fe) return 1;
+      const k = S.D / Math.max(1, S.D - p.z), dx = (S.W / 2 + (p.x - S.W / 2) * k - fe.x) / (fe.rx * 1.3), dy = (S.H / 2 + (p.y - S.H / 2) * k - fe.y) / (fe.ry * 1.3), d2 = dx * dx + dy * dy;
+      return d2 >= 1 ? 1 : 0.15 + 0.85 * d2;
+    }
+    function particlesDraw(sec, fe) {
       // smoke first (it is laid OVER), back to front; then the light (added: any order)
       for (let pass = 0; pass < 2; pass++) {
         for (let i = 0; i < parts.length; i++) {
           const p = parts[i];
           if ((p.kind === 5) !== (pass === 0)) continue;
           const u = p.age / p.life; if (u < 0 || u > 1) continue;
-          const sz = lerp(p.s0, p.s1, p.ease ? 1 - Math.pow(1 - u, p.ease) : u), fade = p.fin ? ss(0, p.fin, u) : 1, a = p.a * fade * (1 - ss(p.fout || 0.6, 1, u)) * (p.gv ? S.gain : 1) * (p.gs ? S.smokeGain : 1);
+          const sz = lerp(p.s0, p.s1, p.ease ? 1 - Math.pow(1 - u, p.ease) : u), fade = p.fin ? ss(0, p.fin, u) : 1, a = p.a * fade * (1 - ss(p.fout || 0.6, 1, u)) * (p.gv ? S.gain : 1) * (p.gs ? S.smokeGain : 1) * (p.kind === 5 ? smokeOnFace(fe, p) : 1);
           const c = p.c1 ? [lerp(p.c[0], p.c1[0], u), lerp(p.c[1], p.c1[1], u), lerp(p.c[2], p.c1[2], u)] : p.c;
           if (p.kind === 2) {
             const sp = Math.hypot(p.vx, p.vy) || 1e-3, L = Math.max(sz, sp * p.stretch);
@@ -650,7 +668,7 @@
       }
       for (let i = 0; i < Bm.smoke; i++) {
         const a = rnd() * Math.PI * 2, v = s * (0.25 + rnd() * 0.4);
-        emit({ gs: 1, kind: 5, x: x + rs(s * 0.2), y: y + rs(s * 0.2), z: zz - 10, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, vz: 0, s0: s * 0.3, s1: s * (0.75 + rnd() * 0.4), ease: 2, a: 0.5, fin: 0.18, fout: 0.4, life: L * 2.2 + rnd(), age: -0.08 - rnd() * 0.1, c: [0.26, 0.2, 0.17], par: rnd() * 10, drag: 1.5 });
+        emit({ gs: 1, kind: 5, x: x + rs(s * 0.2), y: y + rs(s * 0.2), z: zz - 10, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, vz: 0, s0: s * 0.3, s1: s * (0.45 + rnd() * 0.25), ease: 2, a: 0.32, fin: 0.18, fout: 0.4, life: Math.min(1.2, L * 0.9 + 0.3 * rnd()), age: -0.08 - rnd() * 0.1, c: [0.26, 0.2, 0.17], par: rnd() * 10, drag: 1.5 });
       }
       if (!small) {
         if (flashA) S.flash = FG.level();
@@ -948,7 +966,7 @@
       S.flash = FG.level();
       if (S.flash > 0.01) quad(S.W / 2, -S.H / 2, 200, S.W * 0.6, 0, 0, S.H * 0.6, 1, 0.6, 0.48, S.flash * S.gain, 6, 0);      // (capped and warm: review M8)
       S.flash = FG.step(sec);
-      particlesDraw(sec); pm('parts');
+      particlesDraw(sec, faceOnScreen(lg)); pm('parts');
       const p0 = PROF.on ? performance.now() : 0;
       damageDraw(lg, sec);                                   // (T2: over the blasts' smoke, so a wound is seen the moment it is made)
       if (PROF.on) PROF.dmg.push(performance.now() - p0);
@@ -1020,16 +1038,17 @@
       const by = new Map();
       for (const m of list) { const key = (m.viewer && m.viewer.id) || m.name, g = by.get(key); if (!g) by.set(key, { m, n: m.n || 1 }); else { g.n += m.n || 1; if (m.id > g.m.id) g.m = m; } }
       const pick = new Map([...by.values()].sort((a, b) => b.m.id - a.m.id).slice(0, TAGS_MAX).map((g) => [g.m, g.n]));
+      const fe = faceOnScreen(lg);
       for (const m of list) {
         const on = pick.has(m); let t = seenTags.get(m.id);
         if (!on && !t) continue;
         if (on) t = tagOf(m, pick.get(m));
-        const hid = behindHead(lg, m.x, m.y, m.z), want = on && !hid ? 1 : 0;
+        const k = S.D / Math.max(1, S.D - m.z), sx = S.W / 2 + (m.x - S.W / 2) * k, sy = S.H / 2 + (m.y - S.H / 2) * k;
+        const sz = TIER_LEN[m.tier] * k, qx = Math.round(clamp(sx - t.w / 2, 4, cv.width - t.w - 4)), qy = Math.round(clamp(sy - sz * 0.55 - t.h - 6, 4, cv.height - t.h - 4));
+        const hid = behindHead(lg, m.x, m.y, m.z) || tagOnFace(fe, qx, qy, t.w, t.h), want = on && !hid ? 1 : 0;      // (DEC 11 rehearsal: a name never sits on his face; it fades as its missile closes in)
         t.a += (want - t.a) * 0.25;
         if (t.a < 0.03) continue;
-        const k = S.D / Math.max(1, S.D - m.z), sx = S.W / 2 + (m.x - S.W / 2) * k, sy = S.H / 2 + (m.y - S.H / 2) * k;
-        const sz = TIER_LEN[m.tier] * k, px = sx - t.w / 2, py = sy - sz * 0.55 - t.h - 6;
-        x.globalAlpha = t.a; x.drawImage(t.c, Math.round(clamp(px, 4, cv.width - t.w - 4)), Math.round(clamp(py, 4, cv.height - t.h - 4)));
+        x.globalAlpha = t.a; x.drawImage(t.c, qx, qy);
       }
       x.globalAlpha = 1;
     }

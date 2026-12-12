@@ -939,8 +939,16 @@
     }
     let blastLamp = null;
 
+    const SNAP_C = [1, 0.82, 0.45];
+    const GDEBUG = /[?&]gdebug=1/.test(String(root.location && root.location.search || '')) ? { el: null } : null;
     function fire(f, F) {
       let x = F.map.x(f.x * F.map.asp), y = F.map.y(f.y); const h = F.hands.find((q) => q.id === f.id) || null, p = clamp(f.power || 1, 0.4, 1.6);
+      if (f.action === 'snap') {      // DEC 12 OWNER: a pinch SNAPS: a hot spark burst between thumb and index, at once
+        const sx = h && h.pts ? (h.pts[8] + h.pts[16]) / 2 : x, sy = h && h.pts ? (h.pts[9] + h.pts[17]) / 2 : y, Ls = h && h.L ? h.L / 0.18 : 1;
+        flare(sx, sy, 0.06 * Ls, SNAP_C, 1.3, 0);
+        for (let i = 0; i < 28; i++) { const a = rnd() * Math.PI * 2, v = 0.4 + rnd() * 0.9; shard(sx, sy, Math.cos(a) * v, Math.sin(a) * v, 0.005, 0.25 + 0.3 * rnd(), 1.4, SNAP_C, 0); }
+        return;
+      }
       for (const fn of listeners) { try { fn({ action: f.action, gesture: f.gesture, x: f.x, y: f.y, power: p, t: F.t }); } catch (e) { /* a listener's own trouble */ } }
       if (f.action === 'glove') { if (glv) glv.next(); return; }
       if (f.action === 'fireball') {      // V3: a WIND-UP in the palm (0.18 s: it gathers, shards rush in), then the spinning sun flies
@@ -986,6 +994,10 @@
       stepSprites(dt, t); nsw = 0; if (!warmed) warmSpawn(); if (impT > 0) impT--; dimK = Math.max(0, dimK - dt * 3); edgeK = Math.max(0, edgeK - dt * 4);
       for (const q of shared.queue) if (q.n > mySeen.q) { mySeen.q = q.n; pw.fire(q.action, q.more); }
       const r = pw.step(t, dt, s, { level: au.level, kickNow: au.kickNow, hitNow: au.hitNow });
+      if (GDEBUG && pw.debug && root.document) {      // DEC 12: ?gdebug=1 shows each hand's gesture, confidence and its one power
+        if (!GDEBUG.el) { const d = root.document.createElement('div'); d.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;font:600 14px monospace;color:#ffd27a;background:#000a;padding:6px 8px;white-space:pre;pointer-events:none'; root.document.body.appendChild(d); GDEBUG.el = d; }
+        GDEBUG.el.textContent = pw.debug(s).map((q) => 'hand ' + q.id + ': ' + q.pose + ' ' + q.conf + ' (' + q.for + ' s) -> ' + q.power).join('\n') + (r.fired.length ? '\nfired: ' + r.fired.map((f) => f.action).join(', ') : '');
+      }
       raveOn = r.rave; rave += ((raveOn ? 1 : 0) - rave) * (1 - Math.exp(-dt * 3)); charge = r.charge;
       beatK = clamp(au.kick, 0, 1); strobe = Math.max(strobe - dt, au.kickNow > 0.55 ? 0.16 : 0);
       const gate = strobe > 0 ? (Math.floor(t * 22) & 1 ? 1.6 : 0.0) : 1;      // the LEDs strobe on the kick: dashed trails
@@ -1004,6 +1016,7 @@
       for (const h of F.hands) {
         let st = hand.get(h.id); if (!st) { st = { ang: null, w: 0, poi: null, px: h.x, py: h.y }; hand.set(h.id, st); }
         const camT = !!G.alpha, mapNow = pw.map ? pw.map() : null, trailsOK = !camT || !!(mapNow && mapNow.camTrails);      // (camera mode: trails off unless the card's 'Trails on camera' is on)
+        const busy = Object.keys(r.held).some((a) => heldOf(a, h.id) > 0.01), idleK = busy ? 0.6 : 0.12;      // DEC 12 OWNER: no power on = the fingertips barely glow (no idle spray)
         const P = h.pts, L = h.L, hsp = Math.hypot(h.vx, h.vy), fast = camT ? ss(0.45, 1.1, hsp) : 0.2 + 0.8 * ss(0.2, 0.8, hsp), kT = trailsOK ? heldOf('trails', h.id) : 0, Ls = L / 0.18;
         if (wi < 2) { wind[wi * 4] = h.x; wind[wi * 4 + 1] = h.y; wind[wi * 4 + 2] = clamp(h.vx, -4, 4); wind[wi * 4 + 3] = clamp(h.vy, -4, 4); wi++; }
         // ---- the glove set: ten LED fingertips, always lit (a small flare each); with TRAILS on they write ribbons and shed LED dust
@@ -1016,7 +1029,7 @@
           else { tint(FINGERS[f], f * 0.17, col); gc[0] = col[0]; gc[1] = col[1]; gc[2] = col[2]; gc[3] = 1; gc[4] = 0.5; }
           const kickGate = gst.mode === 'crimson' ? (gate > 0 ? 1 : 0.25) : 1, lit = gc[3] * kickGate;
           const osz = 0.013 * Ls * (0.85 + 0.55 * gst.bass + 0.25 * beatK) * (kT > 0.01 ? 1.25 : 1);
-          if (!camT || kT > 0.01) orbNow(x, y, osz, gc, h.k * lit * (kT > 0.01 ? 1.0 : 0.6) * (camT ? fast : 1), gc[4]);      // (camera mode: no fingertip lights on his real hands unless the trails are on and he moves)
+          if (!camT || kT > 0.01) orbNow(x, y, osz * (busy ? 1 : 0.6), gc, h.k * lit * (kT > 0.01 ? 1.0 : idleK) * (camT ? fast : 1), gc[4]);      // (camera mode: no fingertip lights on his real hands unless the trails are on and he moves)
           if (kT > 0.01) {
             const k = h.k * kT * pulse * (0.55 + 0.8 * ss(0.15, 1.6, hsp));
             track(h.id + ':' + f, x, y, fast * lit * (gst.mode === 'crimson' ? 1 + 1.2 * Math.min(1, strobe / 0.16) : 1.4), { life: 0.65, w: 0.012 * Ls, pw: 0.012 * Ls * (0.7 + 0.8 * gst.bass + 0.4 * gst.kick), c: gc.slice(0, 3), k: k * 2.8, core: 0.9, fall: 1.0, grad: rave > 0.01 ? 'rave' : gst.mode === 'crimson' ? 'fire' : 'hue', wave: 0.18 + 0.4 * gst.bass });

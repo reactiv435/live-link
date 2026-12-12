@@ -54,6 +54,22 @@
   const CARD3_PLACE = { zoom: 0.74, x: 0, y: 0.035 }, VOID_BG = 'black', VOID_STYLE = 'hatter';
   // where the six tubes plug into the Hatter (its own mesh units): high by the ears, the temples, the jaw, each side
   const SOCKETS = [[-0.52, 0.46, -0.08], [0.44, 0.48, 0.0], [-0.56, -0.12, 0.30], [0.52, -0.14, 0.32], [-0.36, -0.60, 0.34], [0.33, -0.61, 0.34]];
+  // DEC 11 (owner): the opening wears the host look he has SELECTED when he presses Start (other hosts, other masks); classic or no host
+  // look = the Hatter. Each host look's tubes plug in here (its own mesh units, same order: high left/right, temples, jaw), snapped onto
+  // its head's skin (js/v9/mask-hostskin.js snap). WAKE_OK false = that look's own opening is not show quality yet: the Hatter runs the
+  // countdown and the selected look takes over in the void.
+  const HOST_LOOKS = ['neoncat', 'toxiccat', 'conjure'], WAKE_OK = { neoncat: true, toxiccat: true, conjure: true };
+  const SOCK_TPL = {
+    neoncat: [[-0.62, 0.30, 0.10], [0.62, 0.30, 0.10], [-0.45, -0.20, 0.35], [0.45, -0.20, 0.35], [-0.38, -0.55, 0.30], [0.38, -0.55, 0.30]],
+    toxiccat: [[-0.55, 0.45, 0.20], [0.55, 0.45, 0.20], [-0.60, 0.05, 0.25], [0.60, 0.05, 0.25], [-0.45, -0.40, 0.30], [0.45, -0.40, 0.30]],
+    conjure: [[-0.48, 0.12, 0.15], [0.48, 0.12, 0.15], [-0.50, -0.22, 0.20], [0.50, -0.22, 0.20], [-0.40, -0.50, 0.25], [0.40, -0.50, 0.25]],      // (below the hat's brim: the brim is on the head bone too)
+  };
+  /** which face plays the opening ('look') and which one is on in the void ('then'), from the style selected at the press */
+  function openingLook() {
+    const sel = S.style, HS = root.VTHostSkin, L = HS && HS.last;
+    if (HOST_LOOKS.includes(sel)) return WAKE_OK[sel] && L && L.name === sel && typeof L.snap === 'function' ? { look: sel, then: sel } : { look: 'hatter', then: sel };
+    return { look: 'hatter', then: 'hatter' };
+  }
   const S = { state: 'off', cd: null, tf: Open.createTransform(), gl: null, card: null, showEl: null, cardEl: null, clock: null, beat: null, pulse: 0, face: null, queue: [], covers: new Map(), power: 0, style: 'classic', place: null, idle: 0, warmTried: false, queued: false, lastT: 0, error: '', fired: 0, cdFired: false, map: null, lastImpact: null, m2: null, card2: null, home: null, lastLive: null };
 
   function layers(canvas) {
@@ -181,7 +197,8 @@
   // ---------------------------------------------------------------- THE HATTER COUNTDOWN (mode 3)
   function start3(m, mask, o, carry) {
     let ok = false;
-    try { ok = mask.setStyle('hatter') !== false; } catch (e) { ok = false; }
+    const OL = openingLook(), waker = OL.look === 'hatter' ? root.VTSkinMask : root.VTHostSkin;
+    try { ok = mask.setStyle(OL.look) !== false; } catch (e) { ok = false; }
     if (!ok) return false;                                  // this Mask has no Hatter: the older cards
     try {
       if (!S.tubeEl) { const c = doc.createElement('canvas'); c.id = 'hattertubes'; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none;z-index:4'; (S.cardEl.parentNode || doc.body).insertBefore(c, S.cardEl); S.tubeEl = c; }
@@ -191,9 +208,10 @@
     try { mask.setBackground(VOID_BG); } catch (e) { /* a Mask without backgrounds */ }
     const names = o && Array.isArray(o.bsNames) ? o.bsNames : null, N = C2 ? neutralFor(o) : null;
     const hc = HCX.create({ startAt: S.cd.state.startAt, endAt: S.cd.endAt, carry: carry && carry.h3 ? carry.h3 : null, seed: (Date.now() & 0xffff) || 7 });
-    S.m3 = { hc, f: null, N, names, bs: names ? new Array(names.length).fill(0) : null, idx: {}, lm: null, tLast: 0, hold: !!(N && names && C2), mask, hands: false, place: CARD3_PLACE };
+    S.m3 = { hc, f: null, N, names, bs: names ? new Array(names.length).fill(0) : null, idx: {}, lm: null, tLast: 0, hold: !!(N && names && C2), mask, hands: false, place: CARD3_PLACE, look: OL.look, then: OL.then, waker, sock: SOCKETS };
+    if (OL.look !== 'hatter') { let sn = null; try { sn = root.VTHostSkin.last.snap(SOCK_TPL[OL.look]); } catch (e) { sn = null; } S.m3.sock = sn && sn.length === 6 ? sn : SOCK_TPL[OL.look]; }
     if (names) names.forEach((n, i) => { S.m3.idx[n] = i; });
-    root.VTSkinMask.wake = { lid: 1, life: 0, spiral: 0, gain: 0.3, socks: [] };
+    waker.wake = { lid: 1, life: 0, spiral: 0, gain: 0.3, socks: [] };
     try { if (mask.handsStats && mask.handsStats().on) { S.m3.hands = true; mask.handsFx(false); } } catch (e) { /* no hands layer */ }
     S.m3.f = hc.step(S.cd.state.startAt, null);
     return true;
@@ -202,6 +220,7 @@
   function release3() {
     const m3 = S.m3; if (!m3) return false; S.m3 = null;
     if (root.VTSkinMask) root.VTSkinMask.wake = null;
+    if (root.VTHostSkin) root.VTHostSkin.wake = null;
     if (m3.hands && m3.mask) { try { m3.mask.handsFx(true); } catch (e) { /* as it is */ } }
     if (S.tubes) { try { S.tubes.clear(); } catch (e) { /* gone */ } }
     if (S.tubeEl) S.tubeEl.style.display = 'none';
@@ -229,7 +248,8 @@
   const mv = (m, v) => [m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12] * v[3], m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13] * v[3], m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14] * v[3], m[3] * v[0] + m[7] * v[1] + m[11] * v[2] + m[15] * v[3]];
   /** a point of the Hatter (its mesh units) -> the canvas's pixels, from where the skin drew it this frame */
   function project(p, W, H) {
-    const L = root.VTSkinMask && root.VTSkinMask.last; if (!L || !L.vp || !L.model || !L.fit) return null;
+    const m3 = S.m3, host = m3 && m3.look !== 'hatter', L = host ? root.VTHostSkin && root.VTHostSkin.last : root.VTSkinMask && root.VTSkinMask.last;
+    if (!L || !L.vp || !L.model || !L.fit || (host && L.name !== m3.look)) return null;
     const c = mv(L.vp, mv(L.model, mv(L.fit, [p[0], p[1], p[2], 1])));
     if (!(c[3] > 1e-6)) return null;
     const x = (c[0] / c[3] * 0.5 + 0.5) * W, y = (0.5 - c[1] / c[3] * 0.5) * H;
@@ -237,7 +257,7 @@
   }
   /** the tubes' sockets on the canvas, each tube to the socket on its own side (left tubes 0 2 4 top to bottom) */
   function sockets3(W, H) {
-    const pr = SOCKETS.map((p, i) => ({ i, q: project(p, W, H) }));
+    const SK = (S.m3 && S.m3.sock) || SOCKETS, pr = SK.map((p, i) => ({ i, q: project(p, W, H) }));
     if (pr.some((x) => !x.q)) return null;
     const byX = pr.slice().sort((a, b) => a.q[0] - b.q[0]), left = byX.slice(0, 3).sort((a, b) => a.q[1] - b.q[1]), right = byX.slice(3).sort((a, b) => a.q[1] - b.q[1]);
     const out = new Array(6), src = new Array(6);
@@ -247,33 +267,73 @@
   }
   /** the opening has played: the live Hatter on his face, on black (THE VOID). Never his camera. */
   function toVoid(mask, canvas) {
-    if (S.m3) S.m3.hands = false;      // (DEC 11 owner: the void is the Hatter alone: no hands layer until his next pick)
+    if (S.m3) S.m3.hands = false;      // (DEC 11 owner: the void is the Mask alone: no hands layer until his next pick)
+    const then = (S.m3 && S.m3.then) || VOID_STYLE;      // (DEC 11 owner: the look he selected; the Hatter for classic or none)
     release2(); release3();
     S.cdFired = true; S.state = 'off'; S.opened = (S.opened || 0) + 1;      // (S.cd is kept: its zero stays readable; a new press or a stop replaces it)
-    try { mask.setStyle(VOID_STYLE); } catch (e) { /* the Mask as it is */ }
+    try { mask.setStyle(then); } catch (e) { /* the Mask as it is */ }
     try { mask.setBackground(VOID_BG); } catch (e) { /* the Mask as it is */ }
     try { mask.setPlace(S.place); } catch (e) { /* home */ }
     if (S.card) S.card.clear(); if (S.card3) S.card3.clear();
     if (S.cardEl) { S.cardEl.style.display = 'none'; S.cardEl.style.clipPath = ''; }
     if (canvas) canvas.style.opacity = '';
   }
+  // DEC 11 owner: no words over the face or the hat at any frame, and the look stays the HERO of the countdown. While it runs
+  // the Mask is fitted from its own bounding box (the 8 corners, so a hat, ears or a bowed head all count): the box's top just
+  // under the words' lowest pixel, the box FIT3_H of the picture tall, its bottom no lower than FIT3_LOW (the tubes may run off
+  // the frame's edges), and while a callout plate shows, no lower than the plate. `nT` / `nB` are the box's top and bottom in
+  // the picture's -1..1 height before any place; the answer is a place (+ y = up, parts of the picture).
+  const FIT3_GAP = 0.015, FIT3_H = 0.58, FIT3_LOW = 0.88, FIT3_GROW = 1.0;
+  function fitFor(nT, nB, lim, base = CARD3_PLACE) {
+    const top = lim.top + FIT3_GAP, bot = Math.min(FIT3_LOW, lim.bot - FIT3_GAP), h = nT - nB, span = Math.min(FIT3_H, bot - top);
+    if (!(h > 0) || !(span > 0)) return { zoom: base.zoom, x: base.x, y: base.y };
+    const zoom = Math.max(0.15, Math.min(2, (2 * span) / h));
+    const y = 0.5 - (zoom * nT) / 2 - top;      // the box's top just under the words
+    return { zoom, x: base.x, y: Math.max(-0.5, Math.min(0.5, y)) };
+  }
+  /** the fit for this frame from the picture the Mask just drew (made with m3.applied), or null while there is none */
+  function fit3(W, H, pk) {
+    const m3 = S.m3, host = m3.look !== 'hatter', L = host ? root.VTHostSkin && root.VTHostSkin.last : root.VTSkinMask && root.VTSkinMask.last;
+    const at = L ? L.at : null, fresh = at !== null && at !== m3.seenAt; m3.seenAt = at;
+    const A = m3.applied, b = L && L.box, B = root.VTHatterCard && root.VTHatterCard.BAND;
+    m3.noFit = !!(L && L.vp && !b) || !B;      // (a Mask drawn with no box to fit: the words as before, at once)
+    if (!fresh || !A || !b || !B || !(A.zoom > 0)) return null;
+    let top = Infinity, bot = -Infinity, lx = Infinity, rx = -Infinity;
+    for (const x of [b.lo[0], b.hi[0]]) for (const y of [b.lo[1], b.hi[1]]) for (const z of [b.lo[2], b.hi[2]]) {
+      const q = project([x, y, z], W, H); if (!q) return null;
+      top = Math.min(top, q[1] / H); bot = Math.max(bot, q[1] / H); lx = Math.min(lx, q[0] / W); rx = Math.max(rx, q[0] / W);
+    }
+    m3.face = { l: lx, r: rx, t: top, b: bot };      // (DEC 11 rehearsal: the head's box on the picture as drawn now; the WELCOME plates keep off it)
+    const unp = (fr) => ((0.5 - fr - A.y) * 2) / A.zoom, px = W / 1080 / H;      // (the card is 1080 wide, drawn at the Mask's size)
+    // (DEC 11 owner: while the plates rotate the chin stays 3% over the plate's top, one size for the whole plate phase; the
+    //  last ten grow it to the hero size, eased: pk 1 = the plate phase, 0 = the last ten)
+    const c = Math.max(0, Math.min(1, +pk || 0)), low = FIT3_LOW + FIT3_GAP, plate = B.calloutTop * px - (0.03 - FIT3_GAP);
+    return fitFor(unp(top), unp(bot), { top: B.bottom * px, bot: low + (plate - low) * c });
+  }
   const lerpPlace = (a, b, k) => { const A = a || { zoom: 1, x: 0, y: 0 }, B = b || { zoom: 1, x: 0, y: 0 }; return { zoom: A.zoom + (B.zoom - A.zoom) * k, x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k }; };
   function draw3(mask, canvas, o, t, view) {
     const m3 = S.m3, f = m3.f = m3.hc.step(t, view), W = canvas.width, H = canvas.height;
     const vk = f.voidK, home = S.place || { zoom: 1, x: 0, y: 0 };
-    try { mask.setPlace(vk > 0 ? lerpPlace(CARD3_PLACE, home, vk * vk * (3 - 2 * vk)) : CARD3_PLACE); } catch (e) { /* home */ }
+    // (home only once WE ARE LIVE has gone: from the title's end to just before the void hands over, eased, so no pop at either end)
+    const T3 = (HCX && HCX.ST) || { title: [0.08, 3.1], end: 4.0 }, a0 = T3.title[1], a1 = T3.end - 0.08, za = f.zeroAge > 0 ? f.zeroAge : 0;
+    const hk = za > a0 ? Math.min(1, (za - a0) / (a1 - a0)) : 0, hk3 = hk * hk * (3 - 2 * hk);
+    if (!(za > a0)) { const pT = f.phase === 'dormant' || f.phase === 'waking' ? 1 : 0, dt = Math.max(0, Math.min(0.1, t - (m3.tPk === undefined ? t : m3.tPk))); m3.tPk = t;
+      m3.pk = m3.pk === undefined ? pT : m3.pk + Math.max(-dt / FIT3_GROW, Math.min(dt / FIT3_GROW, pT - m3.pk));      // (the grow to the hero: FIT3_GROW s, eased below)
+      const ft = fit3(W, H, m3.pk * m3.pk * (3 - 2 * m3.pk)); if (ft) m3.fit = m3.fit ? lerpPlace(m3.fit, ft, 0.25) : ft; }      // (snaps on the first picture, then follows his breathing gently)
+    const cd = m3.fit || CARD3_PLACE, pl = hk3 > 0 ? lerpPlace(cd, home, hk3) : cd;
+    try { mask.setPlace(pl); m3.applied = pl; } catch (e) { /* home */ }
     // (DEC 11 owner: the hands stay off through the zero and the void; mask-page gives them back with his next pick, js/mask-page.js holdsLook)
     const geo = sockets3(W, H) || { sockets: null, src: [0, 1, 2, 3, 4, 5], head: [W / 2, H * 0.45], r: W * 0.3 };
-    const wk = root.VTSkinMask.wake || (root.VTSkinMask.wake = {});
+    const WR = m3.waker || root.VTSkinMask, wk = WR.wake || (WR.wake = {}), SK = m3.sock || SOCKETS;
     wk.lid = f.lid; wk.life = f.colour; wk.spiral = f.spiral; wk.gain = f.gain;
-    wk.socks = geo.src.map((si, tube) => [SOCKETS[si][0], SOCKETS[si][1], SOCKETS[si][2], f.flash[tube] || 0]);
+    wk.socks = geo.src.map((si, tube) => [SK[si][0], SK[si][1], SK[si][2], f.flash[tube] || 0]);
     geo.t = t;
     canvas.style.opacity = '';                              // the Mask shows itself (the tubes and the words go over it)
     if (S.showEl) S.showEl.style.display = 'none'; S.up = false;
     if (S.tubeEl) { S.tubeEl.style.display = 'block'; S.tubeEl.style.transform = canvas.style.transform || ''; }
     S.cardEl.style.display = 'block'; S.cardEl.style.clipPath = '';
     try { S.tubes.draw(f, geo); } catch (e) { S.error = 'tubes: ' + String(e && e.message ? e.message : e).slice(0, 120); }
-    try { S.card3.draw(f, { t, pointAt: S.tubes.pointAt, mirror: /scaleX\(-1\)/.test(canvas.style.transform || '') }); } catch (e) { /* the next frame */ }
+    try { if (m3.fit || m3.noFit || f.zeroAge > 0 || (m3.n3 = (m3.n3 || 0) + 1) > 30) S.card3.draw(f, { t, pointAt: S.tubes.pointAt, face: m3.face || null, mirror: /scaleX\(-1\)/.test(canvas.style.transform || '') }); else S.card3.clear(); } catch (e) { /* the next frame */ }      // (no words until the Mask is fitted under them; half a second at most, then the words as before)
     if (f.done) toVoid(mask, canvas);
     return true;
   }

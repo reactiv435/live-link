@@ -113,7 +113,7 @@
     if (S.layer) { try { size(); drew = S.layer.draw(st.live, { t, face: faceAt(), gifters: gifters.top(3) }); } catch (e) { S.errors++; } }
     const on = drew || st.live.length > 0;
     if (S.canvas) { const d = on ? 'block' : 'none'; if (S.canvas.style.display !== d) S.canvas.style.display = d; }
-    ackMaybe(t);
+    try { ackMaybe(t); } catch (e) { S.errors++; }
     if (dir.busy() || S.shaken || drew) S.raf = root.requestAnimationFrame(frame);
   }
   const kick = () => { if (!S.raf) S.raf = root.requestAnimationFrame(frame); };

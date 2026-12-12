@@ -80,9 +80,19 @@
     };
     /** the deck's switch: off = the toasts and a board that is up go now (controller ruling Dec 3), no new board;
      *  its later update / end find nothing running and are dropped; on again does not bring it back */
+    const hereAt = new Map();
     api.setOff = (v) => { off = !!v; if (off) { toasts.length = 0; run = null; } };
     api.event = (e, t) => {
       if (!e || typeof e !== 'object' || !Number.isFinite(t)) return false;
+      if (e.type === 'here') {      // DEC 12 OWNER: roll call ALWAYS ON: anyone typing HERE gets their name on screen (once a minute each)
+        if (!e.name || off) return false;
+        const k = String(e.name).toLowerCase(); if (hereAt.has(k) && t - hereAt.get(k) < 60000) return false; hereAt.set(k, t);
+        while (toasts.length && toasts[0].from + TOAST_MS <= t) toasts.shift();
+        if (toasts.length >= TOAST_QUEUE) return false;
+        const last = toasts[toasts.length - 1];
+        toasts.push({ text: '@' + e.name + ' is HERE', sub: '', from: last ? Math.max(t, last.from + TOAST_MS) : t, here: true });
+        return true;
+      }
       if (e.type === 'linked') {
         if (!e.name || off) return false;
         while (toasts.length && toasts[0].from + TOAST_MS <= t) toasts.shift();
@@ -347,6 +357,15 @@
     // (window.__rcClock: the proof tool's clock, tools/v9-rollcall-render.mjs; never set by the product)
     const o = opts || {}, now = o.now || (() => (typeof root.__rcClock === 'function' ? Number(root.__rcClock()) : Date.now()));
     const raf = o.raf || ((fn) => root.requestAnimationFrame(fn));
+    // DEC 12: a HERE check-in rings a short bright two-note chime (made here, nothing downloaded)
+    let actx = null;
+    function chime() {
+      try {
+        const AC = root.AudioContext || root.webkitAudioContext; if (!AC) return;
+        if (!actx) actx = new AC(); const t0 = actx.currentTime;
+        for (const [f, d] of [[880, 0], [1320, 0.09]]) { const os = actx.createOscillator(), g = actx.createGain(); os.type = 'triangle'; os.frequency.value = f; g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.18, t0 + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.35); os.connect(g).connect(actx.destination); os.start(t0 + d); os.stop(t0 + d + 0.4); }
+      } catch (e) { /* no sound on this page */ }
+    }
     const model = createModel();
     const html = doc.documentElement;
     let el = null, toastEl = null, looping = false, cam = false, shown = false, lay = '', L = null, fs = 10;
@@ -523,10 +542,11 @@
       model,
       /** a `rollcall` / `linked` event (already cleaned). ctx.cam = camera mode is on (the board is glass, nothing steps aside);
        *  ctx.off = the deck's Roll call switch is off (no new board, no toast) */
-      event(e, ctx) {
+      event(e, ctx) {      // (e.type 'here': DEC 12, a chat HERE)
         model.setOff(!!(ctx && ctx.off));
         const took = model.event(e, now());
         if (!took) return false;
+        if (e.type === 'here') chime();
         if (!el) build();
         if (!shown) cam = !!(ctx && ctx.cam);
         if (!looping) { looping = true; raf(loop); }

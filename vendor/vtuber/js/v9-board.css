@@ -309,3 +309,141 @@ html.bd-on.bd-away #bd { display: none !important; }
 #bdDeep .bdd-fine .bdd-own.bd-lit { border-color: #c8102e; color: #fff; box-shadow: 0 0 10px rgba(200, 16, 46, .45); }
 #bd .bdd-fine .bdd-own { padding: 0 8px 0 18px; }
 #bdDeep .bdd-fine .bdd-field.bdd-col { grid-template-columns: 74px minmax(0, 1fr) 56px; }      /* DEC 9 INT: the Own pill's word whole beside its lit dot (it was 42px wide: 14px left for 'Own'; tools/v9-board-check.mjs 'no label cut on the area pages') */
+
+/* ---------------------------------------------------------------- DECK FIX (Dec 11, owner: "squished, can't tell what the buttons are, can't access some")
+   1. a group's rows were minmax(30px, auto): in a group too short for its content they collapsed to 30 px, so labels lay over each
+      other and the rest sat hidden under the group's edge. Rows are now max-content (an auto row still shrinks a pad, whose overflow
+      is hidden, below its words); a group that truly cannot fit scrolls
+      by itself (a thin crimson bar), never the window.
+   2. the SHOW card (js/showpack/board.js) docks into the grid as a 7th group: it wrapped SOUNDS into a second row and halved every
+      group. The grid is now named areas: Looks and Worlds full height, the SHOW card's six buttons in one row over Boss · Chat ·
+      Show (the three shortest groups), SOUNDS full height in the wide last column (where the board first had it).
+   3. bigger words when the window has the room (1760+ x 940+; 2400+ x 1300+ = the whole board zoomed 1.33); chips and sub-lines
+      wrap instead of being cut. */
+#bd .bd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.35fr); grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "looks worlds sp sp sp sfx" "looks worlds boss chat show sfx"; }
+#bd #bdGrp-showpack { grid-area: sp; } #bd #bdGrp-sounds { grid-area: sfx; }
+#bd #bdGrp-looks { grid-area: looks; } #bd #bdGrp-worlds { grid-area: worlds; } #bd #bdGrp-boss { grid-area: boss; }
+#bd #bdGrp-chat { grid-area: chat; } #bd #bdGrp-show { grid-area: show; }
+#bd .bd-grp { min-width: 0; }
+#bd .bd-cells { grid-auto-rows: max-content; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b3172f rgba(255, 238, 230, .05); }
+#bd .bd-cells::-webkit-scrollbar { width: 8px; }
+#bd .bd-cells::-webkit-scrollbar-track { background: rgba(255, 238, 230, .04); border-radius: 4px; }
+#bd .bd-cells::-webkit-scrollbar-thumb { background: linear-gradient(180deg, #ff4a63, #8a0f22); border-radius: 4px; border: 1px solid rgba(0, 0, 0, .4); }
+#bd .bd-cells [hidden] { display: none !important; }
+#bd .bd-cells > * { min-width: 0; }
+/* a label never collapses under another: every control keeps its own height, words wrap whole */
+#bd .bd-b { min-height: 32px; height: auto; }
+#bd .bd-b > b { line-height: 1.12; }
+#bd .bd-b > small { white-space: normal; line-height: 1.1; }
+#bd .bd-chip { white-space: normal; line-height: 1.1; text-align: center; min-height: 28px; }
+#bd .bd-chip.bd-sw, #bd .bd-chip.bd-swatch { min-height: 22px; }
+#bd .bd-chips.bd-pics .bd-chip { height: auto; min-height: 50px; }
+#bd .bd-chips.bd-compact .bd-chip { min-height: 26px; }
+#bd .bd-pick { height: auto; min-height: 52px; }
+#bd .bd-pick b { max-width: none; margin-top: 3px; }
+#bd .bd-nowtile b { margin-top: 2px; line-height: 1.1; }
+#bd .bd-pads .bd-b { min-height: 34px; }
+#bd .bd-range { height: auto; min-height: 30px; }
+#bd .bd-cap { line-height: 1.15; }
+#bd .bd-sfx { min-height: 28px; }
+#bd .bd-sfx span { line-height: 1.08; }
+#bd .bd-sfxtop { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+#bd .bd-sfxtop .bd-range { grid-column: 1 / -1; }      /* the volume slider a whole row (it was squeezed to its knob over its own word) */
+#bd .bd-foot span { line-height: 1.4; }
+
+/* the SHOW card in the board: its words whole (they were cut: "...lackout · atom · titl", "S...", "from LIVE Link, or t") */
+#bd #bdGrp-showpack { overflow: visible; }
+#bd #sp.sp-in { min-width: 0; padding: 7px; gap: 5px; border: 0; background: transparent; }
+#bd #sp.sp-in .sp-h { flex-wrap: wrap; row-gap: 2px; }
+#bd #sp.sp-in .sp-h i { white-space: normal; font-size: 11px; line-height: 1.15; min-width: 120px; }
+#bd #sp.sp-in .sp-b { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+#bd #sp.sp-in .sp-btn { min-height: 54px; padding: 18px 4px 5px; justify-content: flex-end; }
+#bd #sp.sp-in .sp-btn kbd { top: 3px; right: 4px; padding: 1px 4px; font-size: 9.5px; }
+#bd #sp.sp-in .sp-btn b { font-size: clamp(13px, 1.02vw, 20px); letter-spacing: .05em; text-align: center; line-height: 1.05; }
+#bd #sp.sp-in .sp-btn small { white-space: normal; text-align: center; line-height: 1.1; font-size: 10px; }
+#bd #sp.sp-in .sp-f { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .6fr); gap: 5px; }
+#bd #sp.sp-in .sp-f label { white-space: nowrap; }
+#bd #sp.sp-in .sp-f input { font-size: 12px; text-overflow: ellipsis; }
+
+/* a short window (a 768 px laptop, or 1920 x 1080 at 150 %): a little less padding, so less has to scroll */
+@media (max-height: 800px) {
+  #bd #sp.sp-in .sp-btn { min-height: 46px; }
+  #bd .bd-cells { gap: 3px; }
+  #bd .bd-sfx { min-height: 25px; }
+  #bd .bd-chips.bd-pics .bd-chip { min-height: 44px; }
+  #bd .bd-h { padding-top: 5px; padding-bottom: 4px; }
+}
+/* a window both short and narrow (1280 x 720, or 1920 x 1080 at 150 %): every row a few px slimmer so the groups still fit */
+@media (max-height: 740px) and (max-width: 1400px) {
+  #bd .bd-b { min-height: 28px; padding-top: 3px; padding-bottom: 3px; }
+  #bd .bd-pads .bd-b { min-height: 29px; padding-top: 2px; padding-bottom: 2px; }
+  #bd .bd-chip, #bd .bd-chips.bd-compact .bd-chip { min-height: 24px; }
+  #bd .bd-chips.bd-pics .bd-chip { min-height: 40px; }
+  #bd .bd-pick { min-height: 46px; }
+  #bd .bd-range, #bd .bd-text, #bd select, #bd .bd-step, #bd .bd-read, #bd .bd-stop, #bd .bd-keysw { min-height: 27px; height: 27px; }
+  #bd .bd-sfx { min-height: 22px; }
+  #bd .bd-pins, #bd .bd-sfxcat { gap: 2px; }
+  #bd .bd-cap { margin-top: 2px; }
+  #bd .bd-b.bd-big { min-height: 34px; }
+  #bd #sp.sp-in .sp-btn { min-height: 42px; padding-top: 16px; }
+  #bd #sp.sp-in .sp-f input { height: 24px; }
+}
+/* a narrow window (his 1366, or 1920 at 125 / 150 %): the deck groups' words a touch smaller and the icon closer, so a whole word fits */
+@media (max-width: 1560px) {
+  #bd .bd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.25fr); }
+  #bd .bd-b, #bd .bd-chip { letter-spacing: 0; }
+  #bd .bd-b { font-size: 11px; padding-right: 4px; }
+  #bd .bd-b.bd-hask { padding-right: 19px; }
+  #bd .bd-b.bd-ico { padding-left: 22px; }
+  #bd .bd-b.bd-ico > svg { left: 4px; width: 14px; height: 14px; margin-top: -7px; }
+  #bd .bd-pads .bd-b { padding: 3px 14px 3px 24px; font-size: 11px; }
+  #bd .bd-pads .bd-b > svg { left: 4px; width: 16px; height: 16px; margin-top: -8px; }
+  #bd .bd-cells { padding: 0 5px 6px; }
+  #bd .bd-h b { letter-spacing: .06em; font-size: 11.5px; }
+  #bd .bd-sfx { font-size: 11px; gap: 3px; padding: 2px 2px 2px 5px; }
+  #bd .bd-sfx .bd-pin { width: 14px; font-size: 12px; }
+}
+/* a big window: bigger words and pads, read at a glance */
+@media (min-width: 1760px) and (min-height: 940px) {
+  #bd .bd-top { height: 62px; }
+  #bd .bd-h b { font-size: 14px; }
+  #bd .bd-h .bd-open { height: 22px; font-size: 11.5px; }
+  #bd .bd-cells { gap: 5px; padding: 0 9px 9px; }
+  #bd .bd-b { min-height: 42px; font-size: 14px; }
+  #bd .bd-b > small { font-size: 11px; }
+  #bd .bd-b.bd-big { min-height: 50px; font-size: 16.5px; }
+  #bd .bd-b.bd-ico { padding-left: 31px; }
+  #bd .bd-b.bd-ico > svg { width: 18px; height: 18px; margin-top: -9px; left: 7px; }
+  #bd .bd-pads .bd-b { min-height: 44px; font-size: 14px; padding-left: 33px; }
+  #bd .bd-pads .bd-b > svg { width: 20px; height: 20px; margin-top: -10px; }
+  #bd .bd-chip { min-height: 34px; font-size: 13px; }
+  #bd .bd-chips.bd-compact .bd-chip { min-height: 30px; }
+  #bd .bd-chips.bd-pics .bd-chip { min-height: 66px; font-size: 13px; }
+  #bd .bd-cap { font-size: 11px; margin-top: 5px; }
+  #bd .bd-pick { min-height: 64px; }
+  #bd .bd-pick b { font-size: 15px; }
+  #bd .bd-pick u { font-size: 9.5px; }
+  #bd .bd-range { min-height: 34px; }
+  #bd .bd-range span { font-size: 10.5px; }
+  #bd .bd-range output { font-size: 13px; }
+  #bd .bd-text, #bd select { height: 34px; font-size: 12.5px; }
+  #bd .bd-step { height: 38px; } #bd .bd-step b { font-size: 15px; } #bd .bd-step b small { font-size: 8.5px; }
+  #bd .bd-read { height: 38px; font-size: 17px; }
+  #bd .bd-k { font-size: 9.5px; }
+  #bd .bd-sfx { min-height: 36px; font-size: 13.5px; }
+  #bd .bd-sfx > svg { width: 16px; height: 16px; }
+  #bd .bd-sfx kbd { font-size: 10px; }
+  #bd .bd-stop, #bd .bd-keysw { height: 34px; font-size: 11px; }
+  #bd #sp.sp-in .sp-btn { min-height: 78px; }
+  #bd #sp.sp-in .sp-btn small { font-size: 11px; }
+  #bd #sp.sp-in .sp-h i { font-size: 12px; }
+  #bd #sp.sp-in .sp-f input { height: 30px; font-size: 13px; }
+  #bd .bd-foot { height: 26px; font-size: 12px; }
+}
+/* a 1440p screen: the whole board one size up (as a 1925 x 1083 window, scaled 1.33), top bar included, so it fills the screen */
+@media (min-width: 2400px) and (min-height: 1300px) {
+  #bd { zoom: 1.33; }
+}
+/* DECK FIX (Dec 11, round 2): the Back button sits in the header's empty run, left of SETTINGS, never over the VTUBER DECK title */
+#bdBack { left: auto; right: 200px; transform: none; }

@@ -128,7 +128,7 @@
     { id: 'ember', label: 'Ember', hex: '#ff5a1f' }, { id: 'ice', label: 'Ice', hex: '#35c8ff' },
     { id: 'emerald', label: 'Emerald', hex: '#1fe08a' }, { id: 'violet', label: 'Violet', hex: '#9a55ff' },
   ]);
-  const SHUFFLE_LEVELS = ['calm', 'normal', 'wild'];
+  const SHUFFLE_LEVELS = ['calm', 'normal', 'wild', 'crazy'];      // (DEC 11 owner: + crazy; the window shows On Beat / Wild / Crazy, calm stays for old settings)
   /** h 0..360, s 0..1, v 0..1 -> '#rrggbb' */
   function hsvToHex(h, s, v) {
     h = ((Number(h) % 360) + 360) % 360; s = clamp(Number(s) || 0, 0, 1); v = clamp(Number(v) || 0, 0, 1);

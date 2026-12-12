@@ -110,7 +110,11 @@
     const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
     // ---- the two things everything is drawn with (age = how long this light has been there: older than LINGER, it keeps off his eyes and mouth)
+    // DEC 11 rehearsal: over his real camera our own effects keep the house colours (crimson, orange, gold, white-hot): a cold
+    // accent (the mid gift's ICE: blue / purple) is drawn as ember orange here
+    const EMBER = [1.0, 0.5, 0.14], house = (col) => (col && col[2] > col[0] ? EMBER : col);
     function spr(x, y, r, col, a, age, tag) {
+      col = house(col);
       if (age > LINGER) a *= clearK(x, y);
       if (a < 0.012 || r < 0.3) return;
       if (trace) ops.push({ k: 's', x, y, r, a, age, tag });
@@ -118,6 +122,7 @@
       ctx.globalAlpha = Math.min(1, a); ctx.drawImage(sprite(col), x - r, y - r, 2 * r, 2 * r);
     }
     function line(pts, col, a, w, age, tag, closed) {
+      col = house(col);
       if (a < 0.012 || pts.length < 2) return;
       if (trace) ops.push({ k: 'l', pts, a, w, age, tag });
       sprites++;
@@ -355,7 +360,7 @@
     return {
       callout,
       layer(c) { canvas = c || null; ctx = c ? c.getContext('2d') : null; drew = true; return !!ctx; },
-      set, k: kAt, on: () => on, active: (t) => on || kAt(t) > 0 || t < alignUntil || t - tSet < 0.9,
+      set, k: kAt, on: () => on, active: (t) => on || kAt(t) > 0 || t < alignUntil || t - tSet < 0.9 || drew,      // FREEZE-QA #7: '|| drew' = called until it has cleared its picture (a long frame across the fade's end left it on screen)
       align(o) { al = cleanAlign(o); return { ...al }; }, alignment: () => ({ ...al }),
       showAlign(t, seconds = 8) { alignFrom = t; alignUntil = t + Math.max(0, seconds); },
       face(lm, w, h) { if (!lm || !w || !h) return; if (!raw || raw.lm.length !== lm.length) raw = { lm: new Float32Array(lm.length), w, h }; raw.lm.set(lm); raw.w = w; raw.h = h; },

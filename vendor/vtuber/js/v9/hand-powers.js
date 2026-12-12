@@ -29,12 +29,12 @@
   const GESTURES = [
     { id: 'move', kind: 'state', label: 'Open hand moving', hint: 'wave an open hand', def: 'trails', rest: 0 },
     { id: 'spin', kind: 'state', label: 'Wrist circle', hint: 'draw circles with a hand', def: 'poi', rest: 0.5 },
-    { id: 'palmup', kind: 'pose', label: 'Palm up', hint: 'a flat hand, palm to the ceiling', def: 'flame', rest: 0.3, after: 0.05 },
+    { id: 'palmup', kind: 'pose', label: 'Palm up', hint: 'a flat hand, palm to the ceiling', def: 'flame', rest: 0.3, after: 0.18 },
     { id: 'push', kind: 'move', label: 'Palm push', hint: 'push an open palm at the camera', def: 'fireball', rest: 1.0 },
     { id: 'twist', kind: 'move', label: 'Twist', hint: 'turn a flat hand over', def: 'whip', rest: 1.0 },
     { id: 'fist', kind: 'pose', label: 'Fist (hold, then open)', hint: 'hold a fist to charge, open to release', def: 'charge', rest: 0.4, after: 0.35 },
     { id: 'pull', kind: 'move', label: 'Palm pull', hint: 'pull an open hand back', def: 'magnet', rest: 1.0 },
-    { id: 'pinch', kind: 'pose', label: 'Pinch', hint: 'thumb on index: grab and drag', def: 'orb', rest: 0.3, after: 0.14 },
+    { id: 'pinch', kind: 'pose', label: 'Pinch', hint: 'thumb on index: grab and drag', def: 'orb', rest: 0.3, after: 0.18 },
     { id: 'point', kind: 'pose', label: 'Point', hint: 'index finger out', def: 'laser', rest: 0.3, after: 0.22 },
     { id: 'apart', kind: 'move', label: 'Hands pulled apart', hint: 'hands together, then pull them apart', def: 'summon', rest: 2.5 },
     { id: 'clap', kind: 'move', label: 'Clap / fists together', hint: 'slam both hands together', def: 'drop', rest: 2.0 },
@@ -164,6 +164,37 @@
     const rest = (gid) => (G[gid].rest || 0) * map.cooldown;
     const ready = (gid, key, t) => t - (lastFire[key] === undefined ? -99 : lastFire[key]) >= rest(gid);
 
+    // DEC 12 OWNER ("fire springs open when I try trails; I pinch and nothing happens; it doesn't feel intelligent"):
+    // ONE GESTURE -> ONE EFFECT, per hand. THE TABLE (the map's defaults; the board's Hands card can change each):
+    //   open hand moving = light trails | wrist circle = poi | palm up = palm flame | point = fingertip laser |
+    //   pinch = a SNAP of sparks at the fingertips (at once) + grab the orb | fist = charge (open = shockwave) |
+    //   push = fireball | pull = magnet | twist = flame whip | apart = galaxy | clap = drop | signs = chat reactions
+    // A hand runs ONE held power at a time: a held shape (pose) beats circling, circling beats moving; the power that is on
+    // keeps its hand until it ends (no flicker), and a hand that just ended one waits SWITCH s before another starts.
+    // Every shape must be held at least HOLD_MIN s (after) before it does anything.
+    const SWITCH = 0.25, PRIO = { move: 1, spin: 2 };
+    const handOwner = new Map();                   // hand id -> { action, offAt }
+    const prioOf = (gid) => (G[gid] && G[gid].kind === 'pose' ? 3 : PRIO[gid] || 2);
+    function oneEach(want, t) {
+      const by = new Map();
+      for (const [key, w] of want) { const id = w.h.id; (by.get(id) || by.set(id, []).get(id)).push([key, w]); }
+      for (const [id, list] of by) {
+        const own = handOwner.get(id), cur = own && own.on ? list.find(([key]) => key === own.key) : null;
+        let keep = cur;
+        if (!keep) {
+          list.sort((x, y) => prioOf(y[1].gesture) - prioOf(x[1].gesture));
+          keep = list[0];
+          if (own && !own.on && own.key !== keep[0] && t - own.offAt < SWITCH) keep = null;      // (hysteresis: the hand changes power only after a breath)
+        } else {
+          const top = list.reduce((m, q) => (prioOf(q[1].gesture) > prioOf(m[1].gesture) ? q : m), cur);
+          if (prioOf(top[1].gesture) > prioOf(cur[1].gesture)) keep = top;      // a deliberate shape takes over from circling, circling from moving
+        }
+        for (const [key] of list) if (!keep || key !== keep[0]) want.delete(key);
+        if (keep) handOwner.set(id, { key: keep[0], on: true, offAt: 0 });
+        else if (own && own.on) { own.on = false; own.offAt = t; }
+      }
+      for (const [id, own] of handOwner) if (own.on && !by.has(id)) { own.on = false; own.offAt = t; }
+    }
     function step(t, dt, snap, au) {
       const A = au || {}, asp = snap && snap.aspect ? snap.aspect : 0.5625;
       const hands = (snap && snap.hands ? snap.hands : []).filter((h) => !h.moving);
@@ -202,12 +233,12 @@
           const on = h.on && h.pose === g.id && h.poseFor >= (g.after || 0);
           // (the start may wait a moment: the frame the sign lands on can be one the tracker dropped, or inside another power's gap)
           const key = 'p:' + g.id; const was = !!s[key]; s[key] = on;
-          if (on && !was) { s[key + 'At'] = t; s[key + 'Done'] = false; }
+          if (on && !was) { s[key + 'At'] = t; s[key + 'Done'] = false; if (g.id === 'pinch' && cfg('pinch') && cfg('pinch').on && ok(h)) fired.push({ action: 'snap', gesture: 'pinch', id: h.id, side: h.side, x: h.x, y: h.y, vx: 0, vy: 0, dir: [0, -1], power: 1, t }); }      // (DEC 12: a pinch SNAPS at once, visibly)
           const start = on && !s[key + 'Done'] && t - s[key + 'At'] <= P.late;
           if (trig(g.id, h, on, start) && start) s[key + 'Done'] = true;
         }
         // moving: an open (or resting) hand that is going somewhere
-        const openish = h.pose === 'open' || h.pose === 'relaxed' || h.pose === 'palmup';
+        const openish = h.pose === 'open' || h.pose === 'relaxed';      // (DEC 12: palm up is the flame's, never the trails')
         if (h.on && openish && sp > P.move.on) s.moveAt = t;
         const mv = h.on && openish && (sp > P.move.on || (t - s.moveAt < P.move.linger && sp > P.move.off * 0.2) || t - s.moveAt < P.move.linger);
         trig('move', h, mv, mv && !s.moving); s.moving = mv;
@@ -257,6 +288,7 @@
         if (a.type === 'hold') { if (on2[0]) runs.push({ action: q.action, gesture: 'test', id: on2[0].id, until: t + (a.for || 2) }); }
         else { lastShot = -9; shot('test', q.action, h, q.more); }
       }
+      oneEach(want, t);      // DEC 12: one power per hand
       // ---- what is held: fade in and out; the end of a hold
       const held = {};
       for (const [key, w] of want) {
@@ -289,7 +321,10 @@
       const spin = {}; for (const [id, s] of hs) spin[id] = s.spin;
       return { fired, held, charge, charging, rave, spin };
     }
+    /** DEC 12: what each hand is read as now and the one power it runs (the ?gdebug=1 overlay, the tests) */
+    function debug(snap) { const out = []; for (const h of (snap && snap.hands) || []) { const o = handOwner.get(h.id); out.push({ id: h.id, pose: h.pose || '-', conf: Math.round((h.k || 0) * 100) / 100, for: Math.round((h.poseFor || 0) * 100) / 100, power: o && o.on ? o.key.split(':')[0] : '-' }); } return out; }
     return {
+      debug,
       step,
       setMap(m) { const was = map.rave; map = normalize(m); if (map.rave !== was) rave = map.rave; return map; },
       map: () => JSON.parse(JSON.stringify(map)),

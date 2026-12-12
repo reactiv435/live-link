@@ -197,8 +197,48 @@
   // the palm blast and the face laser (it needs the gesture reader of branch v9-hands on the page: window.VTHandGestures).
   const camEl = document.getElementById('maskcam');
   const CAM = { c: null, on: false, op: '', show: 0, ak: '', bc: null, bh: null, g: null, hr: null, hrAt: -1e9, gc: null };
+  // DEC 12 OWNER: with the PHONE as the camera, OBS's DroidCam window is black (RV Tracker holds the phone camera), so camera
+  // mode and Face Cam showed black. While camera mode is on, the phone's own picture (phone-cam.html: the relay's /phone-video,
+  // as his OBS phone page shows it) is laid under the effects whenever it is really drawing; no phone picture = the page stays
+  // see-through, so the OBS camera source shows as before.
+  const PHONEBG = { el: null, t: 0, ask: 0, on: false, ready: false, loading: false, last: -1, at: 0, live: false };
+  function phoneBgTick() {
+    const P = PHONEBG; let drawn = -1;
+    try { const s = window.__phoneCam && window.__phoneCam.state ? window.__phoneCam.state() : null; drawn = s ? s.drawn : -1; } catch (e) { drawn = -1; }
+    const now = Date.now(); if (drawn > P.last && drawn > 0) P.at = now; P.last = drawn;
+    const live = now - P.at < 2500;
+    if (live !== P.live) { P.live = live; if (P.el) P.el.style.opacity = live ? '1' : '0'; }
+  }
+  // (the page's own copy of phone-cam.js draws on a canvas here: avatar.html's policy allows no frame of this server). It is
+  // started only while the VTuber app's relay says the phone video is ready (/api/vt/phone, same origin); no app = never.
+  function phoneDecoder(go) {
+    const P = PHONEBG;
+    if (go) {
+      if (!P.el) { const c = document.createElement('canvas'); c.id = 'phonebg'; c.width = 1080; c.height = 1920; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:0'; document.body.insertBefore(c, document.body.firstChild); P.el = c; }
+      if (window.__phoneCam && window.__phoneCam.start) window.__phoneCam.start();
+      else if (!P.loading) { P.loading = true; window.__phoneCamHost = { canvas: P.el }; const s = document.createElement('script'); s.src = 'js/phone-cam.js'; document.body.appendChild(s); }
+    } else if (window.__phoneCam && window.__phoneCam.stop) window.__phoneCam.stop();
+  }
+  function phoneAsk() {
+    const P = PHONEBG; if (!P.on || !window.fetch) return;
+    window.fetch('/api/vt/phone', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!P.on) return;
+      if (!j) { clearInterval(P.ask); P.ask = 0; return; }      // (no VTuber app here: the OBS camera source, as before)
+      const ready = !!(j.relay && j.relay.videoReady);
+      if (ready !== P.ready) { P.ready = ready; phoneDecoder(ready); }
+    }).catch(() => { /* the next ask */ });
+  }
+  function phoneBg(on) {
+    try {
+      const P = PHONEBG;
+      if (on && !P.on && document.body && document.createElement) { P.on = true; P.ready = false; P.last = -1; P.at = 0; phoneAsk(); P.ask = setInterval(phoneAsk, 2000); P.t = setInterval(phoneBgTick, 500); }
+      else if (!on && P.on) { P.on = false; clearInterval(P.ask); clearInterval(P.t); P.ready = false; phoneDecoder(false); if (P.el) P.el.style.opacity = '0'; P.live = false; }
+    } catch (e) { /* no phone picture: the page stays see-through */ }
+  }
+  window.__phoneBg = () => ({ on: !!PHONEBG.on, live: PHONEBG.live, drawn: PHONEBG.last });
   function camApply(a, m) {
     const want = a.camMode === true;
+    phoneBg(want);      // (DEC 12 OWNER: the phone's own picture under camera mode / Face Cam)
     if (!CAM.c) {
       if (!want || !camEl || typeof m.camera !== 'function') return;
       const c = m.camera(); if (!c) return;
@@ -292,7 +332,11 @@
   function handFxApply(a, m) {
     if (typeof m.handsFx !== 'function') return;
     handPowersApply(a);
-    if (S.cableLook) { HF.on = false; HF.of = m; return; }
+    // DEC 12 OWNER: gestures + hand powers on EVERY host mask: with the deck's Hand effect on (hand powers), a host look's own
+    // hand effect (crystal / toxic / conjure) gives way to the powers; Hand effect off = the look's own again
+    const HL = window.VTHostMasks && window.VTHostMasks.LOOKS ? window.VTHostMasks.LOOKS[a.maskStyle] : null, hostPowers = !!(HL && a.handFx === true && a.handFxKind !== 'particle' && window.VTHandPowersFx);
+    if (S.cableLook && !hostPowers) { if (HF.over && HL && HL.effect) { try { m.handsFx(true, { effect: HL.effect }); } catch (e) { /* no hands layer */ } } HF.over = false; HF.on = false; HF.of = m; return; }
+    if (hostPowers) HF.over = true;
     const want = a.handFx === true, kind = a.handFxKind === 'particle' || !window.VTHandPowersFx ? 'particle-play' : 'hand-powers';
     if (HF.of === m && HF.on === want && (!want || HF.kind === kind)) return;
     if (want || HF.of === m) { try { m.handsFx(want, want ? { effect: kind } : undefined); } catch (e) { /* no hands layer on this page */ } }
@@ -620,6 +664,7 @@
     const wantBg = ovr && ovr.bg ? ovr.bg : a.maskBg;
     // DEC 11 (owner): the Hatter opening holds the look (js/v9-show-page.js holdsLook): plain black, no world, galaxy or hand layer, from
     // the press through the void. 'release' = his own pick after the void (or Stop): everything he picked is applied again.
+    if (a.camMode === true && !CAM.on && SP && typeof SP.status === 'function' && SP.status().state === 'card') { try { SP.stop(m, canvas); } catch (e) { /* the countdown then ends by itself */ } }      // FREEZE-QA #5: camera mode pressed mid-countdown = a Stop (no countdown layer over his camera; his look comes back)
     let hold = false; try { hold = SP && typeof SP.holdsLook === 'function' ? SP.holdsLook(a) : false; } catch (e) { hold = false; }
     if (hold === 'release') { ap.bg = undefined; ap.style = '-'; HF.on = false; HF.of = null; GX.key = ''; }
     S.lookHeld = hold === true; if (S.lookHeld) BGW.want = null;
@@ -651,7 +696,7 @@
       const cab0 = window.VTHostMasks && window.VTHostMasks.LOOKS[stl] ? window.VTHostMasks.LOOKS[stl] : window.VTMaskScarecrow && window.VTMaskScarecrow.LOOKS[stl] ? window.VTMaskScarecrow.LOOKS[stl] : window.VTMaskCables && window.VTMaskCables.LOOKS[stl] ? window.VTMaskCables.LOOKS[stl] : null, cab = cab0 && cab0.effect ? cab0 : null;      // DEC 11 (owner): a look with no hand effect of its own (the Hatter, effect null) is not a cable look: the deck's Hand effect (handFx) drives his hands
       if (typeof m.handsFx === 'function' && (cab || S.cableLook)) { try { m.handsFx(!!cab, cab ? { effect: cab.effect } : undefined); } catch (e) { /* no hands layer on this page */ } }
       if (cab && cab.effect === 'scarecrow-smoke' && typeof m.handsWarm === 'function') { try { m.handsWarm(); } catch (e) { /* its first hand frame makes them then */ } }      // (V9 SPECTRAL SCARECROW, fix round 1: the hands layer is made ready at the pick)
-      S.cableLook = !!cab;
+      S.cableLook = !!cab; HF.on = false; HF.over = false;      // (DEC 12: a new look = the hand effect is set again for it)
     }
     // V9 SMART CAMERA: the virtual camera that cuts with the music (no field = off = the Mask's own camera, untouched)
     const camOn = a.maskCam === 'smart';
@@ -739,7 +784,7 @@
     let acts = null;
     try {
       acts = SH.sh.push(f, now / 1000, {
-        kind: 'mask', busy: typeof m.busy === 'function' ? m.busy() : false, mode: look.mode, home: a.maskMode, viz: look.viz, bg: look.bg, colour: look.colour,
+        kind: 'mask', keepMode: true, busy: !!S.lookHeld || showBusy() || (typeof m.busy === 'function' ? m.busy() : false), mode: look.mode, home: a.maskMode, viz: look.viz, bg: look.bg, colour: look.colour,
         bgs: shuffleBgs(), vizs: vizNames() || L.MASK_VISUALIZERS, colours: a.maskColour || Stage.KILL.colour || typeof m.setColour !== 'function' ? null : Beat.AUTO_COLOURS, themeLock: !!(TH && TH.locked()),
       });
     } catch (e) { acts = null; }
@@ -770,6 +815,7 @@
     if (m && m.t === 'show-prewarm' && Array.isArray(m.worlds)) { try { const p = prewarm(); if (p) p.ask(m.worlds.slice(0, 8)); } catch (e) { /* the world warms when picked, as before */ } return; }
     if (!m || typeof m !== 'object') return;
     if (W3D && (m.t === 'mask-event' || m.t === 'v8-hands' || m.t === 'mask-audio') && S.mask && active()) { try { W3D.message(m); } catch (e) { /* one message lost */ } }      // 3D WORLDS: gifts, votes, chat commands, his hands and the spectrum reach the world that is on (js/v9/world3d-bus.js)
+    if (m.t === 'mask-event' && m.e && m.e.type === 'comment' && /^\s*(i'?m\s+)?here\b/i.test(String(m.e.text || '')) && !RC.off && S.a && S.a.on) { try { const b = RC.get(); if (b) b.event({ type: 'here', name: m.e.handle || m.e.name }, { cam: CAM.on, off: RC.off }); } catch (e) { /* the next one */ } }      // DEC 12 OWNER: roll call always on: chat HERE = name on screen + a chime
     if (m.t === 'avatar') { RC.off = m.rollcall === false; if (RC.layer) RC.layer.off(RC.off); }   // V9 ROLL CALL: the deck's switch (off = no board, no toast)
     if (m.t === 'avatar') { const a = L.readAvatarMessage(m); if (a) { const was = active(); S.a = a; apply(); if (active() && !was) loop(); } }
     else if (m.t === 'mask-audio') onAudio(m);
@@ -822,6 +868,7 @@
   let looping = false;
   function names(list) {
     if (!namesEl) return;
+    try { const h = S.mask && typeof S.mask.hud === 'function' ? S.mask.hud() : null; if (h && h.boss) list = null; } catch (e) { /* the lines as before */ }      // (DEC 11 rehearsal: no gift lines over the boss bars; the fight's HUD credits them itself)
     const n = list ? list.length : 0;
     while (namesEl.children.length > n) namesEl.lastChild.remove();
     while (namesEl.children.length < n) namesEl.appendChild(document.createElement('div'));
@@ -952,7 +999,7 @@
   /** the show layer is busy (a countdown, the card or a face-to-face transform): Face's World waits */
   function showBusy() { try { const s = SP && SP.status ? SP.status() : null; return !!(s && (s.state !== 'off' || s.running)); } catch (e) { return false; } }
   /** what the beat shuffle may change the background to: the original seven only, the newer ones are his own picks (Ruling R30) */
-  function shuffleBgs() { const own = bgNames(); return own ? own.filter((n) => L.MASK_BACKGROUNDS.includes(n)) : L.MASK_BACKGROUNDS; }
+  function shuffleBgs() { const all = L.MASK_BACKGROUNDS.concat(L.MASK_WORLDS || []), own = bgNames(); return (own ? own.filter((n) => all.includes(n)) : all).filter((n) => !['black', 'face-world', 'helix3d', 'subway3d', 'fractal3d', 'drive3d'].includes(n)); }      // DEC 11 owner (repetitive shuffle): every background and world the Mask offers, but black, face-world and the 3D worlds (a rebuild on each visit: pick-only)
   /** the backgrounds this mask offers, from its own list (stats().backgrounds); null = an older mask that does not say */
   function bgNames() {
     let list = null;

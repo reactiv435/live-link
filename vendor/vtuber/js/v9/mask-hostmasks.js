@@ -597,7 +597,7 @@
       const goal = target && st.look === st.want ? 1 : 0;
       if (goal === 0 && st.k <= 0) { st.e = 0; st.lastT = null; if (!target) st.look = null; return null; }
       st.k = clamp01(st.k + Math.max(-dt / 0.9, Math.min(dt / 1.4, goal - st.k)));
-      const v8need = v8u && (v8u.gone || v8u.nDmg > 0 || v8u.v8[0] > 0.02 || v8u.v8[1] > 0.02) ? 1 : 0;
+      const v8need = v8u && (v8u.gone || v8u.nDmg > 0 || v8u.v8[0] > 0.02) ? 1 : 0;      // (DEC 11 rehearsal: MYTHIC, v8[1], keeps this look on; its star ring draws round it)
       st.need = clamp01(st.need + Math.max(-dt / 1.1, Math.min(dt / 0.6, v8need - st.need)));
       const need = Math.max(sstep(0, 1, st.need), fx ? sstep(0.0, 0.35, fx.viz) : 0), e = sstep(0, 1, st.k) * (1 - need);
       st.e = e;

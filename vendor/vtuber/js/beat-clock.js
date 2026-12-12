@@ -292,20 +292,37 @@
     calm: { every: 16, count: [1, 1], flip: 0, stint: 0, gap: 8, dropFlip: false },
     normal: { every: 8, count: [1, 2], flip: 0.25, stint: 8, gap: 4, dropFlip: true },
     wild: { every: 4, count: [2, 3], flip: 0.45, stint: 4, gap: 2, dropFlip: true },
+    crazy: { every: 4, count: [3, 3], flip: 0.45, stint: 4, gap: 1, dropFlip: true, all: true },      // DEC 11 owner: every 4-bar line and every drop, everything at once
   };
+  const MIN_GAP_S = 4;      // DEC 11 owner: never two changes under 4 s apart, at any amount (no strobing, no stacked world loads)
   function createDirector({ amount = 'normal', seed = 1 } = {}) {
     let A = AMOUNT[amount] || AMOUNT.normal, name = AMOUNT[amount] ? amount : 'normal';
     const rand = rng(seed);
     const before = {};                      // per thing: the value before the current one
-    let lastBar = -99, barsRun = 0, awayFor = -1, pending = false, lastN = -99, changes = 0, turn = 0, hello = false, helloNow = false;
+    let lastAt = -1e9, lastBar = -99, barsRun = 0, awayFor = -1, pending = false, lastN = -99, changes = 0, turn = 0, hello = false, helloNow = false;
+    // DEC 11 owner (the shuffle felt repetitive): a SHUFFLE BAG per thing. The whole list is dealt in a shuffled order and
+    // played through before it is dealt again (no repeat until everything has had its turn); the new deal's first few are never
+    // the last few of the one before (3; 2 on a short list), nor what is showing. Same seeded rand.
+    const bags = {};
     const pick = (list, cur, key) => {
-      const pool = list.filter((v) => v !== cur && (list.length < 3 || v !== before[key]));
-      if (!pool.length) return null;
-      return pool[Math.floor(rand() * pool.length) % pool.length];
+      const set = list.filter((v, i) => list.indexOf(v) === i);
+      if (set.length < 2) return null;
+      const sig = set.join('|');
+      let b = bags[key]; if (!b || b.sig !== sig) b = bags[key] = { sig, q: [], recent: [] };
+      for (let deal = 0; deal < 2; deal++) {
+        while (b.q.length) { const v = b.q.shift(); if (v !== cur) { b.recent.push(v); if (b.recent.length > 8) b.recent.shift(); return v; } }
+        const d = set.slice();
+        for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)) % (i + 1); const t = d[i]; d[i] = d[j]; d[j] = t; }
+        const keep = d.length >= 9 ? 3 : Math.min(2, d.length - 1), avoid = b.recent.slice(-keep).concat([cur, before[key]]);
+        for (let p = 0; p < keep; p++) if (avoid.includes(d[p])) { const k = d.findIndex((v, i) => i > p && !avoid.includes(v)); if (k > p) { const t = d[p]; d[p] = d[k]; d[k] = t; } }      // (none of them in the new deal's first few)
+        b.q = d;
+      }
+      return null;
     };
     function setAmount(a) { if (AMOUNT[a]) { A = AMOUNT[a]; name = a; } }
-    function step(k, ctx) {
+    function step(k, ctx, tNow) {
       if (!k || !k.locked || k.silent || !ctx) return null;
+      const secs = Number.isFinite(tNow) ? tNow : (Number(k.n) || 0) * 60 / (k.bpm > 0 ? k.bpm : 120);      // (the 4 s floor's clock: the page's time, else the beats)
       if (!k.boundary) return null;
       barsRun++;                                             // every bar line (and a drop) counts, also while it waits
       if (awayFor >= 0) awayFor++;
@@ -322,15 +339,19 @@
       if (!line) return null;
       if (ctx.busy) { pending = true; return null; }           // a gift is playing: the change waits for a later bar line
       if (barsRun - lastBar < A.gap) return null;
-      pending = false; lastBar = barsRun; lastN = k.n;
+      if (secs - lastAt < MIN_GAP_S) { pending = true; return null; }
+      pending = false; lastBar = barsRun; lastN = k.n; lastAt = secs;
       const acts = [];
       const put = (key, list, cur) => { const v = Array.isArray(list) && list.length > 1 ? pick(list, cur, key) : null; if (v === null) return false; before[key] = cur; acts.push({ set: key, value: v }); return true; };
       if (ctx.kind === 'hero') { put('bg', ctx.bgs, ctx.bg); }
       else {
         const home = ctx.home === 'visualizer' ? 'visualizer' : 'face', inViz = ctx.mode === 'visualizer';
         let flipped = false;
+        // (DEC 11 owner: the shuffle never changes the mask: with ctx.keepMode (a mask / host look is the character) no flip, ever)
+        if (ctx.keepMode) awayFor = -1;
         // back home after a stint away; or away on a drop / by chance
-        if (ctx.mode !== home && awayFor >= A.stint && A.stint) { acts.push({ set: 'mode', value: home }); awayFor = -1; flipped = true; }
+        if (ctx.keepMode) { /* the look he selected stays on screen */ }
+        else if (ctx.mode !== home && awayFor >= A.stint && A.stint) { acts.push({ set: 'mode', value: home }); awayFor = -1; flipped = true; }
         else if (ctx.mode === home && A.stint && ((big && A.dropFlip) || rand() < A.flip)) { acts.push({ set: 'mode', value: home === 'face' ? 'visualizer' : 'face' }); awayFor = 0; flipped = true; }
         const vizShows = flipped ? !inViz : inViz;
         // the things that can change now, in turn (so the same thing is not the only one that ever changes)
@@ -338,7 +359,7 @@
         if (Array.isArray(ctx.bgs) && ctx.bgs.length > 1) things.push(['bg', ctx.bgs, ctx.bg]);
         if (Array.isArray(ctx.colours) && ctx.colours.length > 1 && !ctx.themeLock) things.push(['colour', ctx.colours, ctx.colour]);
         if (vizShows && Array.isArray(ctx.vizs) && ctx.vizs.length > 1) things.push(['viz', ctx.vizs, ctx.viz]);
-        const want = big ? things.length : Math.max(flipped ? A.count[0] - 1 : A.count[0], Math.min(things.length, A.count[0] + Math.floor(rand() * (A.count[1] - A.count[0] + 1)) - (flipped ? 1 : 0)));
+        const want = big || A.all ? things.length : Math.max(flipped ? A.count[0] - 1 : A.count[0], Math.min(things.length, A.count[0] + Math.floor(rand() * (A.count[1] - A.count[0] + 1)) - (flipped ? 1 : 0)));
         // going into the Visualizer always shows a new formation
         if (flipped && vizShows) { const i = things.findIndex((x) => x[0] === 'viz'); if (i >= 0) { put.apply(null, things[i]); things.splice(i, 1); } }
         for (let i = 0, done = 0; i < things.length && done < want; i++) { const th = things[(turn + i) % things.length]; if (put(th[0], th[1], th[2])) done++; }
@@ -362,7 +383,7 @@
     const clock = createClock(), dir = createDirector({ amount, seed });
     let k = null;
     return {
-      push(f, t, ctx) { k = clock.push(f, t); return dir.step(k, ctx); },
+      push(f, t, ctx) { k = clock.push(f, t); return dir.step(k, ctx, t); },
       /** what the clock said last ({ locked, bpm, beat, boundary, pulse ... }) or null */
       get beat() { return k; },
       get amount() { return dir.amount; }, get changes() { return dir.changes; },

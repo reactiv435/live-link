@@ -36,7 +36,8 @@
     /** the hands' parts made / dropped to match the route (powers need the page's layer canvas: made at the first draw) */
     function syncHands() {
       const r = st.on ? handsRoute() : 'off';
-      if (r !== 'powers') dropPowers();
+      if (r !== 'powers' && st.on) dropPowers();      // FREEZE-QA fix-a: Face Cam off keeps the powers' renderer (hidden by hook()); made again at every Face Cam it cost ~3 s of long frames each time
+      if (!st.on && st.hpCv) st.hpCv.style.display = 'none';      // (kept = never left on screen)
       if (r !== 'camhands') dropCamHands();
       if (r === 'camhands' && !st.ha && st.cam) {
         try { st.ha = root.VTHandARCam.create({ audio: o.audio }); if (st.ha) { st.ha.attach(st.cam); st.ha.set({ fire: true, trails: true }); } } catch (e) { st.ha = null; st.err = 'camhands: ' + (e && e.message || e); }

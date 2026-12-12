@@ -111,7 +111,7 @@
   // face only). A world or look that is not listed keeps the window's own swatch (never a blank tile).
   const THUMBS = Object.freeze({
     bg: Object.freeze(['black', 'summer', 'ice', 'forge', 'nebula', 'studio', 'street', 'storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne', 'abyss-club', 'leviathan-sea', 'helix-tunnel', 'code-hallway', 'helix3d', 'fractal3d', 'subway3d', 'drive3d']),
-    style: Object.freeze(['classic', 'core', 'quantum', 'matrix', 'ethereal', 'scarecrow']),
+    style: Object.freeze(['classic', 'core', 'quantum', 'matrix', 'ethereal', 'scarecrow', 'neoncat', 'toxiccat', 'conjure', 'hatter']),
   });
   const thumbFor = (kind, id) => (THUMBS[kind] && THUMBS[kind].includes(String(id)) ? 'assets/ui/thumbs/' + kind + '-' + id + '.webp' : '');
 

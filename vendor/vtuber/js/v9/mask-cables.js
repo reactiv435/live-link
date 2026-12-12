@@ -413,7 +413,7 @@
       const target = st.want !== 'classic' && st.ready && !st.next && hot ? 1 : 0;
       if (target === 0 && st.k <= 0) { st.lastT = null; st.e = 0; if (root.VTCableLink) root.VTCableLink.on = 0; return null; }
       st.k = clamp01(st.k + Math.max(-dt / 1.5, Math.min(dt / 2.0, target - st.k)));
-      const v8need = v8u && (v8u.gone || v8u.nDmg > 0 || v8u.v8[0] > 0.02 || v8u.v8[1] > 0.02) ? 1 : 0;
+      const v8need = v8u && (v8u.gone || v8u.nDmg > 0 || v8u.v8[0] > 0.02) ? 1 : 0;      // (DEC 11 rehearsal: MYTHIC, v8[1], keeps this look on; its star ring draws round it)
       st.need = clamp01(st.need + Math.max(-dt / 1.1, Math.min(dt / 0.6, v8need - st.need)));
       const need = Math.max(sstep(0, 1, st.need), fx ? sstep(0.0, 0.35, fx.viz) : 0);
       const e = sstep(0, 1, st.k) * (1 - need), tone = sstep(0.0, 0.6, st.k), L = LOOKS[st.look].tone;

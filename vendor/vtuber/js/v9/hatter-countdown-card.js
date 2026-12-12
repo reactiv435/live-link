@@ -82,7 +82,7 @@
     // ---------------------------------------------------------------- the lower third: the callouts
     function callout(f, a) {
       const c = f.callout; if (!c || c.k <= 0.003 || a <= 0.003) return;
-      const k = c.k * a, inn = ease(c.age / 0.45), x0 = SAFE.L + 10 - 40 * (1 - inn), y0 = 1262, w = SAFE.R - SAFE.L - 20, h = 150;
+      const k = c.k * a, inn = ease(c.age / 0.45), x0 = SAFE.L + 10 - 40 * (1 - inn), y0 = 1270, w = SAFE.R - SAFE.L - 20, h = 150;      // (DEC 11 owner: its bottom on the safe line (1436) less a margin: the head gets the room above it)
       g.globalAlpha = k;
       // the plate: warm black glass, a crimson bar, a chrome hairline; a crimson wipe sweeps it as it comes in
       const pg = g.createLinearGradient(x0, y0, x0 + w, y0); pg.addColorStop(0, 'rgba(14,3,4,0.86)'); pg.addColorStop(1, 'rgba(14,3,4,0.40)');
@@ -98,19 +98,40 @@
       g.globalAlpha = 1;
     }
     // ---------------------------------------------------------------- the riders: WELCOME @name
+    /** a plate (centre cx, cy; w x h at scale sc, its WELCOME tag 30 over it) kept off the head box B: the nearer side first,
+     *  shrunk to 0.62 if it must, then the other side, then under the chin, then above the hat; inside SAFE always */
+    function placeOff(B, cx, cy, w, h, sc) {
+      const hit = (x, y, k) => x + w / 2 * k > B.l && x - w / 2 * k < B.r && y + h / 2 * k > B.t && y - (h / 2 + 30) * k < B.b;
+      if (!hit(cx, cy, sc)) return { x: cx, y: cy, sc };
+      const yIn = (y, k) => Math.min(SAFE.B - 210, Math.max(SAFE.T + 300 + (h / 2 + 30) * k, y));
+      const side = (left) => { const room = left ? B.l - SAFE.L : SAFE.R - B.r, k = Math.min(sc, room / w); if (k < 0.62) return null; return { x: left ? B.l - w / 2 * k : B.r + w / 2 * k, y: yIn(cy, k), sc: k }; };
+      const near = cx < (B.l + B.r) / 2, a = side(near) || side(!near);
+      if (a && !hit(a.x, a.y, a.sc)) return a;
+      const k = Math.min(sc, 0.8), x = Math.min(SAFE.R - w / 2 * k, Math.max(SAFE.L + w / 2 * k, cx));
+      const below = B.b + (h / 2 + 30) * k, above = B.t - h / 2 * k;
+      if (below + h / 2 * k <= SAFE.B - 170) return { x, y: below, sc: k };
+      if (above - (h / 2 + 30) * k >= SAFE.T + 300) return { x, y: above, sc: k };
+      return a || { x: B.l - SAFE.L > SAFE.R - B.r ? SAFE.L + w / 2 * 0.62 : SAFE.R - w / 2 * 0.62, y: cy, sc: 0.62 };
+    }
     function riders(f, o) {
       if (!f.riders.length || typeof o.pointAt !== 'function') return;
       const boxes = [];
+      // (DEC 11 rehearsal: "no words ever cover the mask". o.face = the head's box on the picture, 0..1 (the show page's fit):
+      //  a plate that would touch it steps to the nearer side, smaller if it must; with no room at either side, under the chin)
+      const F0 = o.face, FM = 18, FB = F0 && F0.r > F0.l && F0.b > F0.t ? (() => { const l = o.mirror ? 1 - F0.r : F0.l, r = o.mirror ? 1 - F0.l : F0.r; return { l: l * 1080 - FM, r: r * 1080 + FM, t: F0.t * 1920 - FM, b: F0.b * 1920 + FM }; })() : null;
       for (const r of f.riders) {
         const p = o.pointAt(r.tube, r.s); if (!p) continue;
         const x = (o.mirror ? PW - p[0] : p[0]) / s, y = p[1] / s;
-        const name = '@' + r.text;
-        font(34); space(1); const tw = g.measureText(name).width; space(0);
+        let name = '@' + r.text;
+        font(34); space(1); let tw = g.measureText(name).width;
+        if (FB) { const room = Math.max(FB.l - SAFE.L, SAFE.R - FB.r) / 0.72; if (room >= 190) while (tw + 48 > room && name.length > 4) { name = name.slice(0, -2) + '\u2026'; tw = g.measureText(name).width; } }      // (a long name is cut to fit at the head's side)
+        space(0);
         const w = Math.max(tw + 48, 190), h = 62, popK = r.pop >= 0 ? r.pop : -1;
-        const sc = popK < 0 ? 0.86 : 1 + 0.32 * Math.exp(-popK / 0.12) * Math.cos(popK * 22) * 0.6 + 0.12 * Math.exp(-popK / 0.25);
+        let sc = popK < 0 ? 0.86 : 1 + 0.32 * Math.exp(-popK / 0.12) * Math.cos(popK * 22) * 0.6 + 0.12 * Math.exp(-popK / 0.25);
         const lift = popK < 0 ? 0 : 70 * ease(popK / 1.5);
         let cx = Math.min(SAFE.R - w / 2 * sc, Math.max(SAFE.L + w / 2 * sc, x)), cy = Math.min(SAFE.B - 210, Math.max(SAFE.T + 400, y - 58 - lift));
         for (const b of boxes) if (Math.abs(cx - b.x) < (w + b.w) / 2 && Math.abs(cy - b.y) < 92) cy = b.y + 94;      // never on top of another name
+        if (FB) { const pl = placeOff(FB, cx, cy, w, h, sc); cx = pl.x; cy = pl.y; sc = pl.sc; }
         boxes.push({ x: cx, y: cy, w });
         g.save(); g.globalAlpha = r.alpha; g.translate(cx, cy); g.scale(sc, sc);
         // the plate (chrome hairline, warm black, a crimson notch), the WELCOME tag above it, the name in chrome
@@ -157,5 +178,8 @@
     function clear() { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); }
     return { draw, clear };
   }
-  root.VTHatterCard = { create };
+  // DEC 11 owner: the words' lowest pixel (the ENERGY / TAPS line, the last ten included) and the callout plate's top, in
+  // card pixels (1080 wide): the Mask is fitted between them while the countdown runs (js/v9-show-page.js fit3)
+  const BAND = Object.freeze({ bottom: 508, calloutTop: 1240 });
+  root.VTHatterCard = { create, BAND };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

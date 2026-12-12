@@ -11,9 +11,11 @@
   'use strict';
   const Q = new URLSearchParams(location.search);
   const T = { CONFIG: 0x20, CSD: 0x21, FRAME: 0x22 }, HEAD = 9;
-  const canvas = document.getElementById('c'), ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
-  const note = document.getElementById('note'), statsBox = document.getElementById('stats');
-  const SHOW_STATS = Q.get('stats') === '1', COVER = Q.get('fit') === 'cover';
+  // DEC 12: hosted by another page (avatar.html: camera mode with the phone as the camera): window.__phoneCamHost = { canvas }
+  const HOST = window.__phoneCamHost || null;
+  const canvas = HOST ? HOST.canvas : document.getElementById('c'), ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+  const note = HOST ? null : document.getElementById('note'), statsBox = HOST ? null : document.getElementById('stats');
+  const SHOW_STATS = !HOST && Q.get('stats') === '1', COVER = !!HOST || Q.get('fit') === 'cover';
   const TURN = Q.get('turn') !== null ? Number(Q.get('turn')) || 0 : null, MIRROR = Q.get('mirror') === '1';
   const DRAW = Q.get('draw') !== '0';        // ?draw=0: decode and count only, never draw (the real-phone test: numbers, no picture)
   if (SHOW_STATS) statsBox.style.display = 'block';
@@ -24,7 +26,7 @@
     at: new Map(),                                  // chunk timestamp (us) -> capture time on this PC (ms, wall clock)
     dDecode: [], dDraw: [], rIn: [], rDraw: [],
   };
-  const say = (t) => { note.textContent = t || ''; note.classList.toggle('show', !!t); };
+  const say = (t) => { if (!note) return; note.textContent = t || ''; note.classList.toggle('show', !!t); };
   const push = (a, v, n) => { a.push(v); if (a.length > n) a.shift(); };
   const pct = (a, q) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * q))]; };
   const rate = (a, now) => { while (a.length && a[0] < now - 1000) a.shift(); return a.length; };
@@ -111,7 +113,7 @@
     s.onopen = () => { S.open = true; };
     s.onmessage = onMessage;
     s.onerror = () => {};
-    s.onclose = () => { S.open = false; if (S.ws === s) S.ws = null; closeDecoder(); S.cfg = null; S.csd = null; setTimeout(connect, 1000); };
+    s.onclose = () => { S.open = false; if (S.ws === s) S.ws = null; closeDecoder(); S.cfg = null; S.csd = null; if (!S.stopped) setTimeout(connect, 1000); };
   }
 
   // ---------------------------------------------------------------- drawing: the newest picture, turned upright, fitted
@@ -158,7 +160,7 @@
       decode: { med: pct(S.dDecode, 0.5), p95: pct(S.dDecode, 0.95), n: S.dDecode.length }, draw: { med: pct(S.dDraw, 0.5), p95: pct(S.dDraw, 0.95), n: S.dDraw.length },
     };
   }
-  window.__phoneCam = { state };
+  window.__phoneCam = { state, stop() { S.stopped = true; if (S.ws) { try { S.ws.close(); } catch (e) { /* closing */ } } }, start() { if (!S.stopped) return; S.stopped = false; if (!S.ws) connect(); } };
   connect();
   requestAnimationFrame(draw);
 })();

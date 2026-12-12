@@ -472,6 +472,9 @@ void main() { float r = length(vU); if (r > 1.0) discard; float a;
     gyro.rotationQuaternion = new B.Quaternion(); gate.rotationQuaternion = new B.Quaternion(); gyro.setEnabled(false); gate.setEnabled(false);
     return { gyro, gate, rings, core, has: true, built: true };
   }
+  // DEC 11 rehearsal: the gifter's name is aimed at y = 0.71 of the picture (1363 of 1920), inside TikTok's safe bottom (1436);
+  // it was -0.74 (y ~1670, under the comments)
+  const NAME_NDC_Y = 0.42;
   function makeText(ctx, str) {                                                        // the gifter's name, in the world: the host's text helper, or a plain emissive plane
     if (typeof ctx.text === 'function') { try { const t = ctx.text(str, { size: 1.0, style: 'chrome', depth: 6, glow: 1.8 }); return { node: t.node, set: (s) => t.set(s), alpha: (a) => t.alpha(a), dispose: () => t.dispose(), w: () => t.width || 6 }; } catch (e) { /* fall through */ } }
     const B = ctx.BABYLON, scene = ctx.scene, tex = new B.DynamicTexture('helix3d-name', { width: 1024, height: 128 }, scene, true), node = new B.TransformNode('helix3d-name', scene);
@@ -669,7 +672,7 @@ void main() { float r = length(vU); if (r > 1.0) discard; float a;
         let best = 1e9, bth = g.th, bds = g.ds; const fresh = g.t <= dt * 1.5;
         for (let pass = 0; pass < (fresh ? 8 : 1); pass++) { if (pass) { g.th = bth; g.ds = bds; }
         for (let a = -3; a <= 3; a++) for (let d = 1.4; d <= 4.41; d += 0.5) { const th = g.th + a * 0.1; strand(d, th, 0.42, pv); pv.rotateByQuaternionToRef(qi, pv); if (pv.z < 0.5) continue;
-          const ex = pv.x / (pv.z * tf * asp), ey = pv.y / (pv.z * tf) + 0.74, e = ex * ex + ey * ey; if (e < best) { best = e; bth = th; bds = d; } } }
+          const ex = pv.x / (pv.z * tf * asp), ey = pv.y / (pv.z * tf) + NAME_NDC_Y, e = ex * ex + ey * ey; if (e < best) { best = e; bth = th; bds = d; } } }
         if (fresh) { g.th = bth; g.ds = bds; } else { g.th = damp(g.th, bth, 5, dt); g.ds = damp(g.ds, bds, 5, dt); }
         V4.uGift.set(g.th - (TAU / 24) * g.ds, mix(30, -8, inK), mix(30.5, 29, inK) - outK * 38, 0.9 + 0.5 * kick);
         strand(g.ds, g.th, 0.42, pv); S.name.node.position.copyFrom(pv); const nd = pv.length();

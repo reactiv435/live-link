@@ -344,7 +344,8 @@
   }
   // The viewer names (avatar.html #maskNames: top 7 %, up to two lines of 4.2vh x 1.25 + 0.6vh): while the sign is on
   // screen and in their lane, they move to just under it (never over the sign art); otherwise they stay where they were.
-  const NAMES = Object.freeze({ top: Math.round(0.07 * FRAME.h), h: Math.round(2 * (0.042 * 1.25 + 0.006) * FRAME.h), gap: 12 });
+  const NAMES = Object.freeze({ top: Math.round(0.105 * FRAME.h),      // (DEC 11 rehearsal: avatar.html's #maskNames moved to 10.5 %, inside TikTok's safe top)
+    h: Math.round(2 * (0.042 * 1.25 + 0.006) * FRAME.h), gap: 12 });
   /** where the names' top goes (picture px) under a sign shown at `r`, or null = their own place */
   function namesTop(r) {
     if (!r || !(r.h > 0)) return null;

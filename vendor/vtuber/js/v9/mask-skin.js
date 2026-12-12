@@ -732,7 +732,7 @@
       const mo = root.VTSkinMask.morph || null;
       if (mo !== st.moRef) { st.moRef = mo; const a = st.p0.slice(); if (mo) for (let i = 0, n = a.length / 8; i < n; i++) { a[i * 8] += mo[i * 3]; a[i * 8 + 1] += mo[i * 3 + 1]; a[i * 8 + 2] += mo[i * 3 + 2]; } gl.bindBuffer(gl.ARRAY_BUFFER, st.pvb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a); }
       if (WK) { const sk = st.sockU || (st.sockU = new Float32Array(24)); sk.fill(0); const L = Array.isArray(WK.socks) ? WK.socks : []; for (let i = 0; i < 6 && i < L.length; i++) { const q = L[i]; if (q && q.length >= 3) { sk[i * 4] = +q[0] || 0; sk[i * 4 + 1] = +q[1] || 0; sk[i * 4 + 2] = +q[2] || 0; sk[i * 4 + 3] = Math.max(0, Math.min(3, +q[3] || 0)); } else sk[i * 4 + 1] = 99; } gl.uniform4fv(gl.getUniformLocation(P.p, 'uSock[0]'), sk); }
-      root.VTSkinMask.last = { vp: Float32Array.from(vp), model: Float32Array.from(model), fit: Float32Array.from(st.fit), at: t };   // HATTER COUNTDOWN: where the mask is (the tubes plug into it)
+      root.VTSkinMask.last = { vp: Float32Array.from(vp), model: Float32Array.from(model), fit: Float32Array.from(st.fit), at: t, box: M.bbox };   // HATTER COUNTDOWN: where the mask is (the tubes plug into it)
       gl.bindVertexArray(st.vao); gl.drawElements(gl.TRIANGLES, st.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
       if (st.mzPads) {   // M5f the pads over the face: depth-tested (the whiskers stay in front), their rims blended into the skin
         const mq = st.mprog.use().ui('uBase', 0).ui('uNrm', 2); gl.bindVertexArray(st.mzM.vao);

@@ -384,7 +384,7 @@
     const pins = Array.from(document.querySelectorAll('#bdPins .bd-sfx')).slice(0, 5), box = $('shPins');
     if (box.childElementCount !== pins.length || pins.some((p, i) => box.children[i].dataset.t !== p.textContent)) {
       box.textContent = '';
-      pins.forEach((p, i) => { const b = mk('button', 'sh-b'); b.type = 'button'; b.dataset.t = p.textContent; b.innerHTML = '<span></span><small>sound</small><kbd></kbd>'; b.firstChild.textContent = (p.getAttribute('aria-label') || p.textContent || 'Sound').replace(/\s+/g, ' ').trim().slice(0, 18); b.querySelector('kbd').textContent = String((i + 1) % 10); b.addEventListener('click', () => p.click()); box.appendChild(b); });
+      pins.forEach((p, i) => { const b = mk('button', 'sh-b'); b.type = 'button'; b.dataset.t = p.textContent; b.innerHTML = '<span></span><small>sound</small><kbd></kbd>'; b.firstChild.textContent = (p.getAttribute('aria-label') || (p.querySelector('span') || p).textContent || 'Sound').replace(/\s+/g, ' ').trim().slice(0, 18); b.querySelector('kbd').textContent = String((i + 1) % 10); b.addEventListener('click', () => p.click()); box.appendChild(b); });
     }
     if (performance.now() > S.sayUntil) $('shSay').textContent = pref.safe ? 'SAFE MODE is on (the light look). Press it again for your look back.' : 'Everything live, one click each. F9 opens and closes this.';
   }

@@ -149,9 +149,9 @@
     wheelOpen: 'Any other colour ...', wheelClose: 'Hide the colour wheel',
   };
   const SHUFFLE = {
-    amounts: { calm: 'Calm', normal: 'Normal', wild: 'Wild' },
-    mask: 'When the music changes, the look changes with it: the background, the visualizer style, the colour (while it is on Auto), and Face / Visualizer. Calm = now and then, Wild = often. Never in the middle of a gift.',
-    hero: (who) => 'When the music changes, the background changes with it (Sunset Courtyard, Jungle Grove, Moonlit Citadel), and a light pulses on ' + who + ' to the beat. Calm = now and then, Wild = often.',
+    amounts: { calm: 'Calm', normal: 'On Beat', wild: 'Wild', crazy: 'Crazy' },
+    mask: 'When the music changes, the look changes with it: the background, the visualizer style, the colour (while it is on Auto), and Face / Visualizer. On Beat = every few bars, Wild = often, Crazy = every 4 bars, all at once. Never in the middle of a gift.',
+    hero: (who) => 'When the music changes, the background changes with it (Sunset Courtyard, Jungle Grove, Moonlit Citadel), and a light pulses on ' + who + ' to the beat. On Beat = every few bars, Wild = often, Crazy = every 4 bars, all at once.',
     heroOwnBg: (who) => 'A light pulses on ' + who + ' to the beat. To let the background change too, pick one of the three places under More.',
     off: '', needOn: 'It starts when you press ON.',
     waiting: 'Listening for music from this computer ...',
@@ -505,9 +505,14 @@
   // (stats().backgrounds, by the avatar page in OBS), that one. Only names this page knows how to send are shown.
   let bgsShown = '';
   function renderMaskBgs() {
+    // DEC 11 rehearsal: Night Drive 3D's models (mask/v9/worlds3d/drive3d/kit.glb, car.glb) are not in the build (no copy on this
+    // PC), so it draws a plainer city built in code: not offered on the row for Saturday. Pick-only: the world itself stays, a saved
+    // pick of it still shows, and emptying this list brings it back.
+    const PICK_HIDE = ['drive3d'];
     const told = st.maskAck && Array.isArray(st.maskAck.bgs) ? st.maskAck.bgs.filter((n) => L.maskBgKnown(n)) : null;
     const list = told && told.length ? told : bgsShown ? bgsShown.split('|') : L.MASK_BACKGROUNDS.slice(), box = $('maskBgs');
     if (!(told && told.length) && !bgsShown) list.push(...L.MASK_WORLDS);      // (V9 BACKGROUNDS: before the Mask has told its own list, the newer ones too)
+    for (const n of PICK_HIDE) { const i = list.indexOf(n); if (i >= 0 && n !== settings.maskBg) list.splice(i, 1); }      // (DEC 11 rehearsal: not offered for Saturday)
     if (!list.includes(settings.maskBg) && L.maskBgKnown(settings.maskBg)) list.push(settings.maskBg);      // his saved pick is always there
     if (list.join('|') !== bgsShown) {
       bgsShown = list.join('|'); box.textContent = '';
@@ -966,7 +971,7 @@
     };
     swatch('auto', COLOUR.auto, '');
     for (const s of L.MASK_SWATCHES) swatch(s.id, s.label, s.hex);
-    for (const a of L.SHUFFLE_LEVELS) {
+    for (const a of L.SHUFFLE_LEVELS.filter((x) => x !== 'calm')) {      // (DEC 11 owner: On Beat / Wild / Crazy; a saved Calm still plays)
       const b = document.createElement('button');
       b.className = 'opt'; b.dataset.amount = a; b.textContent = SHUFFLE.amounts[a];
       b.addEventListener('click', () => { setShuffle(true, a); b.blur(); });
