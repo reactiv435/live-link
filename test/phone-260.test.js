@@ -100,6 +100,7 @@ test('phone -> LIVE Link -> the VTuber\'s process, end to end (fake phone, prete
     spawn: (entry, env) => {
       // (structured clone, as Electron's utility process: the phone's bytes arrive as bytes, not as JSON)
       const child = fork(entry, [], { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'advanced' });
+      child.on('error', () => {}); // a send after the after-hook killed it (EPIPE) is not a test failure
       children.push(child);
       return { post: (m) => child.send(m), onMessage: (fn) => child.on('message', fn), onExit: (fn) => child.on('exit', fn), kill: () => child.kill() };
     } });
