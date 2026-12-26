@@ -166,6 +166,36 @@
     return pinch ? 'pinch' : peace ? 'peace' : horns ? 'horns' : point ? 'point' : thumb ? 'thumb' : fist ? 'fist' : palmup ? 'palmup' : open ? 'open' : 'relaxed';
   }
 
+  // A visible wrist or fingertip can enter the push/pull safety margin.
+  // Extend contact only for a measured, intact hand. The phone score is
+  // handedness confidence, so also check the actual palm and finger joints.
+  // One finger up on a hand that the side or the bottom of the picture cuts.
+  // Points outside the picture are a guess, so only fingers that are seen from
+  // knuckle to tip may say anything. It takes the whole index finger, a second
+  // whole finger that is bent, two knuckles and two thirds of the hand.
+  function aimsAtEdge(h, m, aspect) {
+    if (m.inset || !m.label || !(m.score >= .62 && m.score <= 1) || h.held || h.coasting || h.ambiguous || h.moving || h.seen === false) return false;
+    const seen = m.P.map(([x, y]) => x > .004 * aspect && x < .996 * aspect && y > .004 && y < .996);
+    const all = (a, n) => { for (let i = a; i < a + n; i++) if (!seen[i]) return false; return true; };
+    if (seen.filter(Boolean).length < 14 || !all(5, 4) || !(seen[9] || seen[17])) return false;
+    const rest = [9, 13, 17].map((b, i) => all(b, 4) ? m.straight[i + 1] : null).filter((v) => v !== null);
+    return rest.length > 0 && m.straight[0] > .86 && Math.max(...rest) < .74 && (!all(3, 2) || m.gap >= .22);
+  }
+  function visibleAtEdge(h, m, aspect) {
+    if (!m.label || m.score < .62 || m.score > 1 || h.held || h.coasting || h.ambiguous || h.moving || h.seen === false) return false;
+    const p = m.P, size = m.size;
+    if (!(m.box > .2 * size && m.box < 2 * size && d2(p[5], p[17]) > .06 * size)) return false;
+    for (let i = 0; i < 21; i++) {
+      const [x, y] = p[i];
+      if (!(x > 0 && x < aspect && y > 0 && y < 1)) return false;
+      if (i) {
+        const base = i % 4 === 1, length = d3(p[i], p[base ? 0 : i - 1]);
+        if (length < size * (base ? .05 : .01) || length > size * (base ? .90 : .55)) return false;
+      }
+    }
+    return true;
+  }
+
   function create({ params = null } = {}) {
     const P = Object.assign({}, DEFAULTS, params);
     let now = null, tracks = [], nextId = 1;
@@ -192,6 +222,18 @@
 
     function update(tr, m, t, dt, ev, asp) {
       tr.here = true;
+      // A track may glide across a change of hand. Contact must use this
+      // sample's handedness and aperture, independently of that visual vote.
+      // At desktop rates the first visible sample can already be the
+      // closing one. Its eased open pose is legitimate only after the same
+      // hand actually opened on the immediately preceding camera sample.
+      tr.measuredOpen = m.gap > .45 || (!tr.on && tr.strongOpen && m.label === tr.measuredSide &&
+        t > tr.last && t - tr.last <= .085 && tr.seenFor + dt >= P.appear);
+      tr.measuredSide = m.label;
+      tr.strongOpen = !!m.strongOpen;
+      tr.score = m.score; // tracker handedness score, separate from the display fade
+      // Keep the measured wrist separate from the two smoothed model transforms.
+      tr.wrist = [m.P[0][0], m.P[0][1]];
       const gapT = t - tr.last; tr.last = t; tr.seenFor += dt;
       // back from a hold: it glides from where it was held to where it is (the smoothing starts fresh at the new place)
       const GA = backAfter(), far = Math.max(0.25, GA), back = gapT > GA && !!tr.shown;
@@ -226,8 +268,8 @@
       tr.rate = tr.lnF - tr.lnS; tr.rateB = tr.bF - tr.bS;
       const speed = Math.hypot(tr.vx * asp, tr.vy);
       // a hand that is coming into the picture, or is cut by its edge, grows and shrinks by itself: that is not a push
-      let whole = true; for (let i = 0; i < 21 && whole; i++) { const x = m.P[i][0] / asp, y = m.P[i][1]; if (x < P.push.edge || x > 1 - P.push.edge || y < P.push.edge || y > 1 - P.push.edge) whole = false; }
-      tr.whole = whole;                                       // (DEC 9 HANDS: a hand cut by the picture's edge starts no power)
+      const whole = m.inset;
+      tr.whole = whole; tr.visibleEdge = m.visibleEdge; tr.aim = m.aim === true;
       if (!whole || !tr.on || back) tr.wholeAt = t + 1e-9;      // (and a hand just found again must settle first: its size is new) else if (tr.wholeAt > t) tr.wholeAt = t;
       const settled = whole && tr.on && t - tr.wholeAt >= P.push.settled;
       tr.size += (m.size - tr.size) * (dt > 0 ? 1 - Math.exp(-dt / 0.12) : 1);
@@ -261,7 +303,15 @@
       const ev = [], ms = [];
       for (const h of hands || []) {
         const m = measure(h, aspect);
-        if (!m || m.score < P.minScore || m.size < P.minSize || m.palm[1] > P.maxY) continue;
+        if (!m || m.score < P.minScore || m.size < P.minSize) continue;
+        const low = m.palm[1] > P.maxY, edge = P.push.edge;
+        m.inset = !low && m.P.every(([x, y]) => x >= edge * aspect && x <= (1 - edge) * aspect && y >= edge && y <= 1 - edge);
+        m.visibleEdge = !m.inset && !o.fill && edge === DEFAULTS.push.edge && visibleAtEdge(h, m, aspect);
+        m.aim = !o.fill && aimsAtEdge(h, m, aspect);
+        // Keep resting hands down and respect an explicit height limit.
+        if (low && (!(m.visibleEdge || m.aim) || params?.maxY !== undefined || m.P[9][1] > P.maxY)) continue;
+        m.strongOpen = !o.fill && !!m.label && m.score >= .75 && m.inset && m.gap > .5 &&
+          m.straight.every(v => v > .72) && !h.held && !h.moving && !h.coasting && !h.ambiguous && h.seen !== false;
         const twin = ms.find((q) => Math.hypot((q.palm[0] - m.palm[0]) * aspect, q.palm[1] - m.palm[1]) < 0.05);
         if (twin) { if (m.score > twin.score) ms[ms.indexOf(twin)] = m; continue; }
         ms.push(m);
@@ -270,10 +320,21 @@
       for (const tr of tracks) tr.here = false;
       const free = ms.slice(), pairs = [];
       for (const tr of tracks) if (!tr.dying) for (const m of free) pairs.push([Math.hypot((m.palm[0] - tr.x) * aspect, m.palm[1] - tr.y), tr, m]);
+      // With two wrists, grabbing the nearest pair first can strand the
+      // second wrist outside its gate. Compare both complete pairings.
+      // Keep the existing per-wrist gate, including on any return from loss.
+      const gateFor=tr=>Math.min(P.reach,P.gate+1.2*Math.max(0,t-tr.last-dt));
+      if(pairs.length===4&&free.length===2){
+        const cost=(a,b)=>a[0]<=gateFor(a[1])&&b[0]<=gateFor(b[1])
+          ? a[0]*a[0]+b[0]*b[0] : Infinity;
+        const a=cost(pairs[0],pairs[3]),b=cost(pairs[1],pairs[2]);
+        if(a<b)pairs.splice(1,2);
+        if(b<a){pairs.pop();pairs.shift();}
+      }
       pairs.sort((a, b) => a[0] - b[0]);
       for (const [d, tr, m] of pairs) {
         // a hand that was lost for a moment may have moved on: the reach grows with the time it was gone
-        if (d > Math.min(P.reach, P.gate + 1.2 * Math.max(0, t - tr.last - dt)) || tr.here || !free.includes(m)) continue;
+        if (d > gateFor(tr) || tr.here || !free.includes(m)) continue;
         free.splice(free.indexOf(m), 1);
         update(tr, m, t, dt, ev, aspect);
       }
@@ -297,6 +358,7 @@
       }
       for (const tr of tracks) {
         const lostFor = t - tr.last, holdFor = tr.dying ? 0 : tr.leaving ? P.leave.hold : P.hold, was = tr.on;
+        if (!tr.here) tr.strongOpen = false;
         if (!tr.here) tr.seenFor = Math.max(0, tr.seenFor - dt * 0.25);
         tr.on = !tr.dying && lostFor <= holdFor && (tr.on || tr.seenFor >= P.appear);
         tr.k = clamp(tr.k + (tr.on ? dt / P.fadeIn : -dt / (tr.dying ? P.crossFade : tr.leaving ? P.leave.fade : P.fadeOut)), 0, 1);
@@ -321,15 +383,30 @@
         const x = (p[0] + p[10] + p[18] + p[34]) / 4 / A, y = (p[1] + p[11] + p[19] + p[35]) / 4;
         tr.sx = x; tr.sy = y;
         return {
-          id: tr.id, side: tr.side, on: tr.on, k: tr.k, seen: tr.here, held: !tr.here && tr.on, lost, moving: !!tr.dying, x, y, size: tr.size, pose: tr.pose, poseFor: t - tr.poseAt, facing: tr.facing || 1,
+          measuredSide: tr.here ? tr.measuredSide : 0, measuredOpen: tr.here && tr.measuredOpen,
+          id: tr.id, score: tr.here ? tr.score : 0, wrist: tr.here ? tr.wrist : null, side: tr.side, on: tr.on, k: tr.k, seen: tr.here, held: !tr.here && tr.on, lost, moving: !!tr.dying, x, y, size: tr.size, pose: tr.pose, poseFor: t - tr.poseAt, facing: tr.facing || 1,
           pts: p, z: tr.pz || null, tilt: tr.tilt || 0, rate: tr.rate, conf: tr.voteW, vx: tr.here ? tr.vx : 0, vy: tr.here ? tr.vy : 0,   // picture units a second
           pinchAt: [(p[8] + p[16]) / 2 / A, (p[9] + p[17]) / 2],          // between the thumb tip and the index tip (picture units)
           tip: [p[16] / A, p[17]], dir: tr.dir || [0, -1],
           f: tr.f ? { straight: tr.f.straight.slice(), gap: tr.f.gap, wind: tr.f.wind, thumbOut: tr.f.thumbOut, thumbUp: tr.f.thumbUp, up: tr.f.up } : null,
-          whole: tr.whole !== false,
+          whole: tr.whole !== false || (tr.here && tr.visibleEdge),
+          aim: tr.here && tr.aim === true,      // cut by the edge, and what is seen of it points (only the drawn spells ask)
         };
       });
-      return { t, aspect, hands: out, events: ev, gap: medGap, quiet: quietAfter() };
+      const snap = { t, aspect, hands: out, events: ev, gap: medGap, quiet: quietAfter() };
+      // A seated host can already be closing on the first displayed hand.
+      // Share only a measured OPEN over a guest during appearance, never
+      // a synthetic hand, position for an effect, or a grip event.
+      if (o.guestWarm && !o.fill && !out.length && hands?.length === 1 && tracks.length === 1 && ms.length === 1) {
+        const tr = tracks[0], m = ms[0];
+        if (tr.here && !tr.on && !tr.dying && !tr.shown && tr.seenFor >= .16 &&
+            tr.seenFor < P.appear && t - tr.born <= .26 && m.label === tr.side &&
+            m.score >= .75 && m.inset && visibleAtEdge(hands[0], m, aspect) &&
+            m.gap > .5 && tr.f?.gap > .5 && m.straight.every(v => v > .72)) {
+          snap.pickupOpen = {id:tr.id, measuredSide:m.label, tip:[m.P[8][0] / aspect, m.P[8][1]]};
+        }
+      }
+      return snap;
     }
     return { step, params: P, reset() { tracks = []; now = null; lastSample = null; medGap = 0; gaps.length = 0; } };
   }
@@ -425,5 +502,5 @@
     return { step, state: st, params: C };
   }
 
-  return { create, control, measure, poseOf, captureClock, DEFAULTS, CONTROL };
+  return { create, control, measure, poseOf, captureClock, DEFAULTS, CONTROL, hasPoints:hand=>!!points(hand?.lm) };
 });

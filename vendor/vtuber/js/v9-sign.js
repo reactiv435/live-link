@@ -23,10 +23,22 @@
   const SAFE = Object.freeze({ x0: 60, x1: 930, y0: 200, y1: 1436 });
   const SAFE_W = SAFE.x1 - SAFE.x0, SAFE_H = SAFE.y1 - SAFE.y0;
   // DEC 9 (the owner: "the LIVE sign and the hype bar sit too low and are covered by TikTok's chat"): on a vertical TikTok
-  // LIVE the chat covers about the bottom 40 % of the picture (from y 1152 of 1920), well above SAFE.y1. Nothing this file
-  // places (the sign, the live overlay) may reach under FLOOR. An overlay page puts what matters (his LIVE REVIEW tag and
+  // LIVE the chat covers about the bottom 40 % of the picture (from y 1152 of 1920), well above SAFE.y1. Before a host switches to full-frame placement,
+  // existing saved positions stay above FLOOR. An overlay page puts what matters (his LIVE REVIEW tag and
   // hype bar) on the BOTTOM edge of its box (OVERLAY_STRIP px of it); the rest of the box is empty page.
   const CHAT_TOP = 1152, FLOOR = CHAT_TOP - 12, OVERLAY_STRIP = 140;
+  // 19 Dec sweep 2 (E2): the standard top of the sign / overlay strip. SAFE.y0 + 4 (y 204 = 136 of 1280) sat under TikTok's
+  // header (~12 %, y 230) and our own waveform strip (js/v9/stage-wave.js y 160-192 of 1280 = 240-288 here). The first free
+  // line is under that strip: y 297 = 198 of 1280, js/v9/song-hype.js TOP_BAND (the hype bar steps aside for the sign).
+  const TOP_LINE = 297;
+  // 19 Dec review E (b): the Hatter's top hat stands tall. At its idle framing the crown starts near y 495 (330 of 1280) and
+  // the Atom emblem sits on it, so his DEFAULT sign (not a hand-placed one, not moved down) is capped to the band above the
+  // crown. It stays on TOP_LINE, so it is still under the header and the waveform, and above his eyes.
+  // 19 Dec sign 3 (sweep 3): measured on the Auto framing, the crown's top edge is at y ~245 of 1280 (367 of 1920), not 330,
+  // so 297..477 still covered most of the crown and the top of the Atom. The only free band is header (230) .. crown (367):
+  // his DEFAULT sign now starts just under TikTok's header (236 = 12.3 %) and ends at 360, over the orrery rings above the
+  // crown (and our waveform strip, 240-288), never over the crown, the Atom or his eyes. { top, bottom } in 1920 px.
+  const HOST_CLEAR = Object.freeze({ hatter15: Object.freeze({ top: 236, bottom: 360 }) });
 
   // ------------------------------------------------------------------ the uploaded file
   const SIGN_MAX_BYTES = 60 * 1024 * 1024, SIGN_KEEP = 6;
@@ -177,14 +189,16 @@
       on: q.on === true, file: isSignName(q.file) ? q.file : '', key: cleanHex(q.key) || D.key,
       strength: r3(num(q.strength, D.strength, 0.05, 0.9)), soft: r3(num(q.soft, D.soft, 0.005, 0.5)), spill: r3(num(q.spill, D.spill, 0, 1)),
       x: r3(num(q.x, D.x, -1, 1)), y: r3(num(q.y, D.y, 0, 1)), size: r3(num(q.size, D.size, 0.2, 1)),
-      trim: q.trim !== false, crop: cleanCrop(q.crop),
+      trim: q.trim !== false, crop: cleanCrop(q.crop), ...frameSettings(q),
     };
   }
   /** the `sign` field of an `avatar` message -> what the avatar page draws, or null (no file = nothing to draw) */
   function cleanSign(m) {
     if (!m || typeof m !== 'object' || Array.isArray(m) || !isSignName(m.file)) return null;
     const s = cleanSignSettings({ ...m, on: true }), out = { file: s.file, key: s.key, strength: s.strength, soft: s.soft, spill: s.spill, x: s.x, y: s.y, size: s.size, show: m.show !== false };
+    if (typeof m.mediaRevision === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(m.mediaRevision)) out.mediaRevision = m.mediaRevision;
     if (s.trim && s.crop) out.crop = s.crop;
+    Object.assign(out,frameSettings(s));
     return out;
   }
   /** settings -> the field for the message (null = not sent: a message without it reads exactly as before) */
@@ -196,15 +210,19 @@
   const SIGN_MAX_H = 520;      // the tallest a sign may be at full size (picture px): it never reaches down over his face by default
   /**
    * Where the sign sits in the 1080 x 1920 picture: { x, y, w, h } (px). aspect = width / height of what is drawn (the
-   * file, or its trimmed part). Always whole inside the safe zone, whatever the numbers.
+   * file, or its trimmed part). Full-frame positions permit deliberate moves into the LIVE UI.
    */
-  function signRect(s, aspect) {
+  function signRect(s, aspect, host) {
     const a = typeof aspect === 'number' && Number.isFinite(aspect) && aspect > 0 ? clamp(aspect, 0.05, 40) : 16 / 9;
     const size = num(s && s.size, SIGN_DEFAULTS.size, 0.2, 1);
     let w = Math.min(SAFE_W * size, SIGN_MAX_H * size * a), h = w / a;
     if (h > SAFE_H) { h = SAFE_H; w = h * a; }
+    const clear = typeof host === 'string' && Object.prototype.hasOwnProperty.call(HOST_CLEAR, host) ? HOST_CLEAR[host] : 0;
+    const band = clear && s?.frame !== true && num(s && s.y, 0, 0, 1) === 0 ? clear : null;
+    if (band && h > band.bottom - band.top) { h = band.bottom - band.top; w = h * a; }
     w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h));
-    const x = SAFE.x0 + (SAFE_W - w) * (0.5 + num(s && s.x, 0, -1, 1) / 2), top = SAFE.y0 + 4, low = Math.max(top, FLOOR - h), y = top + (low - top) * num(s && s.y, 0, 0, 1);      // (DEC 9: "bottom" = just above TikTok's chat, was SAFE.y1)
+    if(s?.frame===true)return {...frameXY(s,w,h),w,h};
+    const x = SAFE.x0 + (SAFE_W - w) * (0.5 + num(s && s.x, 0, -1, 1) / 2), top = band ? band.top : TOP_LINE, low = Math.max(top, FLOOR - h), y = top + (low - top) * num(s && s.y, 0, 0, 1);      // (DEC 9: "bottom" = just above TikTok's chat, was SAFE.y1)
     return { x: Math.round(x), y: Math.round(Math.min(y, low)), w, h };
   }
 
@@ -237,6 +255,74 @@
   // page stands above it), 1 = just above TikTok's chat. The standard place is the top (y 0; it was 1 = y 1300 - 1416, under
   // the chat, and "top" only reached y 552 - 668 because the whole 488 px box had to stay inside the safe area).
   // pv: the placement's version. A setting saved before this fix (no pv) is moved to the standard place once.
+  // 2.7. Legacy placements still read in their original units. New moves
+  // span all available travel on the portrait, independently for each item.
+  const GUIDES=Object.freeze({x0:60,y0:TOP_LINE,x1:930,y1:900});      // (E2: y0 was 278, inside our waveform strip)
+  const precise=v=>Math.round(v*100000)/100000;
+  function viewport(w,h){
+    const width=Number.isFinite(w)&&w>0?w:FRAME.w;
+    const height=Number.isFinite(h)&&h>0?h:width*FRAME.h/FRAME.w;
+    const k=Math.min(width/FRAME.w,height/FRAME.h);
+    return {k,left:(width-k*FRAME.w)/2,top:(height-k*FRAME.h)/2};
+  }
+  function frameXY(s,w,h){
+    return {x:Math.round((FRAME.w-w)*(num(s.x,0,-1,1)+1)/2),
+      y:Math.round((FRAME.h-h)*num(s.y,0,0,1))};
+  }
+  function moveTo(r,x=r.x,y=r.y){
+    const dx=FRAME.w-r.w,dy=FRAME.h-r.h;
+    return {frame:true,x:dx>0?precise(2*clamp(x,0,dx)/dx-1):0,y:dy>0?precise(clamp(y,0,dy)/dy):0};
+  }
+  function overlayContent(s,w,h){
+    // The show's page centres a 16:9 surface inside its browser and
+    // anchors its controls to the bottom of that surface. The host may
+    // also be placing a different page with content across its full area.
+    if(s.whole===true)return {x:0,y:0,w,h};
+    const ww=Math.min(w,Math.round(h*16/9)),hh=Math.min(h,Math.round(w*9/16));
+    const strip=Math.min(hh,OVERLAY_STRIP);
+    return {x:Math.round((w-ww)/2),y:Math.round((h+hh)/2)-strip,w:ww,h:strip};
+  }
+  function overlayVisible(s,box=overlayRect(s)){
+    const r=overlayContent(s,box.w,box.h);
+    return {x:box.x+r.x,y:box.y+r.y,w:r.w,h:r.h};
+  }
+  function layout(s,h,aspect){
+    return {sign:signRect(s,aspect),overlay:overlayVisible(h)};
+  }
+  function contact(a,b,margin=0){
+    return !!(a&&b&&a.x<=b.x+b.w+margin&&a.x+a.w+margin>=b.x&&a.y<=b.y+b.h+margin&&a.y+a.h+margin>=b.y);
+  }
+  function risks(r,other){
+    const warnings=[];
+    if(r.y<GUIDES.y0)warnings.push('LIVE header');
+    if(r.x<GUIDES.x0)warnings.push('left edge');
+    if(r.x+r.w>GUIDES.x1)warnings.push('right controls');
+    if(r.y+r.h>GUIDES.y1)warnings.push('gifts or chat');
+    if(contact(r,other))warnings.push('overlap');
+    return warnings;
+  }
+  // Move only the item the host selected. When there is room, pick the
+  // closest clear position. Never silently relocate its neighbour.
+  function fit(kind,settings,aspect,other=null){
+    const G=GUIDES,a={...settings},patch={};
+    const old=kind==='sign'?signRect(a,aspect):overlayVisible(a);
+    const full=G.y1-G.y0;
+    if(kind==='overlay'&&a.whole&&old.h>full)patch.h=4*Math.floor(full/4);
+    const r={...old,...patch};
+    const edge=(x,y)=>({x:Math.round(clamp(x,G.x0,G.x1-r.w)),y:Math.round(clamp(y,G.y0,G.y1-r.h)),w:r.w,h:r.h});
+    const first=edge(r.x,r.y);
+    let pick=first;
+    if(contact(first,other)){
+      const options=[edge(first.x,other.y+other.h+12),edge(first.x,other.y-r.h-12),
+        edge(other.x+other.w+12,first.y),edge(other.x-r.w-12,first.y)].filter(p=>!contact(p,other));
+      const dist=p=>Math.hypot(p.x-r.x,p.y-r.y);
+      pick=options.sort((a,b)=>dist(a)-dist(b))[0]||first;
+    }
+    return {...patch,...moveTo(pick)};
+  }
+  function frameSettings(s){
+    return s?.frame===true?{frame:true,x:precise(num(s.x,0,-1,1)),y:precise(num(s.y,0,0,1))}:{};
+  }
   const OVERLAY_DEFAULTS = Object.freeze({ on: false, url: '', x: 0, y: 0, w: 1, h: 488, zoom: 0.68 });
   const OVERLAY_PV = 2;
   function cleanOverlaySettings(s) {
@@ -244,6 +330,7 @@
     return {
       on: q.on === true, url: overlayUrl(q.url), x: r3(num(q.x, D.x, -1, 1)), y: q.pv === OVERLAY_PV ? r3(num(q.y, D.y, 0, 1)) : D.y,
       w: r3(num(q.w, D.w, 0.3, 1)), h: Math.round(num(q.h, D.h, 80, SAFE_H)), zoom: r3(num(q.zoom, D.zoom, 0.25, 1.5)), pv: OVERLAY_PV,
+      ...frameSettings(q),...(q.whole===true?{whole:true}:{}),
     };
   }
   /** the `overlay` field of an `avatar` message -> what the avatar page shows, or null (no good address = nothing) */
@@ -251,7 +338,7 @@
     if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
     const s = cleanOverlaySettings({ ...m, on: true, pv: OVERLAY_PV });      // (a message carries no version: its y is what the VTuber window set)
     if (!s.url) return null;
-    return { url: s.url, x: s.x, y: s.y, w: s.w, h: s.h, zoom: s.zoom, show: m.show !== false };
+    return { url: s.url, x: s.x, y: s.y, w: s.w, h: s.h, zoom: s.zoom, show: m.show !== false, ...frameSettings(s), ...(s.whole?{whole:true}:{}) };
   }
   function overlayField(s, shown) {
     const c = cleanOverlaySettings(s);
@@ -260,17 +347,16 @@
   }
   /** where the live overlay sits: { x, y, w, h } in picture px, plus the size the page itself is laid out at (pw x ph) */
   /** the highest and the lowest place of an overlay box `h` px high: [y at "top", y at "bottom"] (the top one may be above the picture) */
-  function overlayRange(h) { return [SAFE.y0 + 4 + Math.min(h, OVERLAY_STRIP) - h, FLOOR - h]; }
-  /** `sign` = where the show sign is on screen right now ({ x, y, w, h }) or nothing: an overlay strip that would lie on the
-   *  sign sits just under it instead (he need not place the two by hand) */
-  function overlayRect(s, sign) {
+  function overlayRange(h) { return [TOP_LINE + Math.min(h, OVERLAY_STRIP) - h, FLOOR - h]; }      // (E2: its strip's top was SAFE.y0 + 4, under the header)
+  // Positioning one layer must not move the other, even during its fade.
+  function overlayRect(s){
     const c = cleanOverlaySettings(s && typeof s === 'object' && s.pv === undefined && typeof s.y === 'number' ? { ...s, pv: OVERLAY_PV } : s), w = Math.round(SAFE_W * c.w), h = Math.min(c.h, SAFE_H);
-    const [y0, y1] = overlayRange(h), x = Math.round(SAFE.x0 + (SAFE_W - w) * (0.5 + c.x / 2));
-    let y = Math.round(y0 + (y1 - y0) * c.y);
-    if (sign && sign.h > 0 && x < sign.x + sign.w && x + w > sign.x) {
-      const st = Math.min(h, OVERLAY_STRIP), top = y + h - st;
-      if (top < sign.y + sign.h + 8 && y + h > sign.y) y = Math.min(y1, Math.round(sign.y + sign.h + 12 - (h - st)));
+    if(c.frame){
+      const r=overlayContent(c,w,h),p=frameXY(c,r.w,r.h);
+      return {x:p.x-r.x,y:p.y-r.y,w,h,zoom:c.zoom,pw:Math.round(w/c.zoom),ph:Math.round(h/c.zoom)};
     }
+    const [y0, y1] = overlayRange(h), x = Math.round(SAFE.x0 + (SAFE_W - w) * (0.5 + c.x / 2));
+    const y=Math.round(y0+(y1-y0)*c.y);
     return { x, y, w, h, zoom: c.zoom, pw: Math.round(w / c.zoom), ph: Math.round(h / c.zoom) };
   }
 
@@ -342,10 +428,9 @@
       get held() { return held ? Object.keys(held) : []; },
     };
   }
-  // The viewer names (avatar.html #maskNames: top 7 %, up to two lines of 4.2vh x 1.25 + 0.6vh): while the sign is on
-  // screen and in their lane, they move to just under it (never over the sign art); otherwise they stay where they were.
-  const NAMES = Object.freeze({ top: Math.round(0.105 * FRAME.h),      // (DEC 11 rehearsal: avatar.html's #maskNames moved to 10.5 %, inside TikTok's safe top)
-    h: Math.round(2 * (0.042 * 1.25 + 0.006) * FRAME.h), gap: 12 });
+  // Fallback without the adaptive stage. Allow two lines of 2.6vh.
+  const NAMES = Object.freeze({ top: Math.round(0.20 * FRAME.h),
+    h: Math.round(2 * (0.026 * 1.25 + 0.006) * FRAME.h), gap: 12 });
   /** where the names' top goes (picture px) under a sign shown at `r`, or null = their own place */
   function namesTop(r) {
     if (!r || !(r.h > 0)) return null;
@@ -353,7 +438,11 @@
     return Math.round(Math.min(r.y + r.h + NAMES.gap, SAFE.y1 - NAMES.h));
   }
   /** the words the VTuber window shows for a state (one plain sentence) */
-  const WHY = Object.freeze({ vote: 'a chat vote', boss: 'the boss fight', eat: 'album eating', rank: 'the rank banner', countdown: 'the countdown' });
+  const WHY = Object.freeze({
+    vote: 'a chat vote', boss: 'the boss fight', eat: 'album eating', rank: 'the rank banner', countdown: 'the countdown',
+    call: 'the artist introduction', grade: 'chat grading', reveal: 'the verdict', review: 'a review card',
+    hype: 'the Hype bar', celebration: 'an award celebration',
+  });
 
   // ------------------------------------------------------------------ the keys
   // While the VTuber window is in front: one plain key each (the puppet show has G F M C E B V, the smart camera K).
@@ -367,6 +456,7 @@
   }
 
   return {
+    GUIDES,viewport,moveTo,overlayVisible,layout,contact,risks,fit,
     FRAME, SAFE, CHAT_TOP, FLOOR, OVERLAY_STRIP, overlayRange, SIGN_MAX_BYTES, SIGN_KEEP, SIGN_TYPES, SIGN_MAX_H, isSignName, signKind, signIsVideo, safeSignName, sniffSign,
     SIGN_MAX_PX, pixelsOf, pixelProblem, createTriggerGate, NAMES, namesTop,
     SIGN_DEFAULTS, cleanCrop, cleanSignSettings, cleanSign, signField, signRect,

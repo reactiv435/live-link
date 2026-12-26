@@ -117,13 +117,14 @@ class ObsLink extends EventEmitter {
     try { ws = new WebSocket(url, { perMessageDeflate: false, handshakeTimeout: 3000, maxPayload: 64 * 1024 * 1024 }); }
     catch { this._set('closed'); this._again(); return; }
     this.ws = ws;
-    let identified = false;
+    let identified = false, requestedSubs = 0;
     ws.on('message', (raw) => {
       let msg;
       try { msg = JSON.parse(raw.toString()); } catch { return; }
       const d = msg.d || {};
       if (msg.op === 0) {
-        const identify = { rpcVersion: 1, eventSubscriptions: this.subs || 0 };
+        requestedSubs = this.subs || 0;
+        const identify = { rpcVersion: 1, eventSubscriptions: requestedSubs };
         if (d.authentication) {
           const tried = password ? b64sha('vt' + password) : '';
           if (!password || tried === this.refused) {             // nothing to log in with (or the same one OBS just refused)
@@ -136,6 +137,12 @@ class ObsLink extends EventEmitter {
         identified = true;
         this.refused = null;
         this.connects++;
+        // The show can turn on or off after Identify was sent but before
+        // Identified. subscribe() cannot send the change until this point.
+        if (requestedSubs !== (this.subs || 0)) {
+          try { ws.send(JSON.stringify({ op: 3, d: { eventSubscriptions: this.subs || 0 } })); }
+          catch { /* the next connection carries the latest subscription */ }
+        }
         this._set('ok');
       } else if (msg.op === 5) {
         if (this.subs) this.emit('event', d.eventType, d.eventData || {});
@@ -163,7 +170,7 @@ class ObsLink extends EventEmitter {
   }
 
   /**
-   * Which of OBS's events are wanted (obs-websocket's bit mask; 0 = none, the default). Only the Mask asks for any:
+   * Which of OBS's events are wanted (obs-websocket's bit mask; 0 = none, the default).
    * InputVolumeMeters (1 << 16), the sound level of each input about 20 times a second. Kept across reconnects.
    */
   subscribe(mask) {

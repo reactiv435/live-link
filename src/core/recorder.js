@@ -61,6 +61,14 @@ const MIN_FREE_BYTES = 2 * 1024 ** 3;        // don't start (or keep) recording 
 const SAMPLE_EVERY_MS = 15000;
 const FLUSH_EVERY_MS = 30000;
 const STOP_GRACE_MS = 8000;
+const DIRECT_RUN = Symbol('direct recorder attempt');
+const CALM_MS = 8000;                  // a recording that was fine and stops: this long without video before the host is told
+const GOOD_RUN_MS = 10000;             // a run that recorded this long makes the next restart quick again
+// ffmpeg's words when this computer's line is down (it says nothing about the link itself).
+const LINE_DOWN = /failed to resolve hostname|network is unreachable|no route to host|Error number -(10050|10051|10065|11001|11002)\b/i;
+// "Timed out" is either this line or one dead address: try the next address at once, but keep the short waits.
+const SILENT = /Error number -(138|10060)\b|Connection timed out/i;
+const LINE_DOWN_TRIES = 12;            // about 2 minutes of that: then the link is skipped like any other
 
 // Error text for logs and session.json: no links (they can carry signatures), no line breaks.
 function cleanErr(s, n = 200) {
@@ -75,15 +83,21 @@ function folderStamp(ms) {
 }
 const CAPTURE_FILE = /^capture-\d+\.(webm|mp4|mkv)$/;
 
-function recordArgs(url, run, { realtime = false, segmentSec = SEGMENT_SEC } = {}) {
+function recordArgs(url, run, { realtime = false, segmentSec = SEGMENT_SEC, directOnly = false } = {}) {
   const a = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1'];
-  if (/^https?:/i.test(url)) a.push('-rw_timeout', '15000000', '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
+  if (/^https?:/i.test(url)) a.push('-rw_timeout', '15000000');
+  // Only a playlist may reconnect inside ffmpeg. A reconnected FLV starts over in the middle of the file: ffmpeg then
+  // loses 20 s and more, and the hole counts as recorded. A dropped FLV ends this run and the next one starts.
+  if (/^https?:[^?#]*\.m3u8([?#]|$)/i.test(url)) a.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
   if (realtime) a.push('-re');                    // tests: play a file at stream speed
   // Only keyframes are decoded (for the preview picture); the recording itself is a straight copy.
   a.push('-skip_frame', 'nokey', '-i', url);
   a.push('-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
     '-f', 'segment', '-segment_time', String(segmentSec), '-segment_format', 'mp4',
-    '-segment_format_options', 'movflags=+frag_keyframe+empty_moov+default_base_moof',
+    // The disk watchdog samples direct streams once per second. Low-data
+    // scenes may otherwise buffer a healthy stream for more than 15 seconds.
+    // Flush through the MP4 muxer while retaining the original keyframe cuts.
+    '-segment_format_options', 'movflags=+frag_keyframe+empty_moov+default_base_moof' + (directOnly ? ':flush_packets=1' : ''),
     '-reset_timestamps', '1', '-segment_list', `parts-${run}.csv`, '-segment_list_type', 'csv',
     `part-${run}-%03d.mp4`);
   a.push('-map', '0:v:0', '-vf', `fps=1/${PREVIEW_EVERY_SEC},scale=360:-2`, '-update', '1', '-q:v', '7', '-y', 'preview.jpg');
@@ -97,7 +111,7 @@ class Recorder extends EventEmitter {
   //   start({ dir, base, source, onProgress({ mediaMs, bytes }), onEnd({ error }) }) -> { file, mime, width, height }, stop() }.
   constructor({ ffmpegPath, clock = Date.now, now = Date.now, log = () => {}, spawn = require('child_process').spawn, setTimeout: st = setTimeout, clearTimeout: ct = clearTimeout,
     setInterval: si = setInterval, clearInterval: ci = clearInterval, realtime = false, segmentSec = SEGMENT_SEC, failAfterMs = FAIL_AFTER_MS, healthEveryMs = HEALTH_EVERY_MS,
-    capture = null, captureAfterMs = CAPTURE_AFTER_MS, captureRetryMs = CAPTURE_RETRY_MS, probeEveryMs = PROBE_EVERY_MS } = {}) {
+    directOnly = false, capture = null, captureAfterMs = CAPTURE_AFTER_MS, captureRetryMs = CAPTURE_RETRY_MS, probeEveryMs = PROBE_EVERY_MS } = {}) {
     super();
     this.segmentSec = segmentSec;
     this.ffmpegPath = ffmpegPath;
@@ -112,7 +126,9 @@ class Recorder extends EventEmitter {
     this.failAfterMs = failAfterMs;
     this.healthEveryMs = healthEveryMs;
     this.realtime = realtime;
-    this.capture = capture;                 // the back-up screen recorder, if this app has one
+    this.directOnly = directOnly === true;
+    this.directWrites = 0;  // Healthy media growth events across this recorder's lifetime, never serialized.
+    this.capture = this.directOnly ? null : capture;                 // the back-up screen recorder, if this app has one
     this.captureAfterMs = captureAfterMs;
     this.captureRetryMs = captureRetryMs;
     this.probeEveryMs = probeEveryMs;
@@ -127,6 +143,8 @@ class Recorder extends EventEmitter {
     this.verdict = null;       // why the last ask for a link came back empty: { reason, detail } (from show-manager)
     this.lastOutcome = null;   // 'no_link' | 'link' | 'capture': what the last try got
     this.lastRecError = null;  // ffmpeg's last words when a run wrote nothing
+    this.lineDownTries = 0;
+    this.hiccup = null;        // { since }: the video stopped moments ago; logged, not yet told to the host (CALM_MS)
     this.session = null;      // the recording in progress (session.json contents)
     this.dir = null;
     this.child = null;
@@ -142,7 +160,12 @@ class Recorder extends EventEmitter {
       failure: null, tries: 0, nextTryAt: null, capture: null };
   }
 
-  getState() { return { ...this.state }; }
+  getState() {
+    const r={...this.state};
+    if(r.recording&&this.lastGrowAt>0)r.lastWriteAt=this.lastGrowAt;
+    if(r.recording&&this.hiccup&&!r.failure){r.video=true;r.waitingSince=null;}   // a few seconds without video: calm
+    return r;
+  }
   _set(patch) { Object.assign(this.state, patch); this.emit('state', this.getState()); }
 
   static freeBytes(dir) {
@@ -150,7 +173,7 @@ class Recorder extends EventEmitter {
   }
 
   // getStream(fresh) -> { url, kind, quality, codec, width?, height? } or null. Resolves the session folder.
-  async start({ root, handle, roomId, getStream, app = null }) {
+  async start({ root, handle, hostId, roomId, getStream, app = null }) {
     if (this.active) return this.dir;
     if (!this.ffmpegPath || !fs.existsSync(this.ffmpegPath)) { this._set({ error: 'ffmpeg_missing' }); this.log('error', 'recording: ffmpeg is missing'); return null; }
     try { fs.mkdirSync(root, { recursive: true }); } catch (e) { this._set({ error: 'folder' }); this.log('error', `recording: can't create ${root}: ${e.message}`); return null; }
@@ -158,12 +181,12 @@ class Recorder extends EventEmitter {
     const startedAt = this.clock();
     let dir = path.join(root, `${folderStamp(Date.now())} @${safeName(handle)}`);
     for (let i = 2; fs.existsSync(dir); i++) dir = path.join(root, `${folderStamp(Date.now())} @${safeName(handle)} (${i})`);
-    fs.mkdirSync(dir, { recursive: true });
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { this._set({error:'folder'}); return null; }
     this.dir = dir;
     this.getStream = getStream;
     this.taps = new Map();
     // streamErrors: why TikTok's video couldn't be had (each distinct answer once, with a count); diag: tries, failures.
-    this.session = { v: 1, app: app ? String(app) : null, handle: String(handle || ''), roomId: roomId ? String(roomId) : null, startedAt, endedAt: null, stream: null, runs: [], clips: {}, moments: [],
+    this.session = { v: 1, ...(this.directOnly ? {show31Direct:true, hostId} : {}), app: app ? String(app) : null, handle: String(handle || ''), roomId: roomId ? String(roomId) : null, startedAt, endedAt: null, stream: null, runs: [], clips: {}, moments: [],
       streamErrors: [], diag: { tries: 0, lastTryAt: null, firstVideoAt: null, failure: null, failures: [], flags: null } };
     this.active = true;
     this.stopping = null;
@@ -171,13 +194,17 @@ class Recorder extends EventEmitter {
     this.badUrls = new Map();
     this.verdict = null; this.lastOutcome = null; this.lastRecError = null;
     this.capturing = null; this.captureIssue = null; this.captureWanted = false; this.lastCaptureTryAt = 0; this._probeLinkLogged = false;
-    this.liveSince = this.now(); this.lastGrowAt = 0; this.lastBytes = 0;
-    this._write();
+    this.liveSince = this.now(); this.lastGrowAt = 0; this.lastBytes = 0; this.hiccup = null;
     this.noLinkSince = null;
     this._set({ recording: true, dir, startedAt, bytes: 0, error: null, previewAt: null, moments: 0, video: false, waitingSince: this.now(), failure: null, tries: 0, nextTryAt: null, capture: null });
-    this.flushTimer = this.setInterval(() => { this._write(); this._writeTaps(); }, FLUSH_EVERY_MS);
+    const session = this.session;
+    this._write();
+    this.flushTimer = this.setInterval(() => {
+      if (!this.active || this.session !== session) return;
+      this._write(); this._writeTaps();
+    }, FLUSH_EVERY_MS);
     if (this.flushTimer && this.flushTimer.unref) this.flushTimer.unref();
-    this.healthTimer = this.setInterval(() => this.checkHealth(), this.healthEveryMs);
+    this.healthTimer = this.setInterval(() => { if (this.session === session) this.checkHealth(); }, this.healthEveryMs);
     if (this.healthTimer && this.healthTimer.unref) this.healthTimer.unref();
     await this._run(false);
     return dir;
@@ -188,6 +215,24 @@ class Recorder extends EventEmitter {
     if (!this.active || !(weight > 0)) return;
     const sec = Math.floor(Number(atMs) / 1000);
     this.taps.set(sec, (this.taps.get(sec) || 0) + weight);
+  }
+
+  // What the audience saw, at SERVER times: which song was on air (null = none, '?' = the website was unclear) and the
+  // verdict cards of a song. The end of an artist's clip follows these (artist-media.js verdictTail).
+  noteOnAir(song, atMs) {
+    if (!this.active || !this.session) return;
+    const list = this.session.onAir = this.session.onAir || [], id = song === null ? null : String(song).slice(0, 128);
+    if (list.length ? list[list.length - 1].song === id : id === null) return;
+    list.push({ at: Math.round(Number(atMs)), song: id });
+    if (list.length > 2000) list.shift();
+    this._write();
+  }
+  noteCard(card, atMs) {
+    if (!this.active || !this.session || !card?.song || !['award', 'pass', 'gold', 'badge'].includes(card.kind)) return;
+    const list = this.session.verdictCards = this.session.verdictCards || [];
+    list.push({ at: Math.round(Number(atMs)), kind: card.kind, song: String(card.song).slice(0, 128) });
+    if (list.length > 2000) list.shift();
+    this._write();
   }
 
   // The host's "Clip that": a moment at a SERVER time (pressed just after it happened). Saved at once, so a crash keeps it.
@@ -216,28 +261,34 @@ class Recorder extends EventEmitter {
   }
 
   async _run(fresh) {
-    if (!this.active || this.stopping) return;
+    if (!this.active || this.stopping || this.child) return;
+    const attempt = this.attempt = Symbol();
+    const current = () => this.active && !this.stopping && this.attempt === attempt && !this.child && !this.capturing;
+    this.clearTimeout(this.restartTimer);
     this.restartTimer = null;
     if (this.capturing) return;                       // the back-up is recording: nothing to start
     if (this.captureWanted && await this._maybeCapture()) return;   // the host asked for the stream window: now
+    if (!current()) return;
     const d = this._diag();
     d.tries = (d.tries || 0) + 1;
     d.lastTryAt = new Date(this.now()).toISOString();
     let stream = null;
     try { stream = await this.getStream(fresh); } catch (e) {
+      if (!current()) return;
       this.log('warn', `recording: no stream link (${cleanErr(e && e.message)})`);
       this.noteStreamErrors([{ source: 'recorder', code: 'error', error: e && e.message }]);
     }
-    if (!this.active || this.stopping || this.capturing) return;
+    if (!current() || this.session.diag !== d) return;
     stream = this._choose(stream);
     this._set({ tries: d.tries });
     if (!stream) {
       // TikTok can take a while to hand out the video link when a LIVE starts: keep asking every few seconds at first,
       // so the opening of the show (greetings, news) is not lost, then less often, for as long as the LIVE is on.
       this.lastOutcome = 'no_link';
+      if (this.directOnly) this.checkHealth(true);
       if (this.noLinkSince == null) this.noLinkSince = this.now();
       if (await this._maybeCapture()) return;       // long enough without video: the back-up takes over (if it's on)
-      this._scheduleNoLink();
+      if (current()) this._scheduleNoLink();
       return;
     }
     this.lastOutcome = 'link';
@@ -247,11 +298,27 @@ class Recorder extends EventEmitter {
     const run = { index, startedAt: this.clock(), endedAt: null, samples: [], lastMediaMs: 0, quality: stream.quality || null, kind: stream.kind || null, from: stream.from || null };
     this.session.runs.push(run);
     this._write();
-    const child = this.spawn(this.ffmpegPath, recordArgs(stream.url, index, { realtime: this.realtime, segmentSec: this.segmentSec }), { cwd: this.dir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    if (!current()) return;
+    let child;
+    try {
+      child = this.spawn(this.ffmpegPath, recordArgs(stream.url, index, { realtime: this.realtime, segmentSec: this.segmentSec, directOnly: this.directOnly }), { cwd: this.dir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      run.endedAt = this.clock();
+      run.error = this.lastRecError = cleanErr(e?.message || 'ffmpeg could not start');
+      run.bytes = 0;
+      this._write();
+      this.log('error', `recording: ffmpeg failed to start (${run.error})`);
+      if (this.directOnly) this.checkHealth(true);
+      if (current()) this._scheduleRestart('ffmpeg could not start');
+      return;
+    }
     this.child = child;
     const began = this.now();
+    if (this.directOnly) child[DIRECT_RUN] = { began, at:began, high:0, retry:false };
     let buf = '', errTail = '', lastSampleAt = 0, best = null;
-    child.stdout.on('data', (chunk) => {
+    const ownsRun = () => this.active && !child.abandoned && this.child === child && this.attempt === attempt;
+    child.stdout?.on('data', (chunk) => {
+      if (!ownsRun()) return;
       buf += chunk.toString();
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
@@ -262,6 +329,8 @@ class Recorder extends EventEmitter {
         if (k === 'out_time_us' || k === 'out_time_ms') {
           const mediaMs = Math.floor(Number(v) / 1000);
           if (!(mediaMs > 0)) continue;
+          const direct = child[DIRECT_RUN];
+          if (direct && mediaMs > direct.high) { direct.high = mediaMs; direct.at = this.now(); }
           if (!this.state.video) {
             this.noLinkSince = null;
             if (!this._diag().firstVideoAt) this._diag().firstVideoAt = new Date(this.now()).toISOString();
@@ -275,27 +344,36 @@ class Recorder extends EventEmitter {
           if (!run.samples.length || now - lastSampleAt >= SAMPLE_EVERY_MS) {
             run.samples.push([mediaMs, best + mediaMs]);       // the earliest arrival seen = least network delay
             lastSampleAt = now; best = null;
-            if (this.restartStep && now - began > 60000) this.restartStep = 0;
+            if (this.restartStep && now - began > GOOD_RUN_MS) this.restartStep = 0;
           }
         }
         // (total_size is "N/A" for a segmented recording: the size is read from the disk, see checkHealth)
       }
     });
-    child.stderr.on('data', (chunk) => { errTail = (errTail + chunk.toString()).slice(-600); });
-    child.on('error', (e) => this.log('error', `recording: ffmpeg failed to start (${e.message})`));
+    child.stderr?.on('data', (chunk) => { errTail = (errTail + chunk.toString()).slice(-600); });
+    child.on('error', (e) => {
+      if (!ownsRun() || this.stopping) return;
+      this.lastRecError = cleanErr(e?.message);
+      this.log('error', `recording: ffmpeg failed to start (${this.lastRecError})`);
+      if (this.directOnly) this.checkHealth(true);
+    });
     child.on('close', (code) => {
+      if (!ownsRun()) return;
       run.endedAt = this.clock();
-      if (child.abandoned) return;      // (given up on by stop(): its late close belongs to no recording any more)
       this.child = null;
       run.bytes = this._mediaBytes(index);
+      let lineDown = false, silent = false;
       if (!run.bytes) {
         // Nothing written: that link (or ffmpeg) didn't work. Skip it for a while so the next quality/format is tried.
         run.error = cleanErr(errTail.trim().split('\n').pop() || `ffmpeg exited with code ${code}`);
         this.lastRecError = run.error;
-        this.badUrls.set(stream.url, this.now() + BAD_LINK_MS);
+        lineDown = LINE_DOWN.test(errTail) && ++this.lineDownTries <= LINE_DOWN_TRIES;
+        silent = !lineDown && SILENT.test(errTail);
+        if (!lineDown) this.badUrls.set(stream.url, this.now() + BAD_LINK_MS);
         this.noteStreamErrors([{ source: 'ffmpeg', code: 'no_video', error: `${stream.quality || ''} ${stream.kind || ''}: ${run.error}` }]);
         this.log('warn', `recording: run ${index} (${stream.quality} ${stream.kind}${stream.from ? ` from the ${stream.from}` : ''}) wrote nothing: ${run.error}`);
       }
+      if (!lineDown) this.lineDownTries = 0;
       if (this.state.video && !this.stopping) this._set({ video: false, waitingSince: this.now() });
       this._write();
       if (this.stopping) { this.stopping.resolve(); return; }
@@ -303,7 +381,13 @@ class Recorder extends EventEmitter {
       // (ffmpeg's message can quote the signed stream link: never logged as is)
       this.log('warn', `recording: ffmpeg stopped (code ${code})${errTail ? `: ${cleanErr(errTail.trim().split('\n').pop())}` : ''}`);
       if (Recorder.freeBytes(this.dir) < MIN_FREE_BYTES) { this._set({ error: 'disk_full' }); this._finish(); return; }
-      this._scheduleRestart(`ffmpeg exited with code ${code}`);
+      if (this.directOnly) this.checkHealth(true);
+      if (current() && child[DIRECT_RUN]?.retry) {
+        // Keep prior pieces and the original recording. Only a closed
+        // encoder may be replaced. Prefer another format, when available.
+        this.badUrls.set(stream.url, this.now() + BAD_LINK_MS);
+        this._armRestart(0);
+      } else if (current()) this._scheduleRestart(`ffmpeg exited with code ${code}`, lineDown || silent ? 2 : Infinity);
     });
     this._previewWatch();
   }
@@ -516,17 +600,44 @@ class Recorder extends EventEmitter {
 
   // Every few seconds while recording: how much is on disk, and whether the LIVE is actually being saved. Nothing new
   // written for failAfterMs (no video link, or a link that gives nothing) = a failure the host and the site are told.
-  checkHealth() {
+  checkHealth(directFailure = false) {
     if (!this.active || this.stopping || !this.dir) return;
+    if (this.directOnly && Recorder.freeBytes(this.dir) < MIN_FREE_BYTES) {
+      this._set({ error: 'disk_full' });
+      void this.stop();
+      return;
+    }
     const now = this.now();
     const capBytes = this.capturing ? Math.max(this._captureBytes(this.capturing.run), this.capturing.bytes) : 0;
     // Pieces on disk + capture files (the active one is still being written: its size is what the recorder handed over).
     const bytes = this._mediaBytes() + Math.max(this._captureBytes(), capBytes);
-    if (bytes > this.lastBytes) { this.lastBytes = bytes; this.lastGrowAt = now; }
+    const growing = bytes > this.lastBytes;
+    if (growing) { this.lastBytes = bytes; this.lastGrowAt = now; }
+    // Status metadata, encoder timestamps and final buffered writes cannot clear a host alert.
+    if (this.directOnly && growing && !directFailure && this.state.video && this.child && !this.child[DIRECT_RUN]?.retry) ++this.directWrites;
     if (bytes !== this.state.bytes) this._set({ bytes });
     if (this.capturing && this.state.capture && this.state.capture.bytes !== capBytes) this._set({ capture: { ...this.state.capture, bytes: capBytes } });
     const okSince = Math.max(this.liveSince || 0, this.lastGrowAt || 0);
-    if (now - okSince < this.failAfterMs) { if (this.state.failure) this._clearFailure(); return; }
+    if (this.hiccup && growing && !directFailure && this.state.video && this.child && !this.child[DIRECT_RUN]?.retry) {
+      this.hiccup = null;
+      if (!this.state.failure) this.log('info', 'recording: the LIVE is being saved again');
+    }
+    // The recording worked and stopped a moment ago: say so in the log now, tell the host only if it lasts.
+    if (this.directOnly && this.lastGrowAt > 0 && !this.state.failure && !this.state.error) {
+      if (directFailure && !this.hiccup) {
+        this.hiccup = { since: now };
+        this.log('error', `recording: NOT RECORDING right now (${this.lastRecError || 'ffmpeg stopped'}); starting again`);
+      }
+      if (this.hiccup) {
+        if (now - this.hiccup.since < CALM_MS) return;
+        directFailure = true;
+      }
+    }
+    if (!directFailure && now - okSince < this.failAfterMs) {
+      // A scheduled retry or the last buffered write before close does not prove recovery.
+      if (this.state.failure && (!this.directOnly || (growing && this.state.video && this.child && !this.child[DIRECT_RUN]?.retry))) this._clearFailure();
+      return;
+    }
     let reason, detail;
     if (this.capturing) {
       reason = 'capture_failed';
@@ -559,6 +670,7 @@ class Recorder extends EventEmitter {
       d.failures.push({ reason, from: cur ? at : new Date(failure.since).toISOString(), to: null, detail });
       if (d.failures.length > MAX_FAILURES) d.failures.splice(0, d.failures.length - MAX_FAILURES);
     } else d.failures[d.failures.length - 1].detail = detail;
+    this.hiccup = null;
     this._set({ failure });
     this._write();
     this.log('error', `recording: NOT RECORDING (${reason}) for ${Math.round((this.now() - failure.since) / 1000)} s: ${detail}`);
@@ -575,9 +687,46 @@ class Recorder extends EventEmitter {
     this.log('info', 'recording: the LIVE is being saved again');
   }
 
+  _askQuit(child) {
+    const direct = child[DIRECT_RUN];
+    if (direct?.quit) return;
+    if (direct) direct.quit = true;
+    // (an ffmpeg that is already gone answers the 'q' with an error on its input, later and outside this try: it is
+    // taken here, or it would be an uncaught error of the whole app. Its 'close' ends the wait either way.)
+    let said = false;
+    const early = (e) => { if (said) return; said = true; this.log('info', `recording: ffmpeg input closed early: ${cleanErr((e && (e.code || e.message)) || 'unknown')}`); };
+    try { if (child.stdin && typeof child.stdin.on === 'function') child.stdin.on('error', early); child.stdin.write('q'); child.stdin.end(); } catch {}
+  }
+
+  // A failed direct stream can remain open indefinitely. Only the host's
+  // retry path may retire it. Give a moving clock one extra health period
+  // for a delayed fragment. Timestamps alone never prove a disk write.
+  _retryStalled(child) {
+    const direct = child[DIRECT_RUN];
+    if (!direct || direct.retry || this.state.failure?.reason !== 'recording_failed') return false;
+    const stalled = () => {
+      if (this.child !== child || !this.active || this.stopping || this.state.error) return false;
+      this.checkHealth(); // Re-read disk growth and free space before acting.
+      const now = this.now(), silent = now - Math.max(direct.began, this.lastGrowAt || 0);
+      return this.child === child && this.active && !this.stopping && !this.state.error &&
+        this.state.failure?.reason === 'recording_failed' &&
+        silent >= this.failAfterMs && (now - direct.at >= this.failAfterMs || silent >= 2 * this.failAfterMs);
+    };
+    if (!stalled()) return false;
+    direct.retry = true;
+    const timer = this.setTimeout(() => {
+      if (!stalled()) { direct.retry = false; return; }
+      try { if (child.kill() === false) direct.retry = false; } catch { direct.retry = false; }
+    }, STOP_GRACE_MS);
+    child.once('close', () => this.clearTimeout(timer));
+    this._askQuit(child);
+    return true;
+  }
+
   // The host pressed "Try again" (or "Check TikTok now"): ask TikTok for the video right away, every few seconds again.
   retryNow() {
-    if (!this.active || this.stopping || this.child || this.capturing) return false;
+    if (!this.active || this.stopping || this.capturing) return false;
+    if (this.child) return this._retryStalled(this.child);
     this.clearTimeout(this.restartTimer); this.restartTimer = null;
     this.noLinkSince = this.now();
     this.badUrls.clear();
@@ -602,27 +751,39 @@ class Recorder extends EventEmitter {
       const left = this.captureAfterMs - waited;
       if (left > 0 && left < ms) ms = Math.max(1000, left);
     }
-    this.restartTimer = this.setTimeout(() => { this.restartTimer = null; this._run(true); }, ms);
+    this._armRestart(ms);
     this._set({ nextTryAt: this.now() + ms });
   }
 
+  _armRestart(ms) {
+    const session = this.session, attempt = this.attempt;
+    const timer = this.setTimeout(() => {
+      if (this.restartTimer !== timer || this.session !== session || this.attempt !== attempt) return;
+      this.restartTimer = null;
+      this._run(true);
+    }, ms);
+    this.restartTimer = timer;
+  }
+
   _previewWatch() {
+    const child = this.child;
     const p = path.join(this.dir, 'preview.jpg');
     let last = 0;
     const tick = () => {
-      if (!this.child) return;
+      if (!child || this.child !== child || !this.active) return;
       try { const m = fs.statSync(p).mtimeMs; if (m > last) { last = m; this._set({ previewAt: this.now() }); } } catch {}
       const t = this.setTimeout(tick, 2000); if (t && t.unref) t.unref();
     };
     tick();
   }
 
-  _scheduleRestart(why) {
-    const ms = RESTART_MS[Math.min(this.restartStep, RESTART_MS.length - 1)];
+  // maxStep: with the line down, never wait past RESTART_MS[2] (10 s): the show is missing.
+  _scheduleRestart(why, maxStep = Infinity) {
+    const ms = RESTART_MS[Math.min(this.restartStep, RESTART_MS.length - 1, maxStep)];
     this.restartStep++;
     this.log('info', `recording: restarting in ${ms / 1000} s (${why})`);
     this.clearTimeout(this.restartTimer);
-    this.restartTimer = this.setTimeout(() => { this.restartTimer = null; this._run(true); }, ms);
+    this._armRestart(ms);
     this._set({ nextTryAt: this.now() + ms });
   }
 
@@ -645,17 +806,15 @@ class Recorder extends EventEmitter {
     if (child) {
       let resolve; const done = new Promise((r) => { resolve = r; });
       this.stopping = { resolve };
-      // (an ffmpeg that is already gone answers the 'q' with an error on its input, later and outside this try: it is
-      // taken here, or it would be an uncaught error of the whole app. Its 'close' ends the wait either way.)
-      let said = false;
-      const early = (e) => { if (said) return; said = true; this.log('info', `recording: ffmpeg input closed early: ${cleanErr((e && (e.code || e.message)) || 'unknown')}`); };
-      try { if (child.stdin && typeof child.stdin.on === 'function') child.stdin.on('error', early); child.stdin.write('q'); child.stdin.end(); } catch {}
+      this._askQuit(child);
       // (an ffmpeg that ignores the 'q' is ended by force; one that does not close even then is given up on after the
       // same wait again, or the recorder would count as recording for good and no later LIVE would be recorded)
       let gaveUp = null;
       const kill = this.setTimeout(() => {
+        if (this.child !== child) return;
         try { child.kill(); } catch {}
         gaveUp = this.setTimeout(() => {
+          if (this.child !== child) return;
           this.log('warn', 'recording: ffmpeg did not close after it was ended; marked as stopped (the next LIVE records as usual)');
           child.abandoned = true; if (this.child === child) this.child = null;
           resolve();
@@ -679,7 +838,12 @@ class Recorder extends EventEmitter {
   }
 
   _finish() {
+    if (!this.active) return;
     this.active = false;
+    this.hiccup = null;
+    this.attempt = null;
+    this.clearTimeout(this.restartTimer); this.restartTimer = null;
+    this.clearTimeout(this.probeTimer); this.probeTimer = null;
     this.capturing = null;
     this.clearInterval(this.flushTimer); this.flushTimer = null;
     this.clearInterval(this.healthTimer); this.healthTimer = null;
@@ -700,7 +864,7 @@ class Recorder extends EventEmitter {
       if ((this.session.runs || []).some((r) => r.capture)) d.captured = true;
       this._write(); this._writeTaps();
     }
-    this._set({ recording: false, failure: null, nextTryAt: null, capture: null });
+    this._set({ recording: false, video: false, failure: null, nextTryAt: null, capture: null });
     this.emit('finished', { dir: this.dir, session: this.session });
   }
 
@@ -714,7 +878,11 @@ class Recorder extends EventEmitter {
       this.session.clips = clips;
       fs.writeFileSync(file + '.tmp', JSON.stringify(this.session, null, 1));
       fs.renameSync(file + '.tmp', file);
-    } catch (e) { this.log('warn', `recording: can't save session.json (${e.message})`); }
+      if (this.directOnly && this.state.error === 'folder') this._set({ error: null });
+    } catch (e) {
+      this.log('warn', `recording: can't save session.json (${e.message})`);
+      if (this.directOnly && !this.state.error) this._set({ error: e.code === 'ENOSPC' ? 'disk_full' : 'folder' });
+    }
   }
 
   _writeTaps() {

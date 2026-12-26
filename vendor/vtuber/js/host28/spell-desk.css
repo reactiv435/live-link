@@ -1,0 +1,262 @@
+/* Desk only. The button never enters the composited audience surface. */
+#rdLive .rd-stage:has(#rdEndSpell:not([hidden])){position:relative}
+#rdLive .rd-stage #rdEndSpell[hidden]{display:none!important}
+#rdLive .rd-stage #rdEndSpell{
+  --el:#ffad59;position:absolute;top:7px;left:50%;transform:translateX(-50%);z-index:11;
+  max-width:calc(100% - 8px);min-height:34px;width:max-content;display:flex;gap:7px;
+  padding:5px 6px 5px 10px;align-items:center;justify-content:center;
+  border:1px solid color-mix(in srgb,var(--el) 72%,transparent);
+  color:#fffcf4;background:linear-gradient(#252329f7,#0e0e15f7);
+  font:700 12px/1.2 RDLabel,"Segoe UI",sans-serif;border-radius:9px;
+  box-shadow:0 2px 8px #0008,inset 0 1px 0 #ffffff15;cursor:pointer;
+}
+#rdLive .rd-stage #rdEndSpell[data-kind=lightning]{--el:#83ddff}
+#rdLive .rd-stage #rdEndSpell i{display:block;width:7px;height:7px;flex-shrink:0;background:var(--el);border-radius:50%;box-shadow:0 0 7px var(--el)}
+#rdLive .rd-stage #rdEndSpell b{color:#141016;background:var(--el);font:inherit;border-radius:5px;padding:4px 8px}
+#rdLive .rd-stage #rdEndSpell:hover{border-color:#fff}
+#rdLive .rd-stage #rdEndSpell:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#rdLive .rd-stage #rdEndSpell:active{transform:translateX(-50%) translateY(1px)}
+/* Why the last drawing did not cast. It sits where End sits, on the desk only. */
+#rdLive .rd-stage:has(#rdSpellWhy:not([hidden])){position:relative}
+#rdLive .rd-stage #rdSpellWhy[hidden]{display:none!important}
+#rdLive .rd-stage #rdSpellWhy{position:absolute;top:7px;left:50%;transform:translateX(-50%);z-index:11;box-sizing:border-box;
+ width:max-content;max-width:calc(100% - 12px);margin:0;padding:8px 12px;border:1px solid #ffce8599;border-radius:9px;
+ background:linear-gradient(#2a241ff7,#14110ff7);color:#fff1da;font:700 22px/1.25 "Segoe UI",system-ui,sans-serif;text-align:center;text-wrap:balance;
+ box-shadow:0 2px 8px #0008;pointer-events:none}
+/* After two tries that failed: one key that casts it. */
+#rdLive .rd-stage:has(.sd-offer:not([hidden])){position:relative}
+#rdLive .rd-stage .sd-offer[hidden]{display:none!important}
+#rdLive .rd-stage .sd-offer{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:11;min-height:44px;padding:9px 18px;border:1px solid #ffce85;border-radius:10px;
+ background:linear-gradient(#a3161f,#5c0a12);color:#fff;font:700 18px/1.2 "Segoe UI",system-ui,sans-serif;white-space:nowrap;box-shadow:0 2px 10px #000a;cursor:pointer}
+#rdLive .rd-stage #rdSpellOffer2{bottom:66px;background:linear-gradient(#2a241f,#14110f)}
+#rdLive .rd-stage .sd-offer:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* While a spell runs, End keeps the top and the words go under it. */
+#rdLive .rd-stage #rdEndSpell:not([hidden])~#rdSpellWhy{top:49px}
+#rdLive .mx-care .mx-moves .mx-draw{display:grid;align-items:center;grid-template-columns:61px minmax(0,1fr);column-gap:12px}
+#rdLive .mx-care .mx-moves .mx-draw svg{grid-row:1/3;width:61px;height:61px;background:linear-gradient(140deg,#101219,#050710);border-radius:10px;border:1px solid #ffffff24;fill:none;color:#ffb968}
+#rdLive .mx-care .mx-moves .mx-draw:nth-child(2) svg{color:#7ad7ff}
+#rdLive .mx-draw .trace{stroke-dasharray:100;animation:rvSpellPen 3.8s ease-in-out infinite}
+@keyframes rvSpellPen{0%,16%{stroke-dashoffset:100;opacity:.9}76%,90%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@media(prefers-reduced-motion:reduce){#rdLive .mx-draw .trace{animation:none}}
+/* All local to the host. The audience surface has no book, practice strokes or controls. */
+#rdLive .pp-fx .pp-grid:has([data-book]){
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  grid-template-rows:minmax(0,.78fr) minmax(0,1.22fr)!important
+}
+#rdLive .pp-fx .rb-open{
+ --rb-ac:var(--gold,#ffc264);grid-column:1/-1;position:relative;min-height:0;height:100%;
+ display:flex;justify-content:flex-start;align-items:center;gap:10px;padding:0 14px;
+ color:#fff5ec;border-radius:9px;isolation:isolate;overflow:hidden;
+ font:700 clamp(13px,1vw,17px)/1 RDHead,system-ui,sans-serif;
+ background:radial-gradient(ellipse 200px 73px at 1% 10%,color-mix(in srgb,var(--rb-ac) 14%,transparent),transparent),
+ linear-gradient(120deg,#262328,#171823 75%);border:1px solid color-mix(in srgb,var(--rb-ac) 38%,#24202c);
+ box-shadow:inset 0 1px #fff1,inset 0 -1px #0009
+}
+#rdLive .pp-fx .rb-open[data-now="lightning"]{--rb-ac:#70e5ff}
+#rdLive .pp-fx .rb-open[data-now="fire"]{--rb-ac:#ff7943}
+#rdLive .pp-fx .rb-open[data-now="draw"]{--rb-ac:var(--teal)}
+#rdLive .pp-fx .rb-open .rb-logo{width:29px;height:27px;max-height:88%;stroke:var(--rb-ac);filter:drop-shadow(0 0 5px color-mix(in srgb,var(--rb-ac) 27%,transparent))}
+#rdLive .pp-fx .rb-open .rb-brief{
+ margin-left:auto;font:700 13px/1 RDLabel,system-ui,sans-serif;
+ color:var(--rb-ac);white-space:nowrap;letter-spacing:.02em
+}
+#rdLive .pp-fx .rb-open span:last-child{font:600 20px/1 'Segoe UI',sans-serif;color:var(--rb-ac)}
+#rdLive .pp-fx .rb-open:focus-visible,#rdLive #rvSpellbook button:focus-visible{outline:2px solid #ffedb4;outline-offset:2px}
+#rdLive .pp-fx .rb-open:hover{border-color:var(--rb-ac);filter:brightness(1.18)}
+#rdLive #rvSpellbook:not([open]){display:none!important}
+#rdLive #rvSpellbook{
+ --glyph:#ffaf56;--shine:#ff541d;--panel:#171923;--muted:#b3b7cc;
+ color:#f7f7fa;margin:auto;padding:0;width:min(856px,96vw);max-width:96vw;
+ height:fit-content;max-height:calc(100dvh - 48px);overflow:auto;overscroll-behavior:contain;
+ border-radius:17px;border:1px solid #505161;isolation:isolate;text-align:left;
+ font:500 14px/1.38 "Segoe UI",system-ui,sans-serif;
+ background:linear-gradient(130deg,#222331,#12131c 47%,#161723);
+ box-shadow:0 32px 114px #000b,0 5px 25px #060912c9,inset 0 1px #ffffff17;
+}
+#rdLive #rvSpellbook::backdrop{background:#04050ac2;backdrop-filter:blur(6px) saturate(.56)}
+#rdLive #rvSpellbook .rb-case{padding:21px 23px 15px;display:grid;gap:16px}
+#rdLive #rvSpellbook .rb-header{min-height:0}
+#rdLive #rvSpellbook .rb-guide{pointer-events:all}
+#rdLive #rvSpellbook .rb-header,#rdLive #rvSpellbook .rb-actions{
+ display:flex;align-items:center;justify-content:space-between;gap:10px
+}
+#rdLive #rvSpellbook button{min-height:34px;font:700 14px/1.1 RDLabel,system-ui,sans-serif;padding:7px 13px;border-radius:8px}
+#rdLive #rvSpellbook .rb-close{gap:12px}
+#rdLive #rvSpellbook .rb-close span{font:500 20px/1 "Segoe UI",sans-serif}
+#rdLive #rvSpellbook .rb-header small,#rdLive #rvSpellbook .rb-time{
+ font:700 13px/1.5 RDLabel,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.14em;color:var(--glyph)
+}
+#rdLive #rvSpellbook h2{min-height:0;margin-top:3px;display:block;color:#fff;font:700 30px/1 RDHead,system-ui,sans-serif;letter-spacing:-.03em;text-transform:none}
+#rdLive #rvSpellbook .rb-steps{display:flex;align-items:center;justify-content:space-between;
+ border:1px solid #ffffff12;border-radius:10px;background:#08091485;padding:13px 15px;gap:9px}
+#rdLive #rvSpellbook .rb-steps>div{display:flex;align-items:center;gap:9px;font-size:16px;color:#e2e4f0;font-weight:600;line-height:1.25}
+#rdLive #rvSpellbook .rb-steps b{flex:none;display:grid;place-items:center;font:700 13px RDLabel,system-ui,sans-serif;
+ color:var(--glyph);width:24px;height:24px;background:color-mix(in srgb,var(--glyph) 11%,transparent);border:1px solid color-mix(in srgb,var(--glyph) 35%,transparent);border-radius:50%}
+#rdLive #rvSpellbook .rb-pages{display:grid;gap:20px;grid-template-columns:166px minmax(240px,1fr) 245px;align-items:stretch}
+#rdLive #rvSpellbook .rb-picks{display:grid;gap:8px;grid-auto-rows:1fr}
+#rdLive #rvSpellbook .rb-picks button{border:1px solid #3b3d4d;color:#f6f5fc;background:linear-gradient(140deg,#2b2e3b,#181a25);
+ justify-content:flex-start;gap:12px;text-align:left;padding:10px 12px;font-size:16px;line-height:1.3;border-radius:10px}
+#rdLive #rvSpellbook .rb-picks button[aria-pressed=true]{
+ color:var(--glyph);background:linear-gradient(125deg,color-mix(in srgb,var(--shine) 15%,#1e1d29),#18151c);
+ border-color:color-mix(in srgb,var(--glyph) 83%,#272834);
+ box-shadow:inset 3px 0 var(--glyph),inset 0 0 24px color-mix(in srgb,var(--glyph) 8%,transparent)
+}
+#rdLive #rvSpellbook .rb-picks button:hover{border-color:var(--glyph)}
+#rdLive #rvSpellbook .rb-picks small{display:block;color:#bfc1d2;font-size:14px;font-weight:500;margin-top:1px}
+/* The word On, only on the spell that is running. The frame stays for the page being read. */
+#rdLive #rvSpellbook .rb-picks button[data-running=yes] small{font-size:0;margin-top:2px}
+#rdLive #rvSpellbook .rb-picks button[data-running=yes] small::after{content:'On';display:block;width:max-content;padding:0 10px;border-radius:6px;background:var(--glyph);color:#10111a;font-size:14px;font-weight:700}
+#rdLive #rvSpellbook .rb-picks svg{fill:none;stroke:var(--glyph);width:37px;height:37px;stroke-linejoin:round;stroke-linecap:round;stroke-width:12px}
+#rdLive #rvSpellbook .rb-art{
+ display:grid;grid-template-columns:1fr auto;grid-template-rows:minmax(clamp(236px,31vh,300px),1fr) auto;position:relative;gap:3px;
+ align-items:center;grid-template-areas:"guide guide" "status replay";border-radius:12px;overflow:hidden;
+ background:radial-gradient(ellipse at center,color-mix(in srgb,var(--shine) 11%,transparent),transparent 68%),#0a0b13;
+ box-shadow:inset 0 1px 14px #0006;border:1px solid #393a48;padding:0 11px 10px
+}
+#rdLive #rvSpellbook .rb-guide{grid-area:guide;position:absolute;inset:0;display:block;stroke:none;fill:none;width:100%;height:100%;
+ touch-action:none;user-select:none;cursor:crosshair;overflow:visible}
+#rdLive #rvSpellbook .rb-guide path{stroke:var(--glyph);stroke-width:3;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#rdLive #rvSpellbook .rb-guide .rb-dash{stroke-width:2;stroke-dasharray:4 6;opacity:.52}
+#rdLive #rvSpellbook .rb-guide .rb-light{stroke:var(--shine);filter:blur(4.6px);stroke-width:9px;opacity:.94}
+#rdLive #rvSpellbook .rb-guide .rb-line{stroke:#fffaf3;stroke-width:2.6;filter:drop-shadow(0 0 3px var(--glyph))}
+/* The looping lesson lies over the practice sheet and never takes the pointer. */
+#rdLive #rvSpellbook .rb-lesson{grid-area:guide;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block}
+#rdLive #rvSpellbook[data-lesson=yes] .rb-guide :is(.rb-light,.rb-line,.rb-dot,.rb-mark){visibility:hidden}
+#rdLive #rvSpellbook .rb-steps[data-step="1"]>div:nth-child(1) b,
+#rdLive #rvSpellbook .rb-steps[data-step="2"]>div:nth-child(2) b,
+#rdLive #rvSpellbook .rb-steps[data-step="3"]>div:nth-child(3) b{
+ background:var(--glyph);color:#11121b;box-shadow:0 0 14px color-mix(in srgb,var(--glyph) 37%,transparent)}
+#rdLive #rvSpellbook .rb-mark{stroke:var(--glyph);stroke-width:2;fill:#11111b}
+#rdLive #rvSpellbook .rb-dot{stroke:none;fill:white;filter:drop-shadow(0 0 4px var(--glyph))}
+#rdLive #rvSpellbook .rb-replay{grid-area:replay;min-height:31px;padding:5px 12px;background:#20212c;font-size:14px}
+#rdLive #rvSpellbook .rb-practice{grid-area:status;color:#c4c7d8;font:600 16px/1.2 "Segoe UI",system-ui,sans-serif}
+#rdLive #rvSpellbook .rb-practice[data-state=good]{color:#79ecc6}
+#rdLive #rvSpellbook .rb-practice[data-state=try]{color:#ffbe73}
+/* When the gloved lesson cannot run, a plain line shows the same three steps: glow, draw, open. */
+@media(prefers-reduced-motion:no-preference){
+ #rdLive #rvSpellbook:not([data-lesson=yes],[data-hold=yes]) .rb-steps[data-step="-1"]~.rb-pages .rb-guide :is(.rb-light,.rb-line){animation:rbTrace 5.2s linear infinite}
+ #rdLive #rvSpellbook:not([data-lesson=yes],[data-hold=yes]) .rb-steps[data-step="-1"]~.rb-pages .rb-mark{animation:rbGlow 5.2s ease-out infinite}
+ #rdLive #rvSpellbook:not([data-lesson=yes],[data-hold=yes]) .rb-steps[data-step="-1"] b{--dim:color-mix(in srgb,var(--glyph) 11%,transparent);animation:rbFirst 5.2s step-end infinite}
+ #rdLive #rvSpellbook .rb-steps[data-step="-1"]>div:nth-child(2) b{animation-name:rbSecond!important}
+ #rdLive #rvSpellbook .rb-steps[data-step="-1"]>div:nth-child(3) b{animation-name:rbThird!important}
+}
+@keyframes rbTrace{0%,20%{stroke-dashoffset:var(--trace)}72%,100%{stroke-dashoffset:0}}
+@keyframes rbGlow{0%{filter:none}16%,24%{filter:drop-shadow(0 0 5px #fff) drop-shadow(0 0 13px var(--glyph))}40%,100%{filter:none}}
+@keyframes rbFirst{0%{background:var(--glyph);color:#11121b}20%,100%{background:var(--dim);color:var(--glyph)}}
+@keyframes rbSecond{0%,72%,100%{background:var(--dim);color:var(--glyph)}20%{background:var(--glyph);color:#11121b}}
+@keyframes rbThird{0%{background:var(--dim);color:var(--glyph)}72%,100%{background:var(--glyph);color:#11121b}}
+#rdLive #rvSpellbook .rb-copy{display:flex;flex-direction:column;justify-content:center;align-items:start;gap:7px}
+#rdLive #rvSpellbook h3{display:block;color:#fff;font:700 29px/1 RDHead,system-ui,sans-serif;letter-spacing:-.03em;text-transform:none}
+#rdLive #rvSpellbook .rb-copy p{color:#dde0ef;font-size:16px;line-height:1.38}
+#rdLive #rvSpellbook .rb-copy strong{margin-top:4px;color:var(--glyph);font:700 16px/1.25 RDLabel,system-ui,sans-serif}
+#rdLive #rvSpellbook .rb-copy span{align-self:stretch;padding-top:9px;border-top:1px solid #ffffff21;color:#c6c9da;font-size:16px;line-height:1.34}
+
+#rdLive #rvSpellbook .rb-colors{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#rdLive #rvSpellbook .rb-colors button.pp-pad{
+ display:flex;flex-direction:row;height:52px;gap:7px;align-items:center;padding:3px 5px;
+ background:linear-gradient(140deg,color-mix(in srgb,var(--hue) 9%,#21212c),#191b26);
+ border:1px solid #494c60;justify-content:center
+}
+#rdLive #rvSpellbook .rb-colors button[aria-disabled=true]{cursor:default;opacity:1}
+#rdLive #rvSpellbook .rb-colors button[aria-disabled=true] .pp-name{color:#b6b9cd}
+#rdLive #rvSpellbook .rb-colors button[aria-disabled=true] .pp-art{opacity:1;filter:none}
+#rdLive #rvSpellbook .rb-colors button[aria-pressed=true]{
+ background:color-mix(in srgb,var(--hue) 15%,#21212a);border-color:var(--hue);box-shadow:inset 0 -3px var(--hue)}
+#rdLive #rvSpellbook .rb-colors button:enabled:hover{border-color:var(--hue)}
+#rdLive #rvSpellbook .rb-colors .pp-name{display:block;position:static;padding:0;white-space:nowrap;font-size:14px;color:#fff;text-transform:none}
+#rdLive #rvSpellbook .rb-colors .pp-art{position:static;display:flex;align-items:center;justify-content:center;flex:none;padding:0;width:37px;height:37px}
+#rdLive #rvSpellbook .rb-colors svg{display:block;width:100%;height:100%}
+#rdLive #rvSpellbook .rb-colors :is(.pp-sec,.pp-bar){display:none}
+#rdLive #rvSpellbook .rb-actions{border-top:1px solid #ffffff14;justify-content:flex-end;padding-top:13px}
+#rdLive #rvSpellbook .rb-actions span{color:#e6e8f3;margin-right:auto;font-size:16px;line-height:1.3}
+#rdLive #rvSpellbook .rb-enable{background:var(--glyph);border-color:var(--glyph);color:#10111a}
+@media(max-width:850px){
+ #rdLive #rvSpellbook .rb-case{padding:14px;gap:12px}
+ #rdLive #rvSpellbook .rb-pages{grid-template-columns:147px minmax(205px,1fr) 213px;gap:14px}
+ #rdLive #rvSpellbook .rb-colors button.pp-pad{height:60px;flex-direction:column;gap:1px}
+ #rdLive #rvSpellbook .rb-colors .pp-art{height:28px}
+ #rdLive #rvSpellbook .rb-steps>div{font-size:13px}
+ #rdLive #rvSpellbook .rb-practice{font-size:12px}
+ #rdLive #rvSpellbook .rb-picks button{gap:7px}
+}
+@media(max-width:700px){
+ #rdLive #rvSpellbook .rb-pages{grid-template-columns:minmax(205px,1fr) minmax(170px,.85fr)}
+ #rdLive #rvSpellbook .rb-picks{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr))}
+ #rdLive #rvSpellbook .rb-picks button{font-size:14px;padding:6px 8px}
+ #rdLive #rvSpellbook .rb-steps{padding:9px;gap:12px}
+ #rdLive #rvSpellbook .rb-steps>div{gap:5px}
+ #rdLive #rvSpellbook .rb-copy p,#rdLive #rvSpellbook .rb-copy span{font-size:13px}
+}
+@media(max-width:480px){
+ #rdLive #rvSpellbook .rb-pages{grid-template-columns:minmax(0,1fr)}
+ #rdLive #rvSpellbook .rb-steps{display:grid;gap:5px}
+ #rdLive #rvSpellbook .rb-picks button{font-size:13px;flex-direction:column;padding:7px 1px;text-align:center}
+ #rdLive #rvSpellbook .rb-picks svg{height:23px}
+ #rdLive #rvSpellbook .rb-picks small{font-size:11px}
+ #rdLive #rvSpellbook .rb-actions{flex-wrap:wrap}
+ #rdLive #rvSpellbook .rb-colors{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-height:690px){
+ #rdLive #rvSpellbook{max-height:calc(100dvh - 20px)}
+ #rdLive #rvSpellbook .rb-header small{display:none}
+ #rdLive #rvSpellbook .rb-colors button.pp-pad{height:46px}
+ #rdLive #rvSpellbook .rb-case{padding:12px 16px;gap:10px}
+ #rdLive #rvSpellbook .rb-steps{padding-block:7px}
+ #rdLive #rvSpellbook .rb-actions{padding-top:9px}
+}
+
+/* Six powers and their buttons. */
+#rdLive .rd-stage #rdEndSpell[data-kind=void]{--el:#c58bff}
+#rdLive .rd-stage #rdEndSpell[data-kind=star]{--el:#ff9fd0}
+#rdLive .rd-stage #rdEndSpell[data-kind=mech]{--el:#ff9a5c}
+#rdLive .pp-fx .rb-open[data-now="void"]{--rb-ac:#c58bff}
+#rdLive .pp-fx .rb-open[data-now="star"]{--rb-ac:#ff9fd0}
+#rdLive .pp-fx .rb-open[data-now="mech"]{--rb-ac:#ff9a5c}
+#rdLive #rvSpellbook{width:min(1040px,96vw)}
+#rdLive #rvSpellbook .rb-steps[hidden],#rdLive #rvSpellbook .rb-look[hidden]{display:none}
+#rdLive #rvSpellbook .rb-look{position:relative;margin:0;min-height:0;border-radius:12px;overflow:hidden;background:#000;border:1px solid color-mix(in srgb,var(--glyph) 42%,#2a2b36)}
+#rdLive #rvSpellbook .rb-look img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%}
+#rdLive #rvSpellbook .rb-look figcaption{position:absolute;inset:auto 0 0;padding:26px 11px 9px;font:700 12px/1 RDLabel,system-ui,sans-serif;color:#fff;background:linear-gradient(transparent,#000d)}
+@media(max-width:1119px){#rdLive #rvSpellbook .rb-look{display:none}}
+#rdLive #rvSpellbook .rb-copy .rb-gives{color:#fff;font-weight:600}
+#rdLive #rvSpellbook .rb-now{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+#rdLive #rvSpellbook .rb-now button[hidden]{display:none}
+#rdLive #rvSpellbook .rb-cast{background:var(--glyph);border-color:var(--glyph);color:#10111a;min-height:42px;padding:9px 20px;font-size:17px}
+#rdLive #rvSpellbook .rb-cast[data-act=stop]{background:linear-gradient(#e23a4e,#a81a2f);border-color:#ff7c8a;color:#fff}
+#rdLive #rvSpellbook .rb-cast[data-act=stop]:hover{filter:brightness(1.14)}
+#rdLive #rvSpellbook .rb-cast:disabled{background:#2b2e3b;border-color:#3b3d4d;color:#a9adc2;cursor:default}
+#rdLive #rvSpellbook[data-hold=yes] .rb-guide{cursor:default}
+#rdLive #rvSpellbook[data-hold=yes] :is(.rb-dot,.rb-mark,.rb-replay){visibility:hidden}
+@media(min-width:701px){
+ #rdLive #rvSpellbook .rb-pages{grid-template-columns:minmax(250px,286px) minmax(230px,1fr) minmax(236px,316px)}
+ #rdLive #rvSpellbook .rb-picks{grid-template-columns:1fr 1fr}
+ #rdLive #rvSpellbook .rb-picks button{padding:8px 9px;gap:9px;font-size:clamp(14px,1.5vw,16px);min-width:0}
+ #rdLive #rvSpellbook .rb-picks button:last-child{grid-column:1/-1}
+ #rdLive #rvSpellbook .rb-picks svg{width:30px;height:30px;flex:none}
+}
+@media(min-width:1120px){
+ #rdLive #rvSpellbook:has(.rb-look:not([hidden])){width:min(1270px,96vw)}
+ #rdLive #rvSpellbook .rb-pages:has(.rb-look:not([hidden])){grid-template-columns:minmax(242px,286px) minmax(214px,1fr) 236px minmax(256px,316px)}
+}
+
+/* Space and Vanish are played, not timed. The next move sits here. */
+#rdLive .rd-stage #rdEndSpell[data-kind=space]{--el:#ffc56e}
+#rdLive .rd-stage #rdEndSpell[data-kind=vanish]{--el:#e8ecf5}
+#rdLive .pp-fx .rb-open[data-now="space"]{--rb-ac:#ffc56e}
+#rdLive .pp-fx .rb-open[data-now="vanish"]{--rb-ac:#e8ecf5}
+#rdLive .pp-coach[hidden]{display:none}
+#rdLive .pp-coach{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:3px 10px;margin-top:8px;padding:9px 12px 10px;
+ border-radius:9px;border:1px solid #7b5a32;background:linear-gradient(120deg,#2a1b1c,#17141b 70%);box-shadow:inset 3px 0 #ffc56e,inset 0 1px #fff1}
+#rdLive .pp-coach b{color:#ffc56e;font:700 12px/1.2 RDLabel,system-ui,sans-serif;letter-spacing:.03em;white-space:nowrap}
+#rdLive .pp-off b{grid-column:1/3;white-space:normal;font-size:14px}
+#rdLive .pp-coach p{grid-column:1/3;grid-row:2;margin:0;color:#fff;font:600 15px/1.32 "Segoe UI",system-ui,sans-serif}
+#rdLive .pp-coach .pp-pips{display:flex;gap:5px}
+#rdLive .pp-coach .pp-pips i{width:16px;height:4px;border-radius:2px;background:#574a45}
+#rdLive .pp-coach .pp-pips i.on{background:#ffc56e}
+#rdLive .pp-coach .pp-save{grid-column:3;grid-row:1/3;min-height:36px;padding:7px 13px;border-radius:8px;border:1px solid #ffc56e;background:#ffc56e;color:#17110c;font:700 13px/1.1 RDLabel,system-ui,sans-serif;cursor:pointer}
+#rdLive .pp-coach .pp-save[hidden]{display:none}
+#rdLive #rvSpellbook .rb-steps[data-step="4"]>div:nth-child(4) b,
+#rdLive #rvSpellbook .rb-steps[data-step="5"]>div:nth-child(5) b{background:var(--glyph);color:#11121b}
+#rdLive #rvSpellbook .rb-room[data-first=true]{background:var(--glyph);border-color:var(--glyph);color:#10111a}
+@media(min-width:701px){#rdLive #rvSpellbook .rb-picks button:last-child{grid-column:auto}
+ #rdLive #rvSpellbook .rb-picks:has(button:last-child:nth-child(odd)) button:last-child{grid-column:1/-1}}

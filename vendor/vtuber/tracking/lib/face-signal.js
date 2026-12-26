@@ -16,6 +16,8 @@
 //                             cheekSquint*) or stay 0 (cheekPuff, tongueOut, noseSneer*, jawForward).
 //   gaze: [x, y]              -1..1, +x picture right, +y up; from the iris landmarks (steadier than eyeLook* with low lids)
 //   blink: [l, r]             0..1 eyelid closure, FAST and unfiltered; looking down and smiling do not read as a blink
+//   lipGap: optional current inner-lip gap / mouth width (0..1), from landmarks only
+//   lipSeal: optional true on a three-point closure from this exposure, independent of the filtered lip gap
 //   lm:   { ... }             channels measured on the landmarks in the HEAD's own frame (so a turned head does not fake
 //                             an expression), each against his neutral and scaled by his range. See LM_CHANNELS below.
 // "Left" / "Right" everywhere mean the LEFT / RIGHT SIDE OF THE PICTURE the viewer sees after `mirror`:
@@ -170,13 +172,10 @@
    *   channels whose expression takes away (brows drawn together, lips pressed thin, upper lip pulled up): a HIGH one;
    *   the lid gap: a little above the middle (blinks, looking down and smiling all pull it down, wide eyes are rare);
    *   two-sided channels (brow angle, gaze, mouth sideways, the mouth's width and corners): about the middle.
-   * And the channels a SMILE moves (mouth corners and width, the lower lids, the lid gap) do not learn at all from frames
-   * in which MediaPipe's own smile score says he is smiling (SMILE_CH below): however long he laughs, the laugh never
-   * becomes the neutral, and a closed smile after a long laugh still reads as a smile.
+   * Only a steady, neutral face contributes, and only during startup.
    */
   const REST_Q = { browHr: 0.22, browHl: 0.22, browTr: 0.5, browTl: 0.5, browGap: 0.8, gapR: 0.65, gapL: 0.65, lowR: 0.25, lowL: 0.25,
     irisXr: 0.5, irisXl: 0.5, irisY: 0.5, mouthW: 0.4, mouthO: 0.12, cornR: 0.4, cornL: 0.4, lipT: 0.75, jawD: 0.2, mouthX: 0.5, upLip: 0.7 };
-  const SMILE_CH = { cornR: 1, cornL: 1, mouthW: 1, lowR: 1, lowL: 1, gapR: 1, gapL: 1 };
   /** The learned neutral of these can never be more than this, whatever he does for however long (IOD units). */
   const REST_CAP = { mouthO: 0.07 };
   /** Blendshapes are all one-sided. The learned neutral never passes the cap: a laugh held for a minute stays a laugh. */
@@ -188,16 +187,11 @@
     mouthLowerDownLeft: 0.12, mouthLowerDownRight: 0.12 };
   const BS_REST_CAP_DEFAULT = 0.15;
   /**
-   * How much a neutral is trusted, in SECONDS of his own footage it is worth. The neutral in use is the weighted mean of
-   * that anchor and what the session has shown so far (the quantile above), so nothing is ever frozen:
-   *   fresh    = the generic numbers of this file (day one, nothing saved): outweighed after a few seconds;
-   *   loaded   = a saved calibration that was learned, not captured (also the seed made from the test clips): a minute,
-   *              so a frown or raised brows he holds for half a minute still read at the end of it;
-   *   captured = the guided capture: it wins for the first minutes, and a slightly wrong one heals in minutes.
-   * A captured neutral may also only drift by DRIFT of the channel's range, so a long laugh cannot move it far.
-   * Gaze is steadied ten times longer (he may look at a side screen for minutes: that is a look, not a new neutral).
+   * Weights in seconds for uncalibrated startup. A guided neutral and its
+   * expression ranges stay fixed until replaced. Looking at another screen
+   * never counts as evidence that the host has a different resting gaze.
    */
-  const TRUST = { fresh: 2, loaded: 60, captured: 150 }, DRIFT = 0.45, SLOW = { irisXr: 10, irisXl: 10, irisY: 10 };
+  const TRUST = { fresh: 2, loaded: 60, captured: Infinity }, SLOW = { irisXr: 10, irisXl: 10, irisY: 10 };
   const MEMORY_S = 600;                                                  // what was seen is forgotten over about ten minutes
 
   /** One channel's statistics: a slowly forgetting histogram of everything seen (weights in seconds) and an anchor. */
@@ -229,20 +223,16 @@
       if (up != null) { this.up = up; this.anchor.up = up; }
       if (dn != null) { this.dn = dn; this.anchor.dn = dn; }
       this.captured = kind === 'captured'; this.trust = TRUST[kind] || TRUST.loaded;
-      if (this.captured) this.forget();
+      this.forget();
     }
     /** Re-estimate (called about twice a second). `ease` 0..1 = how far to move toward the new estimate. */
     refresh(ease) {
-      if (this.total < 1) return;                                        // under a second of footage: nothing to say yet
+      if (this.captured || this.total < 1) return;
       const A = this.anchor, w0 = this.trust * this.slow, est = Math.min(this._pct(this.q), this.cap);
-      let target = (w0 * A.rest + this.total * est) / (w0 + this.total);
-      if (this.captured) target = clamp(target, A.rest - DRIFT * A.dn, A.rest + DRIFT * A.up);
+      const target = (w0 * A.rest + this.total * est) / (w0 + this.total);
       this.rest += (target - this.rest) * ease;
-      if (this.total < 3) return;
-      const up = this._pct(0.995) - this.rest, dn = this.rest - this._pct(0.005);
-      // the range grows when he shows more; it never falls far under the saved / default one
-      this.up += (Math.max(A.up * 0.85, up) - this.up) * ease;
-      this.dn += (Math.max(A.dn * 0.85, dn) - this.dn) * ease;
+      // A histogram of quiet frames says nothing about expressive range.
+      // Preserve the seed's full range, even over successive saved sessions.
     }
     /** value -> about -1..1 (0 = neutral, +-1 = strong), with a small dead zone. */
     norm(v, dead) {
@@ -261,7 +251,7 @@
    * a smile scores 0.3-0.9 (talking: under 0.1); a blink scores over 0.6 with a lid gap under 0.1 (open: 0.20-0.32).
    */
   const CAPTURE = { holdMs: 2000, timeoutMs: 5000, lipGap: 0.06, jawOpen: 0.12, smileAvg: 0.2, smileOne: 0.35, blink: 0.55, lidGap: 0.13,
-    stillDeg: 6, stillPos: 0.1, settleMs: 400, minFrames: 8 };
+    stillDeg: 6, stillPos: 0.1, settleMs: 400, minFrames: 12 };
   const median = (arr) => { const a = Float64Array.from(arr).sort(); const n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2) : NaN; };
 
   // ------------------------------------------------------------------ input in either shape
@@ -295,12 +285,13 @@
       const eye = /^eye/.test(n);
       bsStats[n] = new Stat(D(0.03, BS_DEFAULT_UP[n] || 0.5, 0.5), 0, 1, eye ? BS_REST_Q_EYE : BS_REST_Q, BS_REST_CAP[n] == null ? BS_REST_CAP_DEFAULT : BS_REST_CAP[n], /^eyeLook/.test(n) ? 10 : 1);
     }
-    // The head's rest pose, place and size are NEVER taken from a saved calibration (a seed learned from another picture
-    // layout put the avatar off centre and a size too close): they are the average of the first second and a half of the
-    // session, set again by every capture, and afterwards re-centred very slowly so the avatar does not sit off centre
-    // for a whole show.
-    const head = { yaw: 0, pitch: 0, roll: 0, cx: null, cy: null, hw: null, n: 0 };
-    const HEAD_LEARN_FRAMES = 45, HEAD_TAU_POS = 40, HEAD_TAU_ROT = 90;
+    // Only an accepted, source-matched capture restores a head centre. An
+    // uncalibrated stream has a short window of eligible quiet time to learn it.
+    const freshHead = () => ({ yaw: 0, pitch: 0, roll: 0, cx: null, cy: null, hw: null, n: 0 });
+    const head = freshHead();
+    let lidSpace=0;
+    const STARTUP_S = 30, HOLD_MS = 2500, SETTLE_MS = 165, MAX_GAP_MS = 260;
+    let steady = null, hold = null, learnedS = 0, lastInput = null, captureMark = null;
     const filt = {}, raw = new Float32Array(52), geo = {};
     const fil = (key, kind) => filt[key] || (filt[key] = new OneEuro(...FILTER[kind]));
     const lid = { r: mkLid(), l: mkLid() };
@@ -311,7 +302,12 @@
     let bothShutT = -1e9;
 
     function mkLid() { return { dn: new Window(250, false), sq: new Window(250, false), open: new Window(380, true) }; }   // 380 ms: his blink plus the slow reopening after it
-    function resetFilters() { for (const k in filt) filt[k].reset(); for (const s of ['r', 'l']) { lid[s].dn.reset(); lid[s].sq.reset(); lid[s].open.reset(); } }
+    function resetFilters() {
+      for (const k in filt) filt[k].reset();
+      for (const s of ['r', 'l']) { lid[s].dn.reset(); lid[s].sq.reset(); lid[s].open.reset(); shut[s] = false; }
+      bothShutT = -1e9;
+      steady = null;
+    }
 
     /** The measurements of one frame, in the head's own frame, IOD units (person sides 'r' / 'l'). */
     function measure(inp, W, H) {
@@ -348,6 +344,30 @@
       g.gapR = eye.r.gap; g.gapL = eye.l.gap; g.lowR = eye.r.low; g.lowL = eye.l.low;
       g.irisXr = eye.r.ix; g.irisXl = eye.l.ix; g.irisY = (eye.r.iy + eye.l.iy) / 2;
       g.mouthW = Math.hypot(cr[0] - cl[0], cr[1] - cl[1]) / iod; g.mouthO = open / iod;
+      // A filtered gap can hang open for a syllable. Allow the 3D mouth
+      // to seal only when all three inner-lip pairs agree on this exposure.
+      const span = g.mouthW * iod;
+      g._seal = span >= 12 && Math.abs(iu[1] - il[1]) < span * .012 &&
+        Math.abs(pt(82)[1] - pt(87)[1]) < span * .017 &&
+        Math.abs(pt(312)[1] - pt(317)[1]) < span * .017;
+      // The named camera stream must still carry a soft syllable if a
+      // larger landmark packet drops. Use the same local mouth axes as
+      // the detailed face reader, including tilted and mirrored cameras.
+      // Keep this separate from the smoothed, calibrated mouthOpen control.
+      g._lipGap = null;
+      const left = img(61), right = img(291);
+      const lipX = right[0] - left[0], lipY = right[1] - left[1], width2 = lipX * lipX + lipY * lipY;
+      if (width2 >= 144 && Number.isFinite(width2)) {
+        const vertical = (u, v) => {
+          const a = img(u), b = img(v);
+          return ((b[1] - a[1]) * lipX - (b[0] - a[0]) * lipY) / width2;
+        };
+        const axis = vertical(2, 152);
+        const gap = (u, v) => Math.max(0, Math.sign(axis) * vertical(u, v));
+        const centre = gap(13, 14), sides = .5 * (gap(82, 87) + gap(312, 317));
+        if (Number.isFinite(axis) && Math.abs(axis) > .04 && centre <= 1 && sides <= 1)
+          g._lipGap = centre + .36 * clamp(sides - centre, -.023, .023);
+      }
       g.cornR = (cr[1] - ref) / iod; g.cornL = (cl[1] - ref) / iod;
       g.lipT = Math.max(0, (top[1] - iu[1]) + (il[1] - bot[1])) / iod; g.jawD = (nb[1] - ch[1]) / iod;
       g.mouthX = ((cr[0] + cl[0]) / 2 - nb[0]) / iod; g.upLip = (nb[1] - top[1]) / iod;
@@ -361,56 +381,226 @@
       for (const k in POSE) g[k] -= POSE[k][0] * dp + POSE[k][1] * dy;
     }
 
-    function process(faceResult, tMs, size) {
-      const inp = readInput(faceResult);
-      const t = Number(tMs) || 0;
-      if (capture && capture.t0 === null) capture.t0 = t;               // the capture's clock starts with the first frame after the call
-      if (!inp) {
-        if (lastT !== null && t - lastT > 400) { resetFilters(); lastT = null; }
-        if (capture) captureFrame(null, t, 0, 1, 1);
-        return null;
-      }
-      const W = (size && size.width) || 1, H = (size && size.height) || 1;
-      measure(inp, W, H);
-      const g = geo;
-      // one broken landmark must not reach the learned neutral or the head's rest place: such a frame is "no face"
-      let finite = Number.isFinite(g._cx) && Number.isFinite(g._cy) && Number.isFinite(g._hw) && Number.isFinite(g._yaw) && Number.isFinite(g._pitch) && Number.isFinite(g._roll);
-      if (finite) for (const k in stats) if (!Number.isFinite(g[k])) { finite = false; break; }
-      if (!finite) { if (capture) captureFrame(null, t, 0, W, H); return null; }
-      if (lastT !== null && (t - lastT > 400 || t < lastT)) resetFilters();
-      const dt = lastT === null ? 1 / 30 : clamp((t - lastT) / 1000, 0.001, 0.5);
-      lastT = t; frames++;
-      // --- raw blendshapes by MediaPipe index
-      if (inp.names) {
-        if (!bsIndex || bsIndex.length !== inp.bs.length) bsIndex = inp.bs.map((c) => (c.categoryName in MP_INDEX ? MP_INDEX[c.categoryName] : -1));
-        raw.fill(0);
-        for (let i = 0; i < inp.bs.length; i++) if (bsIndex[i] >= 0) raw[bsIndex[i]] = Number.isFinite(inp.bs[i].score) ? inp.bs[i].score : 0;
-      } else for (let i = 0; i < 52; i++) raw[i] = Number.isFinite(inp.bs[i]) ? inp.bs[i] : 0;
-
-      // --- learn: every frame into the histograms (weighted by its time); the estimates move about twice a second
-      const w = Math.min(dt, 0.1);
+    // Compare positions in head widths, not absolute picture coordinates divided
+    // by apparent size (a small change in depth otherwise looks like sideways motion).
+    function closePose(a, b, degrees, shift, scale) {
+      return Math.abs(a[0] - b[0]) <= degrees && Math.abs(a[1] - b[1]) <= degrees &&
+        Math.abs(a[2] - b[2]) <= degrees && Math.hypot(a[3] - b[3], a[4] - b[4]) <= shift * b[5] &&
+        Math.abs(a[5] / b[5] - 1) <= scale;
+    }
+    function restReason(g, auto) {
+      const C = CAPTURE;
+      // A phone is often below a desktop display. Let a steady resting
+      // pose define its own small offset. Keep the expression and motion checks.
+      const phoneFit=!auto&&capture?.phoneFit;
       const smL = raw[MP_INDEX.mouthSmileLeft], smR = raw[MP_INDEX.mouthSmileRight];
-      const smiling = (smL + smR) / 2 > CAPTURE.smileAvg || Math.max(smL, smR) > CAPTURE.smileOne;       // absolute scores: works on day one
-      for (const k in stats) if (!(smiling && SMILE_CH[k])) stats[k].add(g[k], w);
+      if (g.mouthO > (auto ? .036 : C.lipGap) || raw[MP_INDEX.jawOpen] > (auto ? .085 : C.jawOpen) ||
+          raw[MP_INDEX.mouthPucker] > .4 || raw[MP_INDEX.mouthFunnel] > .26) return 'mouth-open';
+      if ((smL + smR) / 2 > C.smileAvg || Math.max(smL, smR) > C.smileOne) return 'smiling';
+      if (Math.max(raw[MP_INDEX.eyeBlinkLeft], raw[MP_INDEX.eyeBlinkRight]) > C.blink ||
+          Math.min(g.gapR, g.gapL) < C.lidGap) return 'eyes-closed';
+      if (phoneFit && Math.abs(g._roll)>21) return 'tilt';
+      if (Math.abs(g._yaw) > (auto ? 9 : phoneFit ? 22 : 16) || Math.abs(g._pitch) > (auto || phoneFit ? 32 : 23) ||
+          Math.abs(g._roll) > (auto ? 9 : phoneFit ? 21 : 15)) return phoneFit?'pose':'off-angle';
+      if (Math.max(raw[MP_INDEX.eyeLookInLeft], raw[MP_INDEX.eyeLookInRight], raw[MP_INDEX.eyeLookOutLeft],
+            raw[MP_INDEX.eyeLookOutRight], raw[MP_INDEX.eyeLookUpLeft], raw[MP_INDEX.eyeLookUpRight],
+            raw[MP_INDEX.eyeLookDownLeft], raw[MP_INDEX.eyeLookDownRight]) > (auto ? .58 : phoneFit ? .91 : .76)) return phoneFit?'gaze':'off-angle';
+      if (Math.max(raw[MP_INDEX.browInnerUp], raw[MP_INDEX.browOuterUpLeft], raw[MP_INDEX.browOuterUpRight],
+          raw[MP_INDEX.browDownLeft], raw[MP_INDEX.browDownRight], raw[MP_INDEX.mouthFrownLeft],
+          raw[MP_INDEX.mouthFrownRight], raw[MP_INDEX.mouthPressLeft], raw[MP_INDEX.mouthPressRight]) > (auto ? .37 : .55)) return 'expression';
+      return null;
+    }
+    function quiet(g, t, W, H, auto) {
+      const pose = [g._yaw, g._pitch, g._roll, g._cx, g._cy, g._hw];
+      // Also compare with a short reference, so a slow sweep cannot pass on
+      // the strength of consecutive tiny per-frame changes.
+      if (!steady || steady.w !== W || steady.h !== H || t - steady.at > MAX_GAP_MS ||
+          !closePose(pose, steady.ref, 2.6, .044, .047) ||
+          !closePose(pose, steady.prev, 1.65 + .01 * (t - steady.at), .026 + .00014 * (t - steady.at), .04)) {
+        steady = { w: W, h: H, ref: pose, prev: pose, at: t, since: t, relaxed: null };
+      }
+      steady.at = t; steady.prev = pose;
+      const reason = restReason(g, auto);
+      if (reason) {
+        // Tolerate an ordinary blink inside the hold. A word or sustained
+        // expression needs a fresh stretch of quiet before counting again.
+        if (reason !== 'eyes-closed') steady.relaxed = null;
+        return reason;
+      }
+      if (steady.relaxed === null) steady.relaxed = t;
+      if (t - steady.relaxed < SETTLE_MS || t - steady.since < SETTLE_MS) return 'moving';
+      if (t - steady.since > 350) { steady.ref = pose; steady.since = t - SETTLE_MS; }
+      return null;
+    }
+    // A phone that stands low or high sees a calm host at a steep angle. That
+    // angle counts as rest only once the host has held it for a while, so a
+    // glance at the desk does not. During startup a longer hold somewhere else
+    // also replaces the first guess.
+    function held(pose, t) {
+      const h = hold, near = h && t - h.at <= MAX_GAP_MS && Math.abs(pose[0] - h.ref[0]) <= 4 &&
+        Math.abs(pose[1] - h.ref[1]) <= 4 && Math.abs(pose[2] - h.ref[2]) <= 4;
+      if (!near) hold = { ref: pose.slice(0, 3), since: t, at: t };
+      hold.at = t;
+      return t - hold.since >= HOLD_MS;
+    }
+    function learn(g, t, dt, W, H) {
+      if (learnedS >= STARTUP_S) return;
+      const long = held([g._yaw, g._pitch, g._roll], t);
+      if (quiet(g, t, W, H, true)) return;
+      if (!head.n && Math.abs(g._pitch) > 15 && !long) return;
+      if (head.n && !closePose([g._yaw, g._pitch, g._roll, g._cx, g._cy, g._hw],
+        [head.yaw, head.pitch, head.roll, head.cx * W, head.cy * H, head.hw * W], 4, .078, .077)) {
+        const turned = Math.max(Math.abs(g._yaw - head.yaw), Math.abs(g._pitch - head.pitch), Math.abs(g._roll - head.roll)) > 4;
+        if (!long || !turned) return;
+        Object.assign(head, freshHead()); learnedS = sinceStats = 0;
+        for (const set of [stats, bsStats]) for (const k in set) { set[k].forget(); set[k].rest = set[k].anchor.rest; }
+      }
+      const w = Math.min(dt, MAX_GAP_MS / 1000), initial = learnedS < 1.5;
+      const ap = !head.n ? 1 : 1 - Math.exp(-w / (initial ? .48 : 40));
+      const ar = !head.n ? 1 : 1 - Math.exp(-w / (initial ? .48 : 90));
+      head.yaw += (g._yaw - head.yaw) * ar; head.pitch += (g._pitch - head.pitch) * ar; head.roll += (g._roll - head.roll) * ar;
+      if (!head.n) { head.cx = g._cx / W; head.cy = g._cy / H; head.hw = g._hw / W; }
+      else { head.cx += (g._cx / W - head.cx) * ap; head.cy += (g._cy / H - head.cy) * ap; head.hw += (g._hw / W - head.hw) * ap; }
+      head.n++; learnedS += w;
+      for (const k in stats) stats[k].add(g[k], w);
       for (let i = 1; i < 52; i++) bsStats[MP_NAMES[i]].add(raw[i], w);
-      if (capture) captureFrame(g, t, dt, W, H);
-      sinceStats += dt;
-      if (sinceStats >= 0.5) {
-        const f = Math.exp(-sinceStats / MEMORY_S);
-        const ease = frames < 900 ? 0.5 : 0.15;
+      sinceStats += w;
+      if (sinceStats >= .5) {
+        const f = Math.exp(-sinceStats / MEMORY_S), ease = 1 - Math.exp(-sinceStats / (learnedS < 4 ? .72 : 3));
         for (const k in stats) { stats[k].decay(f); stats[k].refresh(ease); }
         for (const n in bsStats) { bsStats[n].decay(f); bsStats[n].refresh(ease); }
         sinceStats = 0;
       }
-      // head rest pose and place: the plain average of the first frames of the session, then a very slow re-centring
-      if (head.cx === null) { head.yaw = g._yaw; head.pitch = g._pitch; head.roll = g._roll; head.cx = g._cx / W; head.cy = g._cy / H; head.hw = g._hw / W; head.n = 1; }
-      else {
-        head.n++;
-        const learning = head.n <= HEAD_LEARN_FRAMES;
-        const ap = learning ? 1 / head.n : 1 - Math.exp(-dt / HEAD_TAU_POS), ar = learning ? 1 / head.n : 1 - Math.exp(-dt / HEAD_TAU_ROT);
-        head.yaw += (g._yaw - head.yaw) * ar; head.pitch += (g._pitch - head.pitch) * ar; head.roll += (g._roll - head.roll) * ar;
-        head.cx += (g._cx / W - head.cx) * ap; head.cy += (g._cy / H - head.cy) * ap; head.hw += (g._hw / W - head.hw) * ap;
+    }
+    // Simple phone data has no landmarks, so only the head's rest angle is
+    // learned from it. Everything else keeps the generic neutral.
+    function learnAngle(yaw, pitch, roll, t) {
+      if (captured || head.n || learnedS >= STARTUP_S || Math.abs(yaw) > 9 || Math.abs(roll) > 9 || Math.abs(pitch) > 32) { hold = null; return; }
+      const dt = hold ? Math.min(MAX_GAP_MS, Math.max(0, t - hold.at)) / 1000 : 0;
+      if (!held([yaw, pitch, roll], t)) return;
+      if (Math.max(Math.abs(yaw - head.yaw), Math.abs(pitch - head.pitch), Math.abs(roll - head.roll)) > 4) {
+        head.yaw = yaw; head.pitch = pitch; head.roll = roll; learnedS = 0;
+      } else learnedS += dt;
+    }
+    function missing(t) {
+      steady = null;
+      if (lastT !== null && t - lastT > MAX_GAP_MS) { resetFilters(); lastT = null; }
+      if (capture && t >= capture.notBefore) captureFrame(null, t, 1, 1);
+      return null;
+    }
+    // A v1 neutral stores the forward direction and the *projected* right-axis
+    // angle. Recover that orthogonal frame before measuring the current turn.
+    // Subtracting three camera angles makes a level turn lean on a tilted phone.
+    function relativeRotation(mat) {
+      const yaw = head.yaw / DEG, pitch = head.pitch / DEG, roll = head.roll / DEG;
+      const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
+      // Right projects along (cos roll, -sin roll) and is perpendicular to forward.
+      const x = Math.cos(roll) * fz, y = -Math.sin(roll) * fz, z = -Math.cos(roll) * fx + Math.sin(roll) * fy;
+      const n = Math.hypot(x, y, z), rx = x / n, ry = y / n, rz = z / n;
+      const ux = fy * rz - fz * ry, uy = fz * rx - fx * rz, uz = fx * ry - fy * rx;
+      const nx = Math.hypot(mat[0], mat[1], mat[2]), nz = Math.hypot(mat[8], mat[9], mat[10]);
+      const dot = (a, b, c, i) => a * mat[i] + b * mat[i+1] + c * mat[i+2];
+      if (!(nx >= .1 && nz >= .1 && Math.abs(dot(mat[0], mat[1], mat[2], 8)) <= .1 * nx * nz)) return null;
+      return [
+        Math.atan2(dot(rx, ry, rz, 8), dot(fx, fy, fz, 8)) * DEG,
+        Math.asin(clamp(dot(ux, uy, uz, 8) / nz, -1, 1)) * DEG,
+        -Math.atan2(dot(ux, uy, uz, 0), dot(rx, ry, rz, 0)) * DEG
+      ];
+    }
+    let relativeFrame = false;
+    function filteredRotation(mat, t, phoneHost, yaw, pitch, roll) {
+      const relative = phoneHost === true && captured && (head.yaw || head.pitch || head.roll)
+        ? relativeRotation(mat) : null;
+      if (!!relative !== relativeFrame) {
+        // The same camera can switch to a mask and back between samples.
+        for (const k of ['yaw', 'pitch', 'roll']) filt[k]?.reset();
+        relativeFrame = !!relative;
       }
+      const sx = mirror ? -1 : 1;
+      const [y, p, r] = relative || [yaw - head.yaw, pitch - head.pitch, roll - head.roll];
+      return [r2(fil('yaw', 'rot').filter(sx * y, t)), r2(fil('pitch', 'rot').filter(p, t)), r2(fil('roll', 'rot').filter(sx * r, t))];
+    }
+    // The Android tracker can deliberately send blendshapes and a head
+    // matrix without landmarks. Only opt-in masks and actors use it. Do not
+    // train the rest pose, synthesize landmarks or advance a calibration.
+    function scoreFrame(res, t, phoneHost) {
+      const items = res?.faceBlendshapes?.[0]?.categories;
+      const mat = res?.facialTransformationMatrixes?.[0]?.data;
+      if (items?.length !== 52 || res.faceLandmarks?.length) return missing(t);
+      // Android's binary wire always uses the MediaPipe name order.
+      // Reject a malformed or incomplete frame before touching the filters.
+      for (let i = 0; i < items.length; i++) {
+        const c = items[i];
+        if (c?.categoryName !== MP_NAMES[i] || !Number.isFinite(c.score) || c.score < 0 || c.score > 1)
+          return missing(t);
+      }
+      if (mat && (mat.length !== 16 || !mat.every(Number.isFinite) ||
+          Math.hypot(mat[8], mat[9], mat[10]) < .1 || Math.hypot(mat[0], mat[1], mat[2]) < .1)) return missing(t);
+      if (lastT !== null && t - lastT > MAX_GAP_MS) resetFilters();
+      lastT = t; steady = null;
+      const bs = {};
+      for (let i = 1; i < items.length; i++) {
+        const n = MP_NAMES[i], st = bsStats[n], x = items[i].score;
+        // The generic rest value plus the usual dead band would remove
+        // quiet vowels in the absence of a measured lip gap.
+        const v = n === 'jawOpen' || n === 'mouthClose'
+          ? (x - (captured ? st.rest : .013)) / .50 : st.norm(x, BS_DEAD);
+        const lid = n === 'eyeBlinkLeft' || n === 'eyeBlinkRight';
+        bs[mirror ? n : swapName(n)] = r3(clamp01(fil('score.' + n, lid ? 'lid' : 'channel').filter(clamp01(v), t)));
+      }
+      bs.tongueOut = 0;
+      let rot = [0, 0, 0];
+      if (mat) {
+        const z = Math.hypot(mat[8], mat[9], mat[10]);
+        const yaw = Math.atan2(mat[8], mat[10]) * DEG, pitch = Math.asin(clamp(mat[9] / z, -1, 1)) * DEG;
+        const roll = -Math.atan2(mat[1], mat[0]) * DEG;
+        learnAngle(yaw, pitch, roll, t);
+        rot = filteredRotation(mat, t, phoneHost, yaw, pitch, roll);
+      }
+      const gx = .5 * (bs.eyeLookInLeft + bs.eyeLookOutRight - bs.eyeLookOutLeft - bs.eyeLookInRight);
+      const gy = .5 * (bs.eyeLookUpLeft + bs.eyeLookUpRight - bs.eyeLookDownLeft - bs.eyeLookDownRight);
+      return { scoreOnly: true, hasRotation: !!mat, rot, pos: [0, 0, 1], bs, gaze: [r3(gx), r3(gy)],
+        blink: [bs.eyeBlinkLeft, bs.eyeBlinkRight], lm: {} };
+    }
+    function process(faceResult, tMs, size) {
+      captureMark = null;
+      const t = Number(tMs);
+      if (!Number.isFinite(t) || (lastInput !== null && t <= lastInput)) return null;
+      lastInput = t;
+      if (capture && capture.t0 === null) capture.t0 = t;
+      if (size?.scoreOnly === true && !capture) return scoreFrame(faceResult, t, size.phoneHost);
+      const inp = readInput(faceResult);
+      const W = size?.width ?? 1, H = size?.height ?? 1;
+      if (!inp || !Number.isFinite(W) || !Number.isFinite(H) || W <= 0 || H <= 0 ||
+          inp.lm.length < (inp.flat ? 1434 : 478) || inp.bs.length !== 52 || inp.mat.length < 16 ||
+          Math.hypot(inp.mat[8], inp.mat[9], inp.mat[10]) < .1) return missing(t);
+      measure(inp, W, H);
+      const g = geo;
+      if (!(g._hw > W * .025 && g._hw < W * 1.9) || !Number.isFinite(g._cx) || !Number.isFinite(g._cy) ||
+          !Number.isFinite(g._yaw) || !Number.isFinite(g._pitch) || !Number.isFinite(g._roll)) return missing(t);
+      for (const k in stats) if (!Number.isFinite(g[k])) return missing(t);
+      // A missing mouth / lid score is not evidence for a calm face.
+      if (inp.names && (!bsIndex || bsIndex.length !== inp.bs.length ||
+          inp.bs.some((c, i) => MP_INDEX[c.categoryName] !== bsIndex[i]))) {
+        bsIndex = inp.bs.map(c => MP_INDEX[c.categoryName]);
+        if (bsIndex.some(i => !Number.isInteger(i)) || new Set(bsIndex).size !== 52) {
+          bsIndex = null; return missing(t);
+        }
+      }
+      for (let i = 0; i < 52; i++) {
+        const v = inp.names ? inp.bs[i].score : inp.bs[i];
+        if (!Number.isFinite(v) || v < 0 || v > 1) return missing(t);
+        raw[inp.names ? bsIndex[i] : i] = v;
+      }
+      if (lastT !== null && t - lastT > MAX_GAP_MS) { resetFilters(); lastT = null; }
+      const dt = lastT === null ? 1 / 30 : clamp((t - lastT) / 1000, .001, .5);
+      lastT = t; frames++;
+      if (capture) {
+        // Frames already in flight at a redo can still animate the host.
+        // Only exposures made after the request are eligible for the hold.
+        if (t >= capture.notBefore) captureFrame(g, t, W, H);
+        if (captureMark && !capture) measure(inp, W, H); // recompute this frame against the new head
+      } else if (!captured) learn(g, t, dt, W, H);
 
       // --- sides: s = which person side is the picture's left / right, sx = sign of picture-right
       const pl = mirror ? 'l' : 'r', pr = mirror ? 'r' : 'l', sx = mirror ? -1 : 1;
@@ -434,6 +624,10 @@
       // a wink must not half-close the other eye: when one eye is clearly shut and the other's own lid gap is open, release it
       // (in his real blinks both lid gaps fall under half within a frame; in a wink the open eye's gap stays near 1)
       const ratioOf = (p) => geo[p === 'r' ? 'gapR' : 'gapL'] / Math.max(1e-4, stats[p === 'r' ? 'gapR' : 'gapL'].rest);
+      // Physical clearance from this exposure. Unlike the held open-eye
+      // range it drops immediately on a real blink or an asymmetric wink.
+      const lesser=Math.min(ratioOf('r'),ratioOf('l')),greater=Math.max(ratioOf('r'),ratioOf('l'));
+      lidSpace=r3(clamp01((lesser-.238)/.178)*clamp01((lesser/Math.max(.01,greater)-.46)/.26));
       const before = { r: closure.r, l: closure.l };
       for (const [a, b] of [['r', 'l'], ['l', 'r']]) {
         const gb = ratioOf(b);
@@ -465,6 +659,10 @@
         upperLip: Math.max(0, -N('upLip', 0.12)),
       };
       for (const k in lmv) out.lm[k] = r3(clamp(fil('lm.' + k, 'channel').filter(lmv[k], t), -1.3, 1.3));
+      // A rolled phone can leave the pose basis one update behind. The
+      // camera-space aperture must agree before we override a live vowel.
+      if (g._seal && (g._lipGap === null || g._lipGap <= .014)) out.lipSeal = true;
+      if (g._lipGap !== null) out.lipGap = Math.round(g._lipGap * 10000) / 10000;
       // held eyelid opening: 0 shut .. 1 normal .. ~1.5 wide (above normal it is scaled by his "wide" range)
       for (const [k, p] of [['eyeOpenL', pl], ['eyeOpenR', pr]]) {
         const gk = p === 'r' ? 'gapR' : 'gapL', st = stats[gk];
@@ -497,40 +695,48 @@
       out.gaze = [r3(clamp(fil('gx', 'gaze').filter(sx * gx, t), -1, 1)), r3(clamp(fil('gy', 'gaze').filter(gy, t), -1, 1))];
 
       // --- head
-      out.rot = [r2(fil('yaw', 'rot').filter(sx * (g._yaw - head.yaw), t)), r2(fil('pitch', 'rot').filter(g._pitch - head.pitch, t)), r2(fil('roll', 'rot').filter(sx * (g._roll - head.roll), t))];
-      const hwPx = head.hw * W;
-      out.pos = [r4(fil('px', 'pos').filter(sx * (g._cx - head.cx * W) / hwPx, t)), r4(fil('py', 'pos').filter(-(g._cy - head.cy * H) / hwPx, t)), r4(fil('ps', 'pos').filter(g._hw / hwPx, t))];
+      out.rot = filteredRotation(inp.mat, t, size?.phoneHost, g._yaw, g._pitch, g._roll);
+      const hwPx = head.n ? head.hw * W : g._hw;
+      out.pos = head.n ? [r4(fil('px', 'pos').filter(sx * (g._cx - head.cx * W) / hwPx, t)), r4(fil('py', 'pos').filter(-(g._cy - head.cy * H) / hwPx, t)), r4(fil('ps', 'pos').filter(g._hw / hwPx, t))] : [0, 0, 1];
       return out;
     }
 
     // ---------------------------------------------------------------- guided capture
-    /** One frame of a running capture. g = this frame's measurements, or null when there is no (usable) face. */
-    function captureFrame(g, t, dt, W, H) {
+    function restartSet(c) {
+      c.group++; c.good = c.n = 0; c.lastGood = c.contiguous = c.ref = null;
+      for (const k in c.geo) c.geo[k].length = 0;
+      for (const a of c.bs) a.length = 0;
+      for (const a of c.head) a.length = 0;
+    }
+    /** Only an uninterrupted, accepted set may become a saved neutral.
+     * A blink can pause the hold, but the time spent blinking never counts. */
+    function captureFrame(g, t, W, H) {
       const c = capture, C = CAPTURE;
-      let reason = null;
-      if (!g) reason = 'no-face';
-      else {
-        const sm = (raw[MP_INDEX.mouthSmileLeft] + raw[MP_INDEX.mouthSmileRight]) / 2, sm1 = Math.max(raw[MP_INDEX.mouthSmileLeft], raw[MP_INDEX.mouthSmileRight]);
-        if (g.mouthO > C.lipGap || raw[MP_INDEX.jawOpen] > C.jawOpen) reason = 'mouth-open';
-        else if (sm > C.smileAvg || sm1 > C.smileOne) reason = 'smiling';
-        else if (Math.max(raw[MP_INDEX.eyeBlinkLeft], raw[MP_INDEX.eyeBlinkRight]) > C.blink || Math.min(g.gapR, g.gapL) < C.lidGap) reason = 'eyes-closed';
-        else {
-          // still = within a few degrees and a tenth of a head width of where the collection started
-          const pose = [g._yaw, g._pitch, g._roll, g._cx / g._hw, g._cy / g._hw];
-          if (!c.ref) { c.ref = pose; c.movedAt = null; }
-          const off = Math.max(Math.abs(pose[0] - c.ref[0]), Math.abs(pose[1] - c.ref[1]), Math.abs(pose[2] - c.ref[2])) > C.stillDeg || Math.hypot(pose[3] - c.ref[3], pose[4] - c.ref[4]) > C.stillPos;
-          if (off) {
-            reason = 'moving';
-            if (c.movedAt === null) c.movedAt = t;
-            // he has settled somewhere else: start collecting again from there
-            else if (t - c.movedAt > C.settleMs) { c.ref = pose; c.movedAt = null; c.good = 0; c.n = 0; for (const k in c.geo) c.geo[k].length = 0; for (const a of c.bs) a.length = 0; for (const a of c.head) a.length = 0; }
-          } else c.movedAt = null;
-        }
+      if (t - c.t0 > c.timeoutMs || Date.now() - c.wall > c.timeoutMs + 1500) {
+        endCapture('rejected', 'timeout'); return;
       }
-      if (reason) { c.why[reason] = (c.why[reason] || 0) + 1; }
-      else {
-        c.n++; c.good += Math.min(100, dt * 1000);
-        for (const k in stats) c.geo[k].push(g[k]);
+      if (c.lastGood !== null && (t - c.lastGood > C.settleMs ||
+          (g && (c.w !== W || c.h !== H)))) restartSet(c);
+      const reason = g ? quiet(g, t, W, H, false) : 'no-face';
+      if (reason) {
+        c.why[reason] = (c.why[reason] || 0) + 1;
+        c.contiguous = null;
+      } else {
+        const pose = [g._yaw, g._pitch, g._roll, g._cx, g._cy, g._hw];
+        if (c.ref && !closePose(pose, c.ref, C.stillDeg, C.stillPos, .085)) restartSet(c);
+        if (!c.ref) { c.ref = pose; c.w = W; c.h = H; }
+        if (c.contiguous !== null) c.good += Math.min(MAX_GAP_MS, t - c.contiguous);
+        c.lastGoodWall = Date.now();
+        c.lastGood = c.contiguous = t;
+        c.n++;
+        captureMark = { at: t, group: c.group, n: c.n };
+        // Store uncompensated geometry. A redo can move the head baseline,
+        // so subtracting the old baseline here would imprint a false expression.
+        const dp = clamp(g._pitch - head.pitch, -25, 25) / 10, dy = clamp(g._yaw - head.yaw, -25, 25) / 10;
+        for (const k in stats) {
+          const p = POSE[k];
+          c.geo[k].push(g[k] + (p ? p[0] * dp + p[1] * dy : 0));
+        }
         for (let i = 1; i < 52; i++) c.bs[i].push(raw[i]);
         const hv = [g._yaw, g._pitch, g._roll, g._cx / W, g._cy / H, g._hw / W];
         for (let i = 0; i < 6; i++) c.head[i].push(hv[i]);
@@ -546,15 +752,24 @@
       if (c && state === 'rejected') for (const k in c.why) if (c.why[k] > most) { most = c.why[k]; why = k; }
       capStatus.state = state; capStatus.reason = reason; capStatus.why = why; capStatus.seq++;
       if (state === 'done') capStatus.progress = 1;
+      else captureMark = null;
+      steady = null;
     }
     /** The median of the accepted frames becomes his neutral, and the head's rest pose and place. */
     function finishCapture() {
-      const c = capture;
-      for (const k in stats) stats[k].setAnchor(median(c.geo[k]), null, null, 'captured');
+      const c = capture, h = c.head.map(median);
+      for (const k in stats) {
+        const p = POSE[k];
+        if (p) for (let i = 0; i < c.n; i++) {
+          const dp = clamp(c.head[1][i] - h[1], -25, 25) / 10, dy = clamp(c.head[0][i] - h[0], -25, 25) / 10;
+          c.geo[k][i] -= p[0] * dp + p[1] * dy;
+        }
+        stats[k].setAnchor(median(c.geo[k]), null, null, 'captured');
+      }
       for (let i = 1; i < 52; i++) bsStats[MP_NAMES[i]].setAnchor(median(c.bs[i]), null, null, 'captured');
-      const h = c.head.map(median);
-      head.yaw = h[0]; head.pitch = h[1]; head.roll = h[2]; head.cx = h[3]; head.cy = h[4]; head.hw = h[5]; head.n = HEAD_LEARN_FRAMES + 1;
+      head.yaw = h[0]; head.pitch = h[1]; head.roll = h[2]; head.cx = h[3]; head.cy = h[4]; head.hw = h[5]; head.n = c.n;
       captured = true; capturedAtMs = Date.now();
+      resetFilters();
       endCapture('done', null);
     }
 
@@ -562,7 +777,20 @@
 
     return {
       process,
-      setMirror(on) { mirror = !!on; },
+      lidClearance:()=>lidSpace,
+      setMirror(on) {
+        const next = !!on;
+        if (next === mirror) return;
+        mirror = next;
+        // Only these filters ingest screen-space signs or side assignments.
+        // A reflected goal looks like a very fast turn to a velocity filter.
+        // Preserve the camera-space neutral, per-eye windows, confidence and
+        // physical blendshape filters (those switch sides AFTER filtering).
+        for (const k of ['yaw', 'roll', 'gx', 'px', 'lm.mouthX',
+          'lm.browL', 'lm.browR', 'lm.browTiltL', 'lm.browTiltR',
+          'lm.squintL', 'lm.squintR', 'lm.cornerL', 'lm.cornerR',
+          'lm.eyeOpenL', 'lm.eyeOpenR']) filt[k]?.reset();
+      },
       /**
        * Starts a GUIDED capture of "his neutral face, looking straight, sitting where he sits" (calling it again restarts
        * it). Only frames that pass the checks count (a face is there, mouth closed, no smile, eyes open, head roughly
@@ -574,22 +802,38 @@
         const o = typeof opts === 'number' ? { holdMs: opts } : (opts || {});
         const holdMs = Number(o.holdMs) > 0 ? Number(o.holdMs) : CAPTURE.holdMs, timeoutMs = Number(o.timeoutMs) > 0 ? Number(o.timeoutMs) : CAPTURE.timeoutMs;
         const geoS = {}; for (const k in stats) geoS[k] = [];
-        capture = { holdMs, timeoutMs: Math.max(timeoutMs, holdMs), t0: null, wall: Date.now(), good: 0, n: 0, geo: geoS, bs: Array.from({ length: 52 }, () => []), head: Array.from({ length: 6 }, () => []), ref: null, movedAt: null, why: {} };
+        const notBefore = Number.isFinite(o.notBefore) ? o.notBefore : -Infinity;
+        steady = captureMark = null;
+        capture = { holdMs, timeoutMs: Math.max(timeoutMs, holdMs), notBefore, phoneFit:o.phoneFit===true,
+          t0: Number.isFinite(notBefore) ? notBefore : null, wall: Date.now(), good: 0, n: 0, group: 0,
+          lastGood:null, lastGoodWall:null, contiguous:null, ref:null, why:{}, geo:geoS,
+          bs: Array.from({ length: 52 }, () => []), head: Array.from({ length: 6 }, () => []) };
         capStatus.state = 'collecting'; capStatus.progress = 0; capStatus.reason = null; capStatus.why = null;
       },
       /**
        * { state: 'idle' | 'collecting' | 'done' | 'rejected', progress: 0..1 (share of holdMs of GOOD frames so far),
        *   reason: why the last frame was not accepted (collecting): 'no-face' | 'mouth-open' | 'smiling' | 'eyes-closed' |
-       *           'moving' | null, or why it ended (rejected): 'timeout',
+       *           'moving' | 'off-angle' | 'expression' | null, or why it ended (rejected): 'timeout',
        *   seq: goes up by one every time a capture ends, why: (rejected only) the check that failed most often }
        */
+      acceptedFrame() { return captureMark; },
+      cancelCapture() {
+        steady = captureMark = null;
+        if (capture) { capture = null; capStatus.state = 'idle'; capStatus.progress = 0; capStatus.reason = null; capStatus.why = null; capStatus.seq++; }
+      },
       captureStatus() {
-        // no frames at all are arriving (process is not being called): the capture still ends
+        // Keep the progress display honest even when a disconnected device
+        // stops delivering entirely. The next frame starts a fresh set.
+        if (capture && capture.lastGood !== null && Date.now() - capture.lastGoodWall > CAPTURE.settleMs) {
+          restartSet(capture); captureMark = steady = null;
+          capStatus.progress = 0; capStatus.reason ||= 'no-face';
+        }
+        // No frames at all are arriving (process is not being called): the capture still ends.
         if (capture && Date.now() - capture.wall > capture.timeoutMs + 1500) { capture.why['no-face'] = (capture.why['no-face'] || 0) + 1e6; endCapture('rejected', 'timeout'); }
         return { state: capStatus.state, progress: r3(capStatus.progress), reason: capStatus.reason, seq: capStatus.seq, why: capStatus.why };
       },
       /** captured: a guided capture is in use (made now or loaded); capturedAtMs: when (clock time) or null; samples: frames seen this session. */
-      calibrationInfo() { return { captured, capturedAtMs: captured ? capturedAtMs : null, adaptive: true, samples: frames }; },
+      calibrationInfo() { return { captured, capturedAtMs: captured ? capturedAtMs : null, adaptive: !captured && learnedS < STARTUP_S, samples: frames }; },
       get capturing() { return !!capture; },
       /** A plain object (JSON-safe) with everything learned: neutral and range per channel ([rest, up, dn, captured 0 / 1]). */
       getCalibration() {
@@ -597,27 +841,40 @@
         return { v: 1, frames, captured, capturedAtMs: captured ? capturedAtMs : null, geo: pack(stats), bs: pack(bsStats),
           head: { yaw: r2(head.yaw), pitch: r2(head.pitch), roll: r2(head.roll), cx: head.cx, cy: head.cy, hw: head.hw } };
       },
-      /**
-       * Load a saved calibration. Its flags are honoured: a CAPTURED neutral comes back as a captured one (trusted for
-       * minutes), a learned one (or the seed) as a starting point that the session outweighs in well under a minute.
-       * Nothing loaded is frozen, and the head's rest pose and place are never loaded (see `head` above).
-       */
+      /** A saved, guided rest belongs to its camera. The worker routes it
+       * before calling this method. An unlabelled legacy seed supplies only
+       * channel priors, never its old camera framing. */
       setCalibration(obj) {
-        if (!obj || obj.v !== 1) return false;
-        const was = obj.captured === true;                               // files written before the guided capture have no such flag: not trusted as captured
+        if (!obj || obj.v !== 1 || !obj.geo || !obj.bs) return false;
+        const complete = (set, src) => Object.keys(set).every(k => {
+          const v = src[k];
+          return Array.isArray(v) && v.length >= 3 && Number.isFinite(v[0]) &&
+            Number.isFinite(v[1]) && Number.isFinite(v[2]) && v[1] > 0 && v[2] > 0;
+        });
+        const h = obj.head, was = obj.captured === true && !!h && complete(stats, obj.geo) && complete(bsStats, obj.bs) &&
+          [h.yaw, h.pitch, h.roll, h.cx, h.cy, h.hw].every(Number.isFinite) &&
+          Math.abs(h.yaw) <= 25 && Math.abs(h.pitch) <= 35 && Math.abs(h.roll) <= 25 &&
+          h.cx >= 0 && h.cx <= 1 && h.cy >= 0 && h.cy <= 1 && h.hw > .025 && h.hw < 1.9;
         const unpack = (set, src) => {
           for (const k in set) {
-            const v = src && src[k];
+            const v = src[k];
             if (!Array.isArray(v) || v.length < 3 || !Number.isFinite(v[0]) || !Number.isFinite(v[1]) || !Number.isFinite(v[2])) continue;
-            set[k].setAnchor(v[0], Math.max(1e-3, v[1]), Math.max(1e-3, v[2]), was && v[3] === 1 ? 'captured' : 'loaded');
+            set[k].setAnchor(v[0], Math.max(1e-3, v[1]), Math.max(1e-3, v[2]), was ? 'captured' : 'loaded');
           }
         };
         unpack(stats, obj.geo); unpack(bsStats, obj.bs);
         captured = was; capturedAtMs = was && Number.isFinite(obj.capturedAtMs) ? obj.capturedAtMs : null;
+        Object.assign(head, was ? { yaw:h.yaw, pitch:h.pitch, roll:h.roll, cx:h.cx, cy:h.cy, hw:h.hw, n:1 } : freshHead());
+        this.reset();
         return true;
       },
-      /** Forget the filters' history (a new source, a cut in the footage). Calibration is kept; the head's rest place is learned again. */
-      reset() { resetFilters(); lastT = null; head.cx = null; head.n = 0; shut.r = shut.l = false; bothShutT = -1e9; },
+      /** Clear transient state after a cut. A parked, deliberately captured
+       * profile keeps its frame of reference when the same camera returns. */
+      reset() {
+        this.cancelCapture();
+        resetFilters(); hold = null; lastT = lastInput = bsIndex = null; sinceStats = learnedS = 0;
+        if (!captured) Object.assign(head, freshHead());
+      },
       /** For tools: the last frame's raw measurements (head frame, IOD units), raw blendshapes, the neutral in use. */
       debug() { return { geo: Object.assign({}, geo), raw: Array.from(raw), rest: Object.fromEntries(Object.keys(stats).map((k) => [k, stats[k].rest])), head: Object.assign({}, head) }; },
     };

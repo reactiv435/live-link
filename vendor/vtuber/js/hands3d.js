@@ -116,11 +116,41 @@
   function fingerTargets(hand, pose, rest, out) {
     const o = out || { curl: [0, 0, 0, 0, 0], spread: 0, vee: 0, thumbOut: 0 }, c = o.curl;
     const from = pose && POSES[pose] ? POSES[pose] : (!hand || !Array.isArray(hand.curl) || hand.curl.length < 5) ? (rest || RELAXED) : null;
-    if (from) { for (let i = 0; i < 5; i++) c[i] = from.curl[i]; o.spread = from.spread; o.vee = from.vee || 0; o.thumbOut = from.thumbOut; return o; }
+    // A snapped fist has a minimum hold time for noisy stylized hands. On
+    // a measured 07/15 hand let the actual fingers open immediately when
+    // their curls disagree with that label. This only affects the drawing.
+    const observed = hand?.whole === true && fin(hand.at) &&
+      (hand.conf ?? hand.score ?? 0) >= .62 && !hand.ambiguous &&
+      Array.isArray(hand.curl) && hand.curl.length >= 5;
+    const measured = from && observed;
+    const thumb = observed && fin(hand.thumbOut) ? clamp((hand.thumbOut-.4)/.43,0,1) : null;
+    let weight = from ? 1 : 0;
+    if (measured) {
+      let error = 0;
+      for (let i = 1; i < 5; i++) error = Math.max(error, Math.abs(liveCurl(hand.curl[i]) - from.curl[i]));
+      // Fist and thumbs-up have identical curls on the other fingers.
+      // Follow measured opposition immediately, even while the deliberate
+      // gesture recognizer is still waiting for confirmation.
+      if (pose==='fist' || pose==='thumb') {
+        const flex=liveCurl(hand.curl[0]);
+        error=Math.max(error, Math.abs(flex-from.curl[0]));
+        if(thumb!==null)error=Math.max(error,Math.abs(thumb*(1-flex)-from.thumbOut));
+      }
+      const a = clamp((.76 - error) / .4, 0, 1);
+      weight = a * a * (3 - 2 * a);
+    }
+    if (weight === 1) { for (let i = 0; i < 5; i++) c[i] = from.curl[i]; o.spread = from.spread; o.vee = from.vee || 0; o.thumbOut = from.thumbOut; return o; }
     for (let i = 0; i < 5; i++) c[i] = liveCurl(hand.curl[i]);
     const four = (c[1] + c[2] + c[3] + c[4]) / 4;
     const open = fin(hand.open) ? clamp(hand.open, 0, 1) : 1 - four;
     o.spread = lerp(-0.2, 0.9, clamp(open * (1 - four), 0, 1)); o.vee = 0; o.thumbOut = clamp(0.6 * (1 - c[0]) * (0.4 + 0.6 * four), 0, 1);
+    if (thumb!==null) o.thumbOut=lerp(o.thumbOut,thumb*(1-c[0]),clamp((four-.5)/.33,0,1));
+    if (weight > 0) {
+      for (let i = 0; i < 5; i++) c[i] = lerp(c[i], from.curl[i], weight);
+      o.spread = lerp(o.spread, from.spread, weight);
+      o.vee = from.vee * weight;
+      o.thumbOut = lerp(o.thumbOut, from.thumbOut, weight);
+    }
     return o;
   }
   /** critically damped-ish spring step (state { x, v }) */

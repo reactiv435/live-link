@@ -842,6 +842,7 @@ void main(){float d=dot(vUv,vUv); gl_FragColor=vec4(vC*exp(-d*3.5)*step(d,1.),1.
       while (S.snowAcc >= 1) { S.snowAcc--; const fa = frameAt(25 + Math.random() * 45), an = Math.random() * 6.2832, rr = (un ? fa.r + 0.6 : 2) + Math.random() * 12, w = railPoint(fa, Math.cos(an) * rr, un ? Math.sin(an) * rr : -fa.y + 0.3 + Math.random() * 5); emit(w.x, w.y, w.z, 0, un ? -0.12 : 0.3, 0, 5, 0.05 + 0.07 * Math.random(), un ? (Math.random() < 0.3 ? 1 : 0.4) : 1, (un ? 0.5 + sh : 0.9) * (0.5 + highs), un ? 3.5 : 2, 0, 0, 0.25); }
 
       // ---- a gift: the creature swims alongside under the gifter's name
+      if (a.artistCard && S.gift) { S.gift=null; S.gName.node.setEnabled(false); S.gLine.node.setEnabled(false); }
       const g = S.gift; hide(S.shark, 3); hide(S.manta, 2); hide(S.octo, 4);
       if (g) {
         g.t += dt; const D = 11, u = g.t / D, inn = sm(0, 0.18, u) * (1 - sm(0.84, 1, u)), fa = frameAt(13), sd = g.side;

@@ -1,0 +1,238 @@
+/* Local camera check. The control deck stays out of view until explicitly opened. */
+@font-face{font-family:RVHeading;src:url("../../vendor/fonts/Oxanium-Bold.woff2") format("woff2");font-weight:700;font-display:swap}
+html[data-rv-preparing] {background:#0e0c0c}
+html[data-rv-preparing] body>:not(#rvPre):not(#rvFitGuide){visibility:hidden}
+#rvPre{position:fixed;inset:0;border:0;padding:24px;width:100vw;max-width:none;height:100dvh;max-height:none;color:#fffaf6;background:radial-gradient(ellipse at 76% 3%,#540e17a6,transparent 52%),linear-gradient(154deg,#171413,#0b0a0a 80%);font:16px/1.48 "Segoe UI",Arial,sans-serif;text-align:left;overflow:auto}
+#rvPre[open]{display:grid;place-items:safe center}
+#rvPre::backdrop{background:#0e0d0c}
+#rvPre [hidden]{display:none!important}
+#rvPre .rvPreFrame{background:linear-gradient(115deg,#201d1c,#141313 75%);box-shadow:0 24px 100px #000a;border-radius:16px;border:1px solid #4a3936;width:min(920px,95vw);overflow:hidden}
+#rvPre header,#rvPre footer,#rvPre .rvPreActions{display:flex;align-items:center;gap:20px}
+#rvPre header{padding:24px 35px;border-bottom:1px solid #ffffff16}
+#rvPre header b{font:700 22px/1 RVHeading,"Segoe UI",sans-serif;letter-spacing:-.8px}
+#rvPre header span,#rvPre .rvPreMain>small{color:#ff526c}
+#rvPre header em,#rvPre header strong,#rvPre .rvPreMain>small{font:700 13px RVHeading,"Segoe UI",sans-serif;letter-spacing:2.4px}
+#rvPre header em{border-left:1px solid #544d49;padding-left:22px;color:#fff}
+#rvPre header strong{margin-left:auto;color:#d4c8bf;font-size:11px}
+#rvPre section{display:grid;grid-template-columns:minmax(200px,30%) 1fr;border-bottom:1px solid #ffffff17}
+#rvPre ol{padding:40px 26px 35px 35px;list-style:none;margin:0;background:#0002;border-right:1px solid #ffffff14}
+#rvPre li{overflow-wrap:anywhere;font-weight:600;color:#ccc3be;display:flex;gap:14px;align-items:baseline;padding:13px 0}
+#rvPre li:before{content:"";width:11px;height:11px;flex:none;border-radius:50%;background:#726c69}
+#rvPre li[data-ok=true]{color:#faf7f5}
+#rvPre li[data-ok=true]:before{background:#75e8ad;box-shadow:0 0 14px #83ffb433}
+#rvPre .rvPreMain{min-width:0;padding:44px 44px 48px;min-height:320px}
+#rvPre h1{font:700 38px/1.08 RVHeading,"Segoe UI",sans-serif;letter-spacing:-1.7px;margin:9px 0 14px;outline:none;color:#fffcf9;text-transform:none}
+#rvPre p{color:#d6d1ce;font:400 17px/1.5 "Segoe UI",Arial,sans-serif;max-width:52ch;margin:0}
+#rvPre #rvPrePicker,#rvPre #camAsk:not([hidden]),#rvPre #pwbox:not([hidden]){margin-top:18px}
+#rvPre summary{font:600 14px "Segoe UI",sans-serif;color:#e8e0dc;cursor:pointer;margin-bottom:6px}
+#rvPre button{font:600 15px/1.3 "Segoe UI",sans-serif;text-transform:none;letter-spacing:0;cursor:pointer}
+#rvPre .rvPreActions button,#rvPre #pwgo{padding:14px 22px;border-radius:7px;border:1px solid #ff4b65;color:white;background:linear-gradient(#df1839,#bb0d25);box-shadow:0 8px 24px #cf0e2522}
+#rvPre .rvPreActions{margin-top:26px}
+#rvPre footer{padding:18px 35px;justify-content:space-between}
+#rvPre footer p{font-size:14px;color:#afa6a2;max-width:60ch}
+#rvPre #rvPreSkip,#rvPre #rvPreRepeat{padding:9px 0;border:none;background:none;box-shadow:none;white-space:nowrap;color:#d2c6bf;font-size:14px}
+#rvPre button:hover{filter:brightness(1.16);text-decoration:underline}
+#rvPre button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#rvPre .row{flex-wrap:wrap}
+#rvPre #pwbox input{background:#110f0e}
+#rvPre #rvPhoneStep{margin:16px 0 4px;padding:15px 0;border-top:1px solid #ffffff17}
+#rvPre #rvPhoneAdd{border:1px solid #806664;color:#fff9f3;border-radius:7px;background:#322823;padding:11px 18px}
+#rvPre #rvPhoneStep p{margin-top:8px;font-size:14px;overflow-wrap:anywhere}
+#rvPre #rvPhoneHint{color:#ffc77d}
+#rvPre #cams button,#rvPre #camAsk button{max-width:220px;overflow-wrap:anywhere}
+#rvPre #rvPreNotice{font-size:15px;margin-top:16px;padding:10px 15px;border-left:2px solid #ffc77d;background:#2c201b;color:#ffe6bd}
+#rvPre .rvPreActions{flex-wrap:wrap;gap:12px 20px}
+#rvPre button:disabled{cursor:wait;opacity:.65}
+#rvPre header b{position:relative;display:flex;align-items:center}
+#rvPre header b:before{content:"";display:inline-block;width:32px;height:32px;margin-right:12px;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg viewBox='0 0 48 48' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cg stroke='%23ddd8d2' stroke-width='1.6'%3E%3Cellipse cx='24' cy='24' rx='21' ry='8'/%3E%3Cellipse cx='24' cy='24' rx='21' ry='8' transform='rotate(60,24,24)'/%3E%3Cellipse cx='24' cy='24' rx='21' ry='8' transform='rotate(-60,24,24)'/%3E%3C/g%3E%3Cg fill='%23fb3355'%3E%3Ccircle cx='24' cy='24' r='5'/%3E%3Ccircle cx='12' cy='7' r='2.6'/%3E%3Ccircle cx='43' cy='27' r='2.5'/%3E%3Ccircle cx='11' cy='40' r='2'/%3E%3C/g%3E%3C/svg%3E")}
+@media(max-width:760px){#rvPre{padding:10px}#rvPre header,#rvPre footer{padding:16px 20px;flex-wrap:wrap;gap:10px}#rvPre header em{display:none}#rvPre section{grid-template-columns:1fr}#rvPre ol{display:flex;gap:14px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid #ffffff12}#rvPre li{padding:4px 0;font-size:14px;gap:7px}#rvPre .rvPreMain{min-height:0;padding:22px 20px 28px}#rvPre h1{font-size:30px}#rvPre p{font-size:15px}}
+/* In the isolated fitting only. Keep the camera choice above and the
+   calibration action below the two photographed cast members. */
+#rvPre #rvPreCast{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-width:0;padding:0;margin:23px 0 0;border:none}
+#rvPre #rvPreCast legend{padding:0;margin:0 0 9px;text-transform:uppercase;letter-spacing:.16em;color:#ccc1b8;font:700 12px/1.38 RVHeading,"Segoe UI",sans-serif}
+#rvPre #rvPreCast button{position:relative;display:flex;gap:13px;align-items:center;min-width:0;min-height:62px;background:#191617;border:1px solid #665456;border-radius:6px;padding:0 23px 0 0;overflow:hidden;text-align:left;color:#e3d8d6;box-shadow:none}
+#rvPre #rvPreCast button:disabled{cursor:default}
+#rvPre #rvPreCast button:has(img[hidden]){padding-left:12px}
+#rvPre #rvPreCast button img{display:block;width:60px;height:60px;flex:none;object-fit:cover}
+#rvPre #rvPreCast button svg{flex:none;fill:none;stroke:#ff9dad;stroke-width:2.4;stroke-linejoin:round}
+#rvPre #rvPreCast button b{font:inherit}
+#rvPre #rvPreCast p{grid-column:1/-1;font-size:14px}
+#rvPre #rvPreCast button span{display:block;font:700 17px/1.27 RVHeading,"Segoe UI",sans-serif;letter-spacing:-.3px}
+#rvPre #rvPreCast small{display:block;font:700 11px/1.5 RVHeading,"Segoe UI",sans-serif;letter-spacing:.09em;color:#d1aba6}
+#rvPre #rvPreCast [aria-pressed=true]{box-shadow:inset 0 0 0 1px #ff637c;border-color:#ff637c;color:#fff5ec;background:linear-gradient(100deg,#571828,#2a1a1c)}
+#rvPre #rvPreCast [aria-pressed=true] small{color:#ff9dad}
+#rvPre #rvPreCast [aria-pressed=true]:after{position:absolute;right:12px;top:13px;content:'';width:10px;height:5px;border:solid #ffa6ae;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+#rvPre #rvPreCast + .rvPreActions{margin-top:20px}
+@media(max-width:872px){#rvPre #rvPreCast{grid-template-columns:1fr 1fr}#rvPre #rvPreCast button svg{width:48px;height:48px}#rvPre #rvPreCast button{gap:8px}#rvPre #rvPreCast button span{font-size:15px}#rvPre #rvPreCast button img{width:48px;height:48px;border-radius:4px}#rvPre #rvPreCast button{min-height:52px}}
+@media(max-width:492px){#rvPre #rvPreCast{grid-template-columns:1fr}#rvPre #rvPreCast button{min-height:46px}#rvPre #rvPreCast button img{width:44px;height:44px}#rvPre #rvPreCast button span,#rvPre #rvPreCast button span small{display:inline}#rvPre #rvPreCast button span small{margin-right:8px}}
+html body #rvFitGuide{background:#161414;border:1px solid #51413e}
+html body #rvFitGuide header{background:linear-gradient(100deg,#321016,#161515 66%);border-color:#473837}
+html body #rvFitGuide h3,html body #rvFitGuide h2{font-family:RVHeading,"Segoe UI",sans-serif}
+html body #rvFitGuide footer{background:#141312;border-color:#3b3331}
+html body #rvFitGuide .fitSteps li[data-state=current] i{background:#d8193a}
+/* Keep the phone controls under the pointer while connection labels change. */
+#rvPre:has(#rvSourceStrip){scrollbar-gutter:stable}
+#rvPre:has(#rvSourceStrip) #rvPreDetail{min-height:2.84em}
+#rvPre #rvTurnStatus{min-height:1.4em}
+#rvPre #rvPhoneStatus{min-height:2.6em}
+/* The Android source and preview stay on the host's board only. */
+#rvPre:has(#rvSourceStrip) header{padding:17px 28px}
+#rvPre:has(#rvSourceStrip) .rvPreMain{padding:25px 30px 27px}
+#rvPre:has(#rvSourceStrip) h1{font-size:clamp(26px,3.1vw,35px);margin:6px 0}
+#rvPre:has(#rvSourceStrip) .rvPreMain p{font-size:15px;line-height:1.42}
+#rvPre:has(#rvSourceStrip) ol{padding:23px 20px}
+#rvPre:has(#rvSourceStrip) li{font-size:14px;padding:7px 0;gap:10px}
+#rvPre:has(#rvSourceStrip) li:before{width:8px;height:8px}
+#rvPre #rvPickPhone{width:100%;display:flex;align-items:center;text-align:left;gap:15px;border:1px solid #c85364;background:linear-gradient(110deg,#47161f,#24181a 75%);padding:13px 16px;color:#fff9f5;box-shadow:inset 0 1px #ffdab51c;border-radius:9px;margin:17px 0 9px}
+#rvPre #rvPickPhone svg{flex:none;color:#ff8c99}
+#rvPre #rvPickPhone strong{font:700 17px/1.12 RVHeading,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+#rvPre #rvPickPhone small{display:block;font:400 14px/1.3 "Segoe UI";margin-top:4px;color:#eacfd0}
+#rvPre #rvPickPhone b{margin-left:auto;background:#cf1333;border-radius:6px;padding:9px 13px;font-size:14px}
+#rvPre #rvPickPhone[aria-pressed="true"]{border-color:#72514e;background:linear-gradient(100deg,#2f1e20,#1c1918)}
+#rvPre #rvPickPhone[aria-pressed="true"] b{background:#2d2425;border:1px solid #745355;font-weight:500;font-size:13px;padding:7px 9px}
+#rvPre #rvTrackingRoute:not([hidden]){margin:8px 0 12px}
+#rvPre #rvTrackingRoute [role=group]{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border:1px solid #4c393d;border-radius:7px;background:#100d0f}
+#rvPre #rvTrackingRoute button{min-width:0;min-height:36px;display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 3px;margin:0;color:#f7ece5;background:#241d20;border:1px solid transparent;border-radius:4px;font:700 13px/1.23 RVHeading,"Segoe UI",sans-serif;letter-spacing:0;text-transform:none;box-shadow:inset 0 1px #ffffff0d}
+#rvPre #rvTrackingRoute button[aria-pressed=true]{background:#6a2032;color:#fff;border-color:#ff778c;box-shadow:inset 0 -3px #ffb0bb}
+#rvPre #rvTrackingRoute button:enabled:hover{border-color:#ffc5a2}
+#rvPre #rvTrackingRoute button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+#rvPre #rvTrackingRoute button:disabled{opacity:.65;cursor:default}
+#rvPre #rvTrackingRoute svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#rvPre #rvTrackingRoute p#rvSourceHint{font:500 13px/1.4 "Segoe UI",sans-serif;max-width:none;color:#e4d5cf;margin:6px 1px 0}
+@media (max-width:425px){#rvPre #rvTrackingRoute button{font-size:12px;gap:3px}#rvPre #rvTrackingRoute svg{width:15px}}
+#rvPre #rvOtherCamera summary{padding:7px 2px;color:#f5dbcf}
+#rvPre #rvTurnRow{display:flex;gap:6px;margin:7px 0 5px}
+#rvPre #rvTurnRow button{min-height:32px;margin:0;line-height:1.2;border-radius:6px;border:1px solid #72514e;padding:7px 9px;font:600 13px "Segoe UI";background:#241a1c;color:#fff4ef}
+#rvPre #rvTurnRow button:is(:hover,[aria-pressed="true"]){border-color:#ef6074;background:#471925}
+#rvPre #rvTurnStatus{font:400 12px "Segoe UI";color:#e4c5bd}
+#rvPre #rvPhoneDock{padding-bottom:9px;border-bottom:1px solid #fff2;margin-bottom:8px}
+#rvPre .rvPocket{position:relative;background:#0a0909;box-shadow:0 0 0 1px #fff2 inset;display:grid;place-items:center;overflow:hidden;border-radius:8px;height:clamp(155px,32vh,259px);width:100%}
+#rvPre .rvPocket canvas{position:absolute;width:100%;height:100%;object-fit:contain;inset:0}
+#rvPre .rvPocket i{position:absolute;top:8px;left:8px;letter-spacing:.12em;color:#eee;font:700 10px RVHeading;background:#120d0fc9;padding:4px 7px;border-radius:3px}
+#rvPre #rvPhoneDock label{display:flex;gap:7px;align-items:center;font-size:13px;line-height:1.2;padding:9px 0 3px;cursor:pointer}
+#rvPre #rvPhoneDock input{width:15px;height:15px;accent-color:#e7193d;margin:0}
+#rvPre #rvOwnMsg{color:#c6b7b6;font-weight:500;font-size:13px}
+#rvPre:has(#rvSourceStrip){grid-template-columns:minmax(0,1fr)}
+#rvPre:has(#rvSourceStrip) .rvPreFrame{max-width:100%}
+#rvPre #rvOwnBlank:not([hidden]){
+  align-self:stretch;justify-self:stretch;display:flex;align-items:center;justify-content:center;gap:9px;
+  flex-direction:column;padding:20px 4px 5px;
+  background:radial-gradient(ellipse at 50% 42%,#3d1a20 0%,#170f12 63%,#0e0b0c);
+}
+#rvPre #rvOwnBlank svg{width:47px;height:34px;stroke:#e99da5;fill:none;stroke-width:1.8;stroke-linejoin:round}
+#rvPre #rvOwnMsg{color:#fff0ed;text-align:center;font:700 14px/1.15 RVHeading,"Segoe UI",sans-serif}
+#rvPre #rvTryVideo{
+  appearance:none;background:#39191f;color:white;border:1px solid #df6a7a;border-radius:5px;
+  min-height:33px;line-height:1.2;font-size:13px;padding:5px 11px
+}
+#rvPre #rvTurnRow{flex-wrap:wrap}
+#rvPre #rvOtherHelp,#rvPre #rvVideoHelp{
+  max-width:none;font:500 14px/1.4 "Segoe UI",sans-serif;color:#ddd1cc;margin-bottom:10px
+}
+#rvPre #rvVideoHelp{border-left:2px solid #ffb470;padding:3px 0 3px 10px;color:#ffe2c7}
+#rvPre #rvOtherCamera summary{overflow-wrap:anywhere}
+#rvPre #rvSourceStrip~#rvPreCast{margin-top:14px}
+#rvPre:has(#rvSourceStrip) footer{padding:13px 25px}
+@media(max-width:760px){#rvPre:has(#rvSourceStrip) ol{padding:10px 18px}#rvPre #rvPhoneDock{width:100%;display:grid;grid-template-columns:46% 1fr;gap:4px 14px;align-items:center;margin:0}#rvPre .rvPocket{grid-row:span 3;width:100%;height:138px}#rvPre:has(#rvSourceStrip) .rvPreMain{padding:17px}#rvPre #rvPickPhone{gap:9px;flex-wrap:wrap}#rvPre #rvPickPhone span{flex:1;min-width:132px}}
+
+
+/* One tactile posture strip shared by the camera check and Show. Leave
+   green for fresh measurements and keep the selected control underlined. */
+#rvPre #rvPreBody{min-width:0;border:0;padding:0;margin:17px 0 0}
+#rvPre #rvPreBody legend{padding:0;margin:0 0 7px;font:700 12px/1.4 RVHeading,"Segoe UI",sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--rv-bright,#ffbdab)}
+#rvPre #rvPreBody legend span{margin-inline-start:7px;letter-spacing:.02em;color:#ccc2bc;text-transform:none;font-weight:500}
+#rvPre #rvPreBodyHelp{font:500 13px/1.4 "Segoe UI",sans-serif;margin-top:6px;min-height:2.8em;max-width:none;color:#dfd6cf}
+#rvPre #rvPreBody+.rvPreActions{margin-top:14px}
+#shTab #rvBodyLabel{line-height:1.25;min-height:2.5em}
+#shTab #rvPosture{margin-top:4px}
+:is(#rvPre,#shTab) .rv-posture:not([hidden]){
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:stretch;
+  gap:3px;padding:3px;border-radius:7px;border:1px solid var(--rv-line,#563b3e);
+  background:var(--rv-surface,#0d0a0c);container-type:inline-size
+}
+#rvPre #rvPrePosture button,#shTab #rvPosture button{
+  position:relative;display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;
+  min-height:38px;margin:0;padding:5px 2px;border-radius:4px;border:1px solid transparent;
+  color:#e8e1df;background:var(--rv-raised,#231a1c);
+  font:650 12px/1.22 "DK Chakra Petch",Bahnschrift,"Segoe UI",sans-serif;
+  text-transform:none;letter-spacing:0;box-shadow:inset 0 1px 0 #ffffff0d;cursor:pointer
+}
+:is(#rvPre,#shTab) .rv-posture svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+#rvPre #rvPrePosture button:enabled:hover,#shTab #rvPosture button:enabled:hover{border-color:var(--rv-edge,#ffbf90);text-decoration:none}
+#rvPre #rvPrePosture button[aria-pressed=true],#shTab #rvPosture button[aria-pressed=true]{
+  color:#fff;border-color:var(--rv-accent,#ff6d81);background:var(--rv-selected,#77263a);
+  box-shadow:inset 0 -3px 0 var(--rv-bright,#ffbbc3)
+}
+#rvPre #rvPrePosture button:focus-visible,#shTab #rvPosture button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+#rvPre #rvPrePosture button:disabled,#shTab #rvPosture button:disabled{opacity:.58;cursor:default}
+@container(max-width:366px){#rvPre #rvPrePosture button{flex-direction:column;gap:2px;min-height:48px;font-size:11px}}
+@container(max-width:280px){#shTab #rvPosture button{flex-direction:column;gap:2px;min-height:48px;font-size:11px}}
+@media(max-width:405px){#rvPre #rvPrePosture{grid-template-columns:1fr 1fr;grid-auto-flow:row}}
+#rvFitGuide #rvFitFloor:not([hidden]){display:grid;gap:3px;margin:12px 0;padding:9px 0;border-block:1px solid var(--rv-line,#654944);font:500 13px/1.35 "Segoe UI",sans-serif;color:#dfd6cf}
+#rvFitGuide #rvFitFloor b{color:var(--rv-bright,#ffc793);font:700 14px/1.2 RVHeading,"Segoe UI",sans-serif}
+#rvFitGuide #rvFitFloor[data-ok=true] b{color:#8ce6c5}
+/* Same colors on the private picture and the keyed hand lamps. */
+#rvPre #rvMirrorCheck{display:grid;gap:7px;margin-top:9px;border:0;grid-template-columns:1fr}
+#rvPre #rvWristStatus{display:flex;align-items:center;justify-content:space-around;gap:12px}
+#rvPre #rvWristStatus[data-mirror=false]{flex-direction:row-reverse}
+#rvPre #rvWristStatus span{display:flex;align-items:center;gap:7px;min-width:0;color:#c8bebc;font:700 13px/1.2 RVHeading,"Segoe UI",sans-serif}
+#rvPre #rvLeftWrist{--wrist:#ffb26e}
+#rvPre #rvRightWrist{--wrist:#74e6ef}
+#rvPre #rvWristStatus span:before{content:"";width:9px;height:9px;box-sizing:border-box;border:1px solid #aa9996;border-radius:50%}
+#rvPre #rvWristStatus span[data-state=seen]{color:var(--wrist)}
+#rvPre #rvWristStatus span[data-state=seen]:before{background:var(--wrist);border-color:var(--wrist);box-shadow:0 0 7px rgb(255 221 193 / .25)}
+#rvPre #rvWristStatus span[data-state=edge]:before{border:2px dashed var(--wrist)}
+#rvPre #rvSwapWrists{width:100%;display:flex;gap:7px;align-items:center;padding:9px;border:1px solid #965260;background:linear-gradient(#3b2228,#26191c);color:#fff5ed;border-radius:6px;margin:0;font:700 13px/1.15 RVHeading,"Segoe UI",sans-serif;min-height:38px;text-transform:none}
+#rvPre #rvSwapWrists svg{color:#ff8a9a;flex:none}
+#rvPre #rvSwapWrists b{margin-left:auto;color:#ffc9b4;font:500 12px/1.25 "Segoe UI",sans-serif}
+#rvPre #rvSwapWrists:enabled:hover{border-color:#ffa294}
+#rvPre #rvSwapWrists:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#rvPre #rvMirrorHint{padding:0;margin:0;min-height:1.35em;font:500 12px/1.35 "Segoe UI",sans-serif;color:#ebdcd9;text-align:center}
+@media(min-width:761px){
+  #rvPre:has(#rvSourceStrip) .rvPreFrame{width:min(1000px,96vw)}
+  #rvPre:has(#rvSourceStrip) .rvPreFrame>section{grid-template-columns:minmax(240px,32%) 1fr}
+  #rvPre:has(#rvSourceStrip) ol{padding:16px}
+  #rvPre:has(#rvSourceStrip) .rvPocket{height:clamp(195px,35vh,330px)}
+  #rvPre:has(#rvSourceStrip) #rvTurnRow{margin:3px 0}
+}
+@media(max-width:760px){
+  #rvPre:has(#rvSourceStrip) .rvPocket{grid-row:span 4;height:200px}
+  #rvPre #rvMirrorCheck{margin-top:0}
+  #rvPre #rvMirrorHint{text-align:left}
+}
+@media(max-width:440px){
+  #rvPre #rvPhoneDock{grid-template-columns:40% minmax(0,1fr);gap:4px 10px}
+  #rvPre #rvSwapWrists{padding:6px;gap:3px}
+  #rvPre #rvSwapWrists svg{display:none}
+}
+/* Short laptop windows keep the live picture and main action in reach. */
+@media(max-height:810px) and (min-width:761px) {
+  #rvPre:has(#rvSourceStrip){padding:8px}
+  #rvPre:has(#rvSourceStrip) .rvPreFrame{overflow:clip}
+  #rvPre:has(#rvSourceStrip) .rvPreMain{padding:12px 21px 15px}
+  #rvPre:has(#rvSourceStrip) header{padding:11px 20px}
+  #rvPre:has(#rvSourceStrip) footer{padding:6px 21px}
+  #rvPre:has(#rvSourceStrip) #rvPickPhone{margin:9px 0 6px;padding:9px 13px}
+  #rvPre:has(#rvSourceStrip) :is(#rvPreCast,#rvPreBody,.rvPreActions){margin-top:9px}
+  #rvPre:has(#rvSourceStrip) .rvPreActions{position:sticky;bottom:0;z-index:3;margin:0 -6px;padding:8px 6px;background:linear-gradient(transparent,#1a1718 12%,#1a1718 100%)}
+  #rvPre:has(#rvSourceStrip) .rvPreActions button{padding:10px 17px}
+  #rvPre:has(#rvSourceStrip) button{scroll-margin-bottom:68px}
+  #rvPre:has(#rvSourceStrip) .rvPocket{height:clamp(158px,32vh,262px)}
+  #rvPre:has(#rvSourceStrip) li{padding:4px 0}
+  #rvPre:has(#rvSourceStrip) #rvMirrorHint{font-size:12px;min-height:1.45em}
+}
+/* Dec 24 evening: the check has one size and one place. Content scrolls inside it; the main keys stay at its foot. */
+@media(min-width:761px){
+  #rvPre:has(#rvSourceStrip) .rvPreFrame{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:min(1000px,96vw);height:min(880px,calc(100dvh - 48px))}
+  #rvPre:has(#rvSourceStrip) .rvPreFrame>section{min-height:0;overflow:auto;scrollbar-gutter:stable}
+  #rvPre:has(#rvSourceStrip) .rvPreMain{display:flex;flex-direction:column}
+  #rvPre:has(#rvSourceStrip) .rvPreActions{position:sticky;bottom:0;z-index:3;margin:auto -6px 0;padding:10px 6px;min-height:68px;background:linear-gradient(transparent,#1a1718 12%,#1a1718)}
+}
+@media(max-height:810px) and (min-width:761px){#rvPre:has(#rvSourceStrip) .rvPreFrame{height:calc(100dvh - 16px);overflow:hidden}}
+#rvPre:has(#rvSourceStrip) #rvPreDetail{min-height:4.26em}
+#rvPre #rvSourceHint{min-height:2.8em}
+#rvPre:has(#rvPhoneDock:not([hidden])) #rvVideoHelp{min-height:4.5em}
+#rvPre:has(#rvPhoneDock:not([hidden])) #rvVideoHelp[hidden]{display:block!important;visibility:hidden}
+#rvPre #rvPreStart{min-width:236px}
+#rvPre #rvOwnFilm{transition:opacity .25s}
+#rvPre #rvOwnFilm[data-held=true]{opacity:.55}

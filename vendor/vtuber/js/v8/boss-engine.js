@@ -34,6 +34,7 @@
 
   const DEFAULTS = {
     intro: 6,                    // s between "the fight is on" and the first missile
+    crackAt:0.5, demonAt:0.2, stall:0,
     cap: 180,                    // s: sudden death, the fuller bar wins
     maxAir: 16,                  // missiles in the air at once
     spawnEvery: 0.75,            // s between tap missiles at a steady room
@@ -75,6 +76,9 @@
     bossScale: 1, chatScale: 1,  // the two dials: everything that hurts the BOSS / CHAT is multiplied by these (1 = as tuned)
   };
 
+  // Four seconds to enter, up to 78 seconds of play and 10–11 seconds of ending.
+  // A quiet round fades without announcing a winner. Older callers keep their timing.
+  const SHOW=Object.freeze({intro:4,cap:78,stall:32,crackAt:0.66,demonAt:0.33,hit:0.012});
   function merge(a, b) {
     const o = {};
     for (const k of Object.keys(a)) o[k] = a[k] && typeof a[k] === 'object' && !Array.isArray(a[k]) ? Object.assign({}, a[k], b && b[k]) : (b && b[k] != null ? b[k] : a[k]);
@@ -91,12 +95,19 @@
     const rnd = () => { s0 = (s0 + 0x6D2B79F5) | 0; let t = Math.imul(s0 ^ (s0 >>> 15), 1 | s0); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
     let phase = 'idle', phaseAt = 0, now = null, song = false, nextId = 1;
+    let lastGift=-Infinity, lastCrowd=-Infinity;
     let ev = [];
     let bossHp = 1, chatHp = 1, bossShown = 1, chatShown = 1, stage = 'whole', bossHit = 0, bossHeal = 0, chatHit = 0, shake = 0;
     let missiles = [], strikes = [], damage = [], regions = {}, ending = null;
     // the room: taps a second (1 s buckets over 5 s), who tapped lately, and the slow "own rate" the power is measured against
     const buckets = new Float64Array(5); let bucketAt = null, rateRef = P.rateFloor, lastSeen = new Map(), tappersN = 0, tappersAt = -99;
     let pool = new Map(), poolTaps = 0, spawnAt = 0, poolHold = -99, lastFace = new Map();
+    // Session totals stay in the renderer. No names or ids go to the show log.
+    const night = new Map();
+    function nightly() {
+      return [...night.values()].sort((a,b) => b.damage - a.damage || a.name.localeCompare(b.name))
+        .slice(0, 5).map(({name, damage}) => ({name, damage}));
+    }
     let credit = new Map();      // viewer id -> { viewer, damage, taps }
     let giftOrigin = null, giftArm = 0;      // DEC 9, item 6: his gatling turret's muzzle (face units) while it can show, and how long it takes to rise and spin up
     let giftQueue = [], giftAt = -99, giftDamage = 0, rawBoss = 0, rawChat = 0;
@@ -126,6 +137,11 @@
       const v = viewerOf(e.viewer != null ? e.viewer : e.name);
       rollBuckets(t); buckets[Math.floor(t) % 5] += n;
       lastSeen.set(v.id, t);
+      // A tapping room is fighting too: two viewers within 10 s, or the crowd's unnamed taps at a real pace. One person's likes are not a crowd.
+      if (phase === 'fight') {
+        if (v.id === 'crowd' && tapRate(t) >= 3) lastCrowd = t;
+        else for (const [id, at] of lastSeen) if (id !== v.id && t - at <= 10) { lastCrowd = t; break; }
+      }
       if (phase === 'intro' || phase === 'fight') {
         // while a gift weapon is taking the place of tap missiles (see fireGift) the taps still count for the viewer, not for a missile
         if (t >= poolHold) { const p = pool.get(v.id); if (p) p.taps += n; else pool.set(v.id, { viewer: v, taps: n }); poolTaps += n; }
@@ -136,14 +152,30 @@
 
     function gift(e, t) {
       if (phase !== 'fight' || !e) return false;
+      lastGift=Number.isFinite(t)?t:now;
       const coins = Math.max(1, Number(e.coins) || 1), count = Math.max(1, Math.floor(Number(e.count) || 1)), v = viewerOf(e.viewer != null ? e.viewer : e.name);
       const kind = coins <= 9 ? 'heavy' : coins <= 199 ? 'swarm' : 'strike';
-      // the queue is short: a flood of the same gift makes the waiting one stronger instead of making a line
-      const same = giftQueue.find((g) => g.kind === kind && g.viewer.id === v.id);
-      if (same) { same.count += count; same.coins = Math.max(same.coins, coins); return true; }
-      if (giftQueue.length >= P.gift.queue) { const g = giftQueue[giftQueue.length - 1]; g.count += count; return true; }
-      giftQueue.push({ kind, viewer: v, coins, count, gift: e.gift || null, at: Number.isFinite(t) ? t : now });
       if (!credit.has(v.id)) credit.set(v.id, { viewer: v, damage: 0, taps: 0 });
+      const next = { kind, viewer: v, coins, count, members: new Map([[v.id, count]]), at: Number.isFinite(t) ? t : now };
+      // Preserve the action and every participant's share even when the room sends a rush.
+      // One slot per kind is the minimum. Collapse two matching slots if a new kind arrives.
+      function combine(a, b) {
+        for (const [id, n] of b.members) a.members.set(id, (a.members.get(id) || 0) + n);
+        a.count += b.count;
+        a.coins = Math.max(a.coins, b.coins);
+        if (a.members.size > 1) a.viewer = { id: 'crowd', name: 'Room', avatar: null, group: true };
+        return true;
+      }
+      const same = giftQueue.find(g => g.kind === kind && g.members.has(v.id));
+      if (same) return combine(same, next);
+      if (giftQueue.length >= Math.max(3, P.gift.queue)) {
+        const match = giftQueue.findLast(g => g.kind === kind);
+        if (match) return combine(match, next);
+        const last = giftQueue.findLastIndex((g,i) => giftQueue.findIndex(h => h.kind === g.kind) !== i);
+        const removed = giftQueue.splice(last, 1)[0];
+        combine(giftQueue.find(g => g.kind === removed.kind), removed);
+      }
+      giftQueue.push(next);
       return true;
     }
 
@@ -151,7 +183,7 @@
       now = t;
       if (phase !== 'idle') { push({ type: 'refused', reason: 'busy' }); return false; }
       if (song && !duringSong) { push({ type: 'refused', reason: 'song' }); return false; }
-      phase = 'intro'; phaseAt = t;
+      phase = 'intro'; phaseAt = t; lastGift=lastCrowd=-Infinity;
       bossHp = chatHp = bossShown = chatShown = 1; stage = 'whole'; bossHit = bossHeal = chatHit = shake = 0;
       missiles = []; strikes = []; damage = []; resetRegions(); ending = null;
       pool = new Map(); poolTaps = 0; lastFace = new Map(); credit = new Map(); giftQueue = []; giftDamage = 0; giftAt = -99; rawBoss = rawChat = 0; poolHold = -99;
@@ -169,6 +201,7 @@
     }
 
     function finish(winner, reason, finalBlow) {
+      if (finalBlow && finalBlow.group) finalBlow = null;
       const length = phase === 'fight' ? now - fightAt : 0;
       phase = 'ending'; phaseAt = now;
       const t3 = top3();
@@ -197,14 +230,24 @@
       d *= P.bossScale; rawBoss += d;
       bossHp = Math.max(0, bossHp - d * balance(1) * (1 - P.band / 2 + P.band * bossHp) * clamp(1 + P.rubber * (bossHp - chatHp), 0.55, 1.6)); bossHit = 1; shake = Math.min(1, shake + 0.25 + d * 6);
       // who did it: the taps this missile carried, share by share
-      if (m && m.shares) for (const sh of m.shares) { const c = credit.get(sh.id); if (c) c.damage += (before - bossHp) * sh.k; }
+      if (m && m.shares) for (const sh of m.shares) {
+        const c = credit.get(sh.id);
+        if (!c) continue;
+        const part = (before - bossHp) * sh.k;
+        c.damage += part;
+        if (part > 0 && sh.id !== 'crowd' && c.viewer.name !== 'viewer') {
+          const total = night.get(sh.id);
+          if (total) { total.damage += part; total.name = c.viewer.name; }
+          else night.set(sh.id, { name: c.viewer.name, damage: part });
+        }
+      }
       if (pos) {
         damage.push({ pos: [pos[0], pos[1], pos[2]], r, spot, t0: now, by: m && m.viewer ? m.viewer.id : null });
         if (damage.length > 48) mergeHoles();
         if (spot in regions) regions[spot] = Math.min(1, regions[spot] + r * r * 2.2);
       }
-      if (stage === 'whole' && bossHp <= 0.5) { stage = 'cracked'; push({ type: 'stage', stage }); }
-      if (stage !== 'demon' && bossHp <= 0.2) { stage = 'demon'; push({ type: 'stage', stage }); }
+      if (stage === 'whole' && bossHp <= P.crackAt) { stage = 'cracked'; push({ type: 'stage', stage }); }
+      if (stage !== 'demon' && bossHp <= P.demonAt) { stage = 'demon'; push({ type: 'stage', stage }); }
       return before - bossHp;
     }
     function mergeHoles() {
@@ -253,7 +296,7 @@
 
     function fireGift() {
       const g = giftQueue.shift(), G = P.gift, extra = Math.min(2, (g.count - 1) * 0.25);
-      const shares = [{ id: g.viewer.id, k: 1 }];
+      const shares = Array.from(g.members, ([id, n]) => ({ id, k: n / g.count }));
       push({ type: 'gift-weapon', kind: g.kind, viewer: g.viewer });
       // A gift weapon flies INSTEAD of tap missiles of the same weight, not on top of them: the tap missiles pause for as
       // long as it takes the room to throw that much. So a room full of gifts gets heavier, stranger missiles and the gifter
@@ -345,6 +388,9 @@
         if (t - phaseAt >= P.intro) { phase = 'fight'; phaseAt = fightAt = t; spawnAt = t; giftAt = t; push({ type: 'fight-start', tapRate: rate }); }
       }
 
+      if(phase==='fight' && P.stall>0 && t-Math.max(fightAt,lastGift,lastCrowd)>=P.stall && !giftQueue.length && !strikes.length){
+        finish(null,'quiet',null);
+      }
       if (phase === 'fight') {
         const ft = t - fightAt;
         // the room's own rate, in the log domain (a room ten times as loud is ten times, not "plus a lot")
@@ -514,8 +560,34 @@
       giftArm = ok ? clamp(Number(arm) || 0, 0, 5) : 0;
       return ok;
     }
-    return { giftFrom, step, start, stop, tap, gift, special: specialMove, swat, setSongPlaying, setDuringSong(v) { duringSong = !!v; }, get duringSong() { return duringSong; }, get songPlaying() { return song; }, get phase() { return phase; }, params: P, debug: () => ({ rateRef, poolTaps, giftDamage, rawBoss, rawChat, handicap: [balance(1), balance(-1)] }) };
+    // Dec 25: the host changed the face, mask or host in the middle of a fight. The whole fight moves to the engine of the new
+    // picture and goes on where it stopped: bars, taps, gifts waiting, top 3. This engine is then empty.
+    function handOff() {
+      const o = { now, phase, phaseAt, fightAt, lastGift, lastCrowd, bossHp, chatHp, bossShown, chatShown, stage, missiles, strikes, damage, regions, ending, rateRef, lastSeen, pool, poolTaps, spawnAt, poolHold, lastFace, night: new Map(night), credit, giftQueue, giftAt, giftDamage, rawBoss, rawChat, special, volleys, nextId };
+      phase = 'idle'; ending = null; missiles = []; strikes = []; damage = []; volleys = []; giftQueue = []; resetRegions(); night.clear();
+      pool = new Map(); poolTaps = 0; credit = new Map(); lastSeen = new Map(); lastFace = new Map(); bossHp = chatHp = bossShown = chatShown = 1; stage = 'whole'; ev = [];
+      return o;
+    }
+    function takeOver(o, t) {
+      if (!o) return false;
+      for (const [id, n] of o.night) { const mine = night.get(id); if (mine) { mine.damage += n.damage; mine.name = n.name; } else night.set(id, n); }
+      if (phase !== 'idle' || o.phase === 'idle' || o.now == null) return false;
+      const d = t - o.now, at = (list, ...keys) => { for (const x of list) for (const k of keys) if (Number.isFinite(x[k])) x[k] += d; return list; };
+      now = t; phase = o.phase; phaseAt = o.phaseAt + d; fightAt = o.fightAt + d; lastGift = o.lastGift + d; lastCrowd = o.lastCrowd + d;
+      ({ bossHp, chatHp, bossShown, chatShown, stage, regions, rateRef, pool, poolTaps, credit, giftDamage, rawBoss, rawChat } = o);
+      nextId = Math.max(nextId, o.nextId); ending = o.ending && at([o.ending], 'at')[0];
+      missiles = at(o.missiles, 'at'); strikes = at(o.strikes, 'at'); damage = at(o.damage, 't0'); volleys = at(o.volleys, 'at', 'land'); giftQueue = at(o.giftQueue, 'at');
+      spawnAt = o.spawnAt + d; poolHold = o.poolHold + d; giftAt = o.giftAt + d;
+      lastSeen = new Map([...o.lastSeen].map(([id, v]) => [id, v + d])); lastFace = new Map([...o.lastFace].map(([id, v]) => [id, v + d]));
+      special = at([o.special], 'at', 'fire', 'goo', 'blast', 'laser', 'mouth', 'hyper')[0];
+      buckets.fill(0); bucketAt = Math.floor(t); ev = []; bossHit = bossHeal = chatHit = shake = 0;
+      laserAt = slowUntil = swatAt = -99; laserTo = laserTarget = lastShock = lastScream = null; laserAuto = wasEating = false; eatCount = 0;
+      return true;
+    }
+    /** a fight that waited too long for its host ends with a result: the fuller bar wins, the top 3 are thanked */
+    function settle(t) { now = t; if (phase === 'fight') finish(bossHp >= chatHp ? 'boss' : 'chat', 'time', null); else if (phase === 'intro') finish(null, 'stopped', null); }
+    return { nightly, handOff, takeOver, settle, giftFrom, step, start, stop, tap, gift, special: specialMove, swat, setSongPlaying, setDuringSong(v) { duringSong = !!v; }, get duringSong() { return duringSong; }, get songPlaying() { return song; }, get phase() { return phase; }, params: P, debug: () => ({ rateRef, poolTaps, giftDamage, rawBoss, rawChat, handicap: [balance(1), balance(-1)] }) };
   }
 
-  return { create, SPOTS, DEFAULTS };
+  return { create, SPOTS, DEFAULTS, SHOW };
 });

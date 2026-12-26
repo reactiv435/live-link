@@ -1,17 +1,16 @@
-// V9 CAMERA MODE ("effects only", V9-PHASE2-SHOW.md item 1): his REAL camera is the picture. The Mask draws no face and
-// no background; this file draws only what viewers send (gift missiles and their explosions, the lock-on, taps, chat
-// streaks, follow / share rings, the big gifts) on a SEE-THROUGH 2D canvas, aimed at and landing on his tracked real
-// face: its place in the picture, its size (= his distance), its turn.
-// Pure UMD, no network. It reads the same numbers the Mask already has (mask-core.js: the pose fit, the eyes, the lip
-// line; mask-fx.js: sample(t)), so every event that works on the Mask works here, with the same timing and sounds.
+// Real camera. The public transparent canvas carries intentional actions
+// and gifts only. Chat, taps and follows have no cosmetic effect on a face.
+// Align is composited solely into the host's private preview in mask-page.js.
+// Event timing, sounds and viewer names still use the ordinary Mask state.
 //
 //   const cam = VTMaskCam.create();
 //   cam.layer(canvas)                         the see-through 2D canvas the page puts over everything (never flipped)
 //   cam.set(true | false, t)                  camera mode on / off; a 0.9 s fade either way, never a cut
 //   cam.k(t)                                  0 (the Mask) .. 1 (camera mode); the page fades the Mask's canvas with 1 - k
 //   cam.align({ flip, dx, dy, zoom, crop })   how the tracked picture sits in this page (see mapper below); remembered by the app
-//   cam.showAlign(t, seconds = 8)             the Align helper: a thin outline on his tracked face, to compare with the camera
-//   cam.face(lm, picW, picH)                  the tracker's raw landmarks (for the outline only)
+//   cam.showAlign(t, seconds = 8)             request private registration marks
+//   cam.alignPlate(t, w, h)                   host preview overlay or null
+//   cam.face(lm, picW, picH)                  measured iris and registration points
 //   cam.frame(t, { core, fx, pic })           once per drawn frame (mask-live.js calls it); returns k
 //   cam.anchor()                              where his face is on the page right now: { x, y, unit (px between his eyes),
 //                                             R, rx, ry (the head's half size, px), top (y above the head) } or null:
@@ -39,9 +38,6 @@
   const ease = (k) => k * k * (3 - 2 * k);
   const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
   const CHROME = [0.86, 0.84, 0.82], CRIMSON = [1.0, 0.16, 0.10], GOLD = [1.0, 0.62, 0.16], WHITE = [1.0, 0.95, 0.9];
-  // MediaPipe's face mesh: the oval, the eyes, the outer lips (for the Align outline)
-  const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
-  const EYE_A = [33, 160, 158, 133, 153, 144], EYE_B = [362, 385, 387, 263, 373, 380], LIPS = [61, 40, 37, 0, 267, 270, 291, 321, 314, 17, 84, 91];
   const DEFAULT_ALIGN = { flip: false, dx: 0, dy: 0, zoom: 1, crop: null, names: 0 };
 
   /** a saved / sent alignment, made safe: { flip, dx, dy (parts of the page, -0.5..0.5), zoom (0.5..2), crop: [x0, y0, x1, y1] | null } */
@@ -141,10 +137,22 @@
       return k;
     }
 
+    // The built-in phone video already fills this page with a centered cover
+    // crop. Saved alignment belongs to the separate OBS camera item.
+    const loc = root.location, phonePage = ['127.0.0.1:18791', '127.0.0.1:8797'].includes(loc?.host) &&
+      loc.pathname === '/avatar.html' && /^\?oneclick=1&run=[a-f0-9]{64}$/.test(loc.search);
+    function pictureMap(picW, picH) {
+      const embedded = phonePage && root.__phoneCamHost?.active?.() && root.__phoneBg?.()?.live;
+      // The picture this page draws itself is cropped, turned and mirrored by js/v9/camera-view.js: use its own numbers.
+      const shown = root.__phoneBg?.()?.live && root.RVCameraView?.overlay?.(picW, picH, canvas.width, canvas.height);
+      if (shown) return shown;
+      return mapper({ picW, picH, pageW: canvas.width, pageH: canvas.height, ...(embedded ? DEFAULT_ALIGN : al) });
+    }
+
     // ---- where his face is on the page
     function anchorOf(core, pic) {
       const P = core.pose, R = P.Rabs || P.R, W = canvas.width, H = canvas.height;
-      const M = mapper({ picW: pic.width, picH: pic.height, pageW: W, pageH: H, flip: al.flip, dx: al.dx, dy: al.dy, zoom: al.zoom, crop: al.crop });
+      const M = pictureMap(pic.width, pic.height);
       const s = P.size * pic.height, ox = P.x * pic.height / 2, oy = P.y * pic.height / 2, unit = s * M.s;
       /** a point of his head (mask-core's head space: 1 = between his eyes, x picture right, y up, z toward the camera) -> page pixels */
       const proj = (p) => {
@@ -173,23 +181,18 @@
       }
       return q;
     }
-    /** a circle that lies on his face (round `c`, head space) or round his head, as it looks from the camera: it turns with him */
-    function loop(c, rx, ry, n = 44, a0 = 0, a1 = Math.PI * 2) {
-      const pts = [];
-      for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; pts.push(A.proj([c[0] + Math.cos(a) * rx, c[1] + Math.sin(a) * ry, c[2]])); }
-      return pts;
-    }
-    const around = (r, n) => loop(A.HC, 1.2 * r, 1.55 * r, n);
-
     // ---- the effects
     function missiles(fx, kf) {
       const W = A.W, H = A.H;
       for (const m of fx.missiles) {
-        const gift = m.size >= 1, tg = A.proj(safe(m.target)), top = m.start[1] > 3.55, side = (m.start[0] < 0 ? -1 : 1) * A.sx;
+        // The shared Mask timeline also contains 0.6-size chat chips.
+        // Its smallest gift is 1.15. Do not let chat write real-camera pixels.
+        if (!(m.size >= 1)) continue;
+        const tg = A.proj(safe(m.target)), top = m.start[1] > 3.55, side = (m.start[0] < 0 ? -1 : 1) * A.sx;
         const s0 = top ? [W / 2 + clamp(m.start[0] / 2, -1, 1) * 0.45 * W, -0.06 * H] : [side < 0 ? -0.08 * W : 1.08 * W, clamp(tg[1] - (m.start[1] - 0.6) * 0.20 * H, 0.04 * H, 0.9 * H)];
         const c0 = [(s0[0] + tg[0]) / 2, Math.min(s0[1], tg[1]) - (0.06 + 0.16 * m.seed) * H];
         const at = (u) => { const e = Math.pow(clamp(u, 0, 1), 1.55), a = (1 - e) * (1 - e), b = 2 * e * (1 - e), c = e * e; return [a * s0[0] + b * c0[0] + c * tg[0], a * s0[1] + b * c0[1] + c * tg[1], e]; };
-        const base = A.unit * 0.20 * Math.sqrt(m.size), N = gift ? (fx.missiles.length > 8 ? 8 : 12) : 6, after = Math.max(0, m.u - 1);
+        const base = A.unit * 0.20 * Math.sqrt(m.size), N = fx.missiles.length > 8 ? 8 : 12, after = Math.max(0, m.u - 1);
         for (let j = N; j >= 1; j--) {                                     // the tail: where it has been, in the gift's colour, burning out after it lands
           const u = m.u - j * 0.032; if (u <= 0 || u >= 1) continue;
           const p = at(u), f = 1 - j / (N + 1);
@@ -203,25 +206,25 @@
       }
     }
     function bursts(fx, kf) {
-      let live = 0; for (const b of fx.bursts) if (b.age < 0.16) live++;
+      let live = 0; for (const b of fx.bursts) if (b.blast > 0 && b.age < 0.16) live++;
       const share = 1 / Math.sqrt(Math.max(1, live));
       for (const b of fx.bursts) {
-        const hp = safe(b.pos), c = A.proj(hp), U = A.unit, sz = Math.sqrt(b.size || 1), blast = b.blast > 0, age = b.age;
+        if (!(b.blast > 0)) continue;
+        const c = A.proj(safe(b.pos)), U = A.unit, sz = Math.sqrt(b.size || 1), age = b.age;
         // the flash: 5 frames at most, no wider than his face however big the gift, and shared out when many land at once (never a white-out)
-        if (age < 0.16) { const q = age / 0.16, fr = Math.min(1.15, (0.22 + 0.75 * q) * sz * (blast ? 1 : 0.55)); spr(c[0], c[1], U * fr, mix(b.col, WHITE, 0.4), kf * (1 - q) * (1 - q) * 0.6 * share, age, 'flash'); spr(c[0], c[1], U * Math.min(0.4, (0.10 + 0.25 * q) * sz), WHITE, kf * (1 - q) * 0.6 * share, age, 'flash'); }
-        if (blast && age < 0.42 && (live <= 3 || b.size >= 3)) { /* a salvo landing together: one ring, the big one's, not a dozen over his eyes */ const q = age / 0.42, r = (0.12 + 0.95 * q) * sz * 0.8; line(loop(hp, r, r, 30), mix(b.col, WHITE, 0.3), kf * (1 - q) * (1 - q) * 0.9, Math.max(1.2, U * 0.035 * (1 - q)), age, 'shock', true); }
-        const n = blast ? Math.round(Math.min(40, 14 + 9 * b.size) * (live > 4 ? 0.5 : 1)) : 5;
+        if (age < 0.16) { const q = age / 0.16, fr = Math.min(1.15, (0.22 + 0.75 * q) * sz); spr(c[0], c[1], U * fr, mix(b.col, WHITE, 0.4), kf * (1 - q) * (1 - q) * 0.6 * share, age, 'flash'); spr(c[0], c[1], U * Math.min(0.4, (0.10 + 0.25 * q) * sz), WHITE, kf * (1 - q) * 0.6 * share, age, 'flash'); }
+        const n = Math.round(Math.min(40, 14 + 9 * b.size) * (live > 4 ? 0.5 : 1));
         for (let i = 0; i < n; i++) {                                      // sparks: out fast, slowing, a little gravity, gone in under a second
-          const h1 = hash(b.seed * 97 + i * 1.7), h2 = hash(b.seed * 31 + i * 5.3), h3 = hash(b.seed * 53 + i * 9.1), life = (blast ? 0.42 : 0.26) + 0.5 * h3 * (blast ? 1 : 0.2);
+          const h1 = hash(b.seed * 97 + i * 1.7), h2 = hash(b.seed * 31 + i * 5.3), h3 = hash(b.seed * 53 + i * 9.1), life = 0.42 + 0.5 * h3;
           if (age >= life) continue;
-          const ang = h1 * Math.PI * 2, sp = (0.7 + 1.9 * h2) * sz * (blast ? 1 : 0.5), d = U * sp * (1 - Math.exp(-age * 4.2)), q = 1 - age / life;
+          const ang = h1 * Math.PI * 2, sp = (0.7 + 1.9 * h2) * sz, d = U * sp * (1 - Math.exp(-age * 4.2)), q = 1 - age / life;
           const x = c[0] + Math.cos(ang) * d, y = c[1] + Math.sin(ang) * d * 0.9 + U * 1.5 * age * age;
           spr(x, y, U * (0.035 + 0.05 * h3) * (0.6 + sz * 0.4), i % 3 ? b.col : WHITE, kf * q * q * 0.95, age, 'spark');
           if (live > 4) continue;
           const d2 = U * sp * (1 - Math.exp(-Math.max(0, age - 0.035) * 4.2));
           spr(c[0] + Math.cos(ang) * d2, c[1] + Math.sin(ang) * d2 * 0.9 + U * 1.5 * age * age, U * 0.03, b.col, kf * q * q * 0.5, age, 'spark');
         }
-        if (blast && age < 1.5) {                                          // embers: they leave the face and rise round it
+        if (age < 1.5) {                                          // embers: they leave the face and rise round it
           const ne = Math.round(4 + 3 * b.size);
           for (let i = 0; i < ne; i++) {
             const h1 = hash(b.seed * 11 + i * 3.3), h2 = hash(b.seed * 71 + i * 7.7), life = 0.8 + 0.7 * h2; if (age >= life) continue;
@@ -233,16 +236,10 @@
     }
     function lockOn(fx, kf) {
       const L = fx.lock; if (!L) return;
-      const r = 1.22 + Math.max(0, L.r - 0.55) * 0.75, a = kf * L.a, U = A.unit;      // the ring closes ROUND his head, never over his eyes
-      // a targeting reticle in the house colours (crimson ring, chrome ticks and corner brackets): this becomes the boss fight's target
-      line(around(r, 52), CRIMSON, a * 0.9, Math.max(1.4, U * 0.024), 1, 'lock', true);
-      line(around(r + 0.10, 52), CHROME, a * 0.35, Math.max(1, U * 0.012), 1, 'lock', true);
+      const r=1.22+Math.max(0,L.r-.55)*.75,a=kf*L.a,U=A.unit;
+      // Keep just the short corner marks for a deliberate game action.
       const bx = 1.2 * (r + 0.42), by = 1.55 * (r + 0.42), bl = 0.34;
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line([A.proj([A.HC[0] + sx * bx, A.HC[1] + sy * (by - bl * 1.55), 0]), A.proj([A.HC[0] + sx * bx, A.HC[1] + sy * by, 0]), A.proj([A.HC[0] + sx * (bx - bl * 1.2), A.HC[1] + sy * by, 0])], CHROME, a, Math.max(1.6, U * 0.03), 1, 'lock');
-      for (let i = 0; i < 4; i++) {                                        // four ticks, turning in
-        const ang = i * Math.PI / 2 + (L.r - 0.55) * 1.4, ca = Math.cos(ang), sa = Math.sin(ang);
-        line([A.proj([A.HC[0] + ca * 1.2 * (r - 0.10), A.HC[1] + sa * 1.55 * (r - 0.10), 0]), A.proj([A.HC[0] + ca * 1.2 * (r + 0.24), A.HC[1] + sa * 1.55 * (r + 0.24), 0])], CHROME, a, Math.max(1.5, U * 0.03), 1, 'lock');
-      }
     }
     function glints(fx, kf) {
       for (const g of fx.glints) {                                         // a hard point of light at the EDGE of the picture: something is coming from there
@@ -251,42 +248,17 @@
         line([[x - r * 4.5, y], [x + r * 4.5, y]], g.col, a * 0.8, 1.4, 1, 'glint'); line([[x, y - r * 2.2], [x, y + r * 2.2]], g.col, a * 0.6, 1.2, 1, 'glint');
       }
     }
-    function aura(fx, kf, t) {
-      const U = A.unit;
-      if (fx.brace > 0.02) {                                               // the second before a big gift: light gathers round his head
-        const b = fx.brace; line(around(2.3 - 0.75 * b, 52), WHITE, kf * b * 0.55, Math.max(1.2, U * 0.02), 1, 'brace', true);
-        for (let i = 0; i < 18; i++) { const h = hash(i * 3.1), ph = (t * (0.9 + h) + h * 7) % 1, ang = h * 6.283 + i, r = 3.0 - 1.5 * ph, p = A.proj([A.HC[0] + Math.cos(ang) * 1.2 * r, A.HC[1] + Math.sin(ang) * 1.55 * r, 0]); spr(p[0], p[1], U * 0.05, GOLD, kf * b * ph * 0.9, 1, 'brace'); }
-      }
-      if (fx.pulse > 0.03 || fx.streak > 0.03) {                           // taps: his outline answers; a streak of taps makes it glow
-        const p = Math.min(1.6, fx.pulse), s = fx.streak;
-        line(around(1.02 + 0.05 * p, 52), mix(CRIMSON, GOLD, s), kf * Math.min(0.6, 0.30 * p + 0.4 * s), Math.max(1.2, U * (0.014 + 0.02 * s)), 1, 'tap', true);
-      }
-      for (let i = 0; i < 6; i++) {                                        // each batch of taps: a glint on the rim of his face, a short ripple along it
-        const age = fx.taps[i * 4 + 3]; if (!(age < 0.7)) continue;
-        const ang = Math.atan2(fx.taps[i * 4 + 1] + 0.35, fx.taps[i * 4] || 0.01) + i, q = age / 0.7, p = A.proj([A.HC[0] + Math.cos(ang) * 1.2 * 1.04, A.HC[1] + Math.sin(ang) * 1.55 * 1.04, 0]);
-        spr(p[0], p[1], U * (0.10 + 0.25 * q), GOLD, kf * (1 - q) * (1 - q), 1, 'tap'); spr(p[0], p[1], U * 0.07, WHITE, kf * (1 - q), 1, 'tap');
-        line(loop(A.HC, 1.2 * 1.04, 1.55 * 1.04, 10, ang - 0.25 - q * 0.6, ang + 0.25 + q * 0.6), GOLD, kf * (1 - q) * 0.8, Math.max(1.2, U * 0.025), 1, 'tap');
-      }
-      if (fx.ring[1] > 0 && fx.ring[0] < 1.2) {                            // a follow, a share, a big gift: a ring leaves his outline and runs out
-        const q = fx.ring[0] / 1.2; line(around(1.15 + 3.4 * q * (0.6 + 0.4 * fx.ring[1]), 60), fx.ringCol, kf * (1 - q) * (1 - q) * 0.9, Math.max(1.5, U * 0.05 * (1 - q)), 1, 'ring', true);
-      }
-      if (fx.scale > 1.02) {                                               // the "grow" gift: he cannot grow, so the light round him does: rays and rising embers
-        const g = clamp((fx.scale - 1) / 0.45, 0, 1.3);
-        line(around(1.12 + 0.25 * g, 52), GOLD, kf * 0.7 * Math.min(1, g), Math.max(1.5, U * 0.03), 1, 'grow', true);
-        for (let i = 0; i < 26; i++) {
-          const h = hash(i * 7.3), ang = i / 26 * 6.283 + 0.1 * Math.sin(t * 3 + i), fl = 0.6 + 0.4 * Math.sin(t * 9 + h * 20), r0 = 1.2 + 0.25 * g, r1 = r0 + g * (0.5 + 1.1 * h) * fl;
-          line([A.proj([A.HC[0] + Math.cos(ang) * 1.2 * r0, A.HC[1] + Math.sin(ang) * 1.55 * r0, 0]), A.proj([A.HC[0] + Math.cos(ang) * 1.2 * r1, A.HC[1] + Math.sin(ang) * 1.55 * r1, 0])], i % 3 ? GOLD : WHITE, kf * 0.5 * Math.min(1, g) * fl, Math.max(1.2, U * 0.022), 1, 'grow');
-          const ph = (t * (0.35 + 0.3 * h) + h) % 1, ex = A.x + (h - 0.5) * 2 * A.rx * 1.5, ey = A.y + A.ry * (1.1 - 2.9 * ph);
-          spr(ex, ey, U * 0.05, i % 2 ? GOLD : CRIMSON, kf * Math.min(1, g) * Math.sin(Math.PI * ph) * 0.85 * (Math.abs(ex - A.x) > A.rx * 0.95 || ey < A.top ? 1 : 0), 1, 'grow');
-        }
-      }
-      if (fx.shatter > 0.04) {                                             // the biggest gift: a detonation thrown out from his outline; the sparks are pulled back as it cools
-        const sh = fx.shatter, heat = fx.rainbow, col = heat > 0.5 ? mix(GOLD, WHITE, (heat - 0.5) * 2) : mix(CRIMSON, GOLD, heat * 2);
-        for (let i = 0; i < 64; i++) {
-          const h1 = hash(i * 1.37), h2 = hash(i * 4.91), ang = h1 * 6.283, r = 1.3 + sh * (0.6 + 2.6 * h2), p = A.proj([A.HC[0] + Math.cos(ang) * 1.2 * r, A.HC[1] + Math.sin(ang) * 1.55 * r, 0]);
-          spr(p[0], p[1], U * (0.04 + 0.07 * h2), i % 4 ? col : WHITE, kf * Math.min(0.8, sh * 1.2) * (0.5 + 0.5 * h1), 1, 'shatter');
-        }
-        line(around(1.2 + 0.5 * sh, 52), col, kf * Math.min(0.9, sh), Math.max(1.5, U * 0.04), 1, 'shatter', true);
+    // A deliberate large gift can light the sides of the shot. No particles
+    // orbit the host, even during busy chat or a sustained streak of taps.
+    function giftLight(fx, kf) {
+      const heat = Math.max(fx.brace || 0, (fx.scale - 1) * 2, fx.shatter || 0);
+      if (!(heat > .018)) return;
+      const d = Math.min(A.W * .18, A.unit * .74), gain = kf * clamp(heat, 0, 1);
+      for (const [x, sign, color, n] of [[0,1,GOLD,.18], [A.W,-1,CRIMSON,.25]]) {
+        const g = ctx.createLinearGradient(x, 0, x + d * sign, 0);
+        g.addColorStop(0, css(color, n * gain)); g.addColorStop(.38, css(color, .34 * n * gain));
+        g.addColorStop(1, css(color, 0)); ctx.globalAlpha = 1; ctx.fillStyle = g;
+        ctx.fillRect(x, 0, d * sign, A.H);
       }
     }
     /** a big moment: a thin line of light on the very edge of the picture for a few frames; never a wash, never over him */
@@ -300,28 +272,38 @@
         ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
       }
     }
-    /** the switch itself is a small moment: one thin crimson ring runs out from his head (on) or closes on it (off) */
-    function switchRing(t, k) {
-      const age = t - tSet; if (age < 0 || age > 0.8 || !A) return;
-      const q = age / 0.8, r = on ? 1.1 + 2.6 * q : 3.7 - 2.6 * q;
-      line(around(r, 52), CRIMSON, (1 - q) * 0.8, Math.max(1.4, A.unit * 0.03), 1, 'switch', true);
+    // An unattached graphic, used only as a final layer of the operator's
+    // small preview. No video, raw points or marks are added to the source.
+    let plate = null;
+    function alignPlate(t, w = 270, h = 480) {
+      if (!on || t < alignFrom || t >= alignUntil || !raw || raw.lm.length < 468*3 ||
+          root.RVRealCamera?.tracking?.() === false || !root.document) return null;
+      if (!plate) plate = root.document.createElement('canvas');
+      if (plate.width !== w || plate.height !== h) { plate.width = w; plate.height = h; }
+      const g = plate.getContext('2d'); if (!g) return null;
+      g.clearRect(0, 0, w, h);
+      const M = pictureMap(raw.w, raw.h);
+      g.globalAlpha = clamp(Math.min((t-alignFrom)/.14, (alignUntil-t)/.38), 0, 1);
+      g.lineCap = 'round'; g.beginPath();
+      for (const i of [33,263,61,291,152,1]) {
+        const p = M.to(raw.lm[i*3], raw.lm[i*3+1]);
+        const x = p[0] * w / canvas.width, y = p[1] * h / canvas.height;
+        if (!Number.isFinite(x+y)) continue;
+        const r = i === 1 ? 4.5 : 2.6;
+        g.moveTo(x-r, y); g.lineTo(x+r, y);
+        if (i === 1) { g.moveTo(x,y-r); g.lineTo(x,y+r); }
+      }
+      g.lineWidth = 3; g.strokeStyle = '#130e1a'; g.stroke();
+      g.lineWidth = 1.4; g.strokeStyle = '#ffe5ac'; g.stroke();
+      return plate;
     }
-    function outline(t) {
-      if (t >= alignUntil || !raw) return;
-      const a = Math.min(1, (t - alignFrom) / 0.25, (alignUntil - t) / 0.8), M = mapper({ picW: raw.w, picH: raw.h, pageW: canvas.width, pageH: canvas.height, ...al });
-      const pts = (idx) => idx.map((i) => M.to(raw.lm[i * 3], raw.lm[i * 3 + 1]));
-      line(pts(OVAL), CRIMSON, a, 2, 0, 'align', true); line(pts(EYE_A), WHITE, a * 0.9, 1.5, 0, 'align', true); line(pts(EYE_B), WHITE, a * 0.9, 1.5, 0, 'align', true); line(pts(LIPS), WHITE, a * 0.9, 1.5, 0, 'align', true);
-      const n = M.to(raw.lm[3], raw.lm[4]); line([[n[0] - 9, n[1]], [n[0] + 9, n[1]]], WHITE, a, 1.5, 0, 'align'); line([[n[0], n[1] - 9], [n[0], n[1] + 9]], WHITE, a, 1.5, 0, 'align');
-    }
-
     function frame(t, { core, fx, pic }) {
       const k = kAt(t); st.lastT = t;
       if (!ctx || !canvas) return k;
       const b = root.performance ? root.performance.now() : 0;
       if (trace) ops.length = 0;
       sprites = 0;
-      const helper = t < alignUntil && raw;
-      if (k <= 0 && !helper && t - tSet > 0.85) { if (drew) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); drew = false; } return k; }
+      if (k <= 0 && t - tSet > 0.85) { if (drew) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); drew = false; } return k; }
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       A = core && pic && pic.width ? anchorOf(core, pic) : null;
@@ -329,13 +311,12 @@
         ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         const kx = fx.kick[0] * A.unit * 0.22, ky = fx.kick[1] * A.unit * 0.22;      // a landing shakes the effects (his camera cannot shake)
         ctx.setTransform(1, 0, 0, 1, kx, ky);
-        if (k > 0) { aura(fx, k, t); lockOn(fx, k); glints(fx, k); missiles(fx, k); bursts(fx, k); }
+        if (k > 0) { giftLight(fx, k); lockOn(fx, k); glints(fx, k); missiles(fx, k); bursts(fx, k); }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (k > 0) edgeFlash(fx, k);
-        switchRing(t, k);
+
         for (const h of hooks) { try { h(ctx, A, t, k); } catch (e) { st.hookError = String(e && e.message ? e.message : e).slice(0, 200); /* a later layer must never take the effects down */ } }
       }
-      if (helper) { ctx.globalCompositeOperation = 'source-over'; outline(t); }
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       drew = true;
       if (root.performance) ms += (root.performance.now() - b - ms) * 0.05;
@@ -362,6 +343,7 @@
       layer(c) { canvas = c || null; ctx = c ? c.getContext('2d') : null; drew = true; return !!ctx; },
       set, k: kAt, on: () => on, active: (t) => on || kAt(t) > 0 || t < alignUntil || t - tSet < 0.9 || drew,      // FREEZE-QA #7: '|| drew' = called until it has cleared its picture (a long frame across the fade's end left it on screen)
       align(o) { al = cleanAlign(o); return { ...al }; }, alignment: () => ({ ...al }),
+      alignPlate,
       showAlign(t, seconds = 8) { alignFrom = t; alignUntil = t + Math.max(0, seconds); },
       face(lm, w, h) { if (!lm || !w || !h) return; if (!raw || raw.lm.length !== lm.length) raw = { lm: new Float32Array(lm.length), w, h }; raw.lm.set(lm); raw.w = w; raw.h = h; },
       frame, hooks,

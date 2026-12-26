@@ -1,0 +1,67 @@
+/* YOUR CAMERA in Setup: black chrome, engraved gold, ruby for what is on. Positions stay put in every state. */
+#rdLive #rdCameraSlot {
+  display:grid; gap:11px; color:#f8f9fe; color-scheme:dark; container:rd-cam/inline-size;
+  font:500 clamp(13px,.96vw,15px)/1.35 "Segoe UI",sans-serif;
+}
+#rdLive #rdCameraSlot .rd-cam-title {display:flex; align-items:center; gap:.5em; font:700 1.07em/1.3 RDHead,"Segoe UI",sans-serif}
+#rdLive #rdCameraSlot .rd-cam-title svg {color:var(--dim)}
+#rdLive #rdCameraSlot .rd-cam-title label {margin:0; padding:0; color:inherit; font:inherit; letter-spacing:normal; text-transform:none}
+#rdLive #rdCamState {
+  display:flex; align-items:center; gap:.5em; margin-left:auto; color:var(--dim);
+  font:700 .86em RDLabel,"Segoe UI",sans-serif; text-transform:uppercase; letter-spacing:.06em;
+}
+#rdLive #rdCamState::before {content:""; width:7px; height:7px; background:currentColor; border-radius:50%}
+#rdLive #rdCameraSlot:is([data-camera=on],[data-camera=phone]) :is(#rdCamState,.rd-cam-title svg) {color:var(--teal)}
+#rdLive #rdCameraSlot:is([data-camera=check],[data-camera=choose],[data-camera=opening]) :is(#rdCamState,#rdCamNote) {color:var(--gold)}
+#rdLive #rdCameraSlot .rd-cam-pick {display:grid; grid-template-columns:minmax(0,1fr) clamp(118px,9.6vw,150px); grid-auto-rows:clamp(38px,4.8vh,48px); gap:8px}
+#rdLive #rdCameraSlot[data-camera=choose] .rd-cam-pick {grid-template-columns:minmax(0,1fr)}
+#rdLive #rdCamList {
+  width:100%; height:100%; margin:0; padding:0 .62em; appearance:auto; cursor:pointer; text-overflow:ellipsis;
+  font:500 1em "Segoe UI",sans-serif; color:#f4f5fb; background:#0c0d12; border:1px solid #505467; border-radius:4px;
+}
+#rdLive #rdCameraSlot[data-camera=choose] #rdCamList {border-color:var(--gold); box-shadow:0 0 0 2px rgba(226,178,92,.22)}
+#rdLive #rdCamList:disabled {opacity:1; color:#ced1dc; cursor:default; border-color:var(--edge)}
+#rdLive #rdCamList:enabled:hover {border-color:#a4a9be}
+#rdLive #rdCameraSlot button {
+  display:flex; align-items:center; justify-content:center; margin:0; padding:0 .7em; min-height:clamp(36px,4.4vh,44px); width:100%;
+  font:700 .97em/1.12 RDLabel,"Segoe UI",sans-serif; color:#e9eaf2; border:1px solid #474b5c; border-radius:4px; cursor:pointer;
+  background:linear-gradient(#2a2c37,#191a22 55%,#14151b); box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 1px 2px rgba(0,0,0,.6);
+}
+#rdLive #rdCameraSlot button[hidden] {display:none}
+#rdLive #rdCameraSlot button:enabled:hover {border-color:#8d92a8}
+#rdLive #rdCameraSlot :is(button,select,input):focus-visible {outline:2px solid var(--gold); outline-offset:1px}
+#rdLive #rdCameraSlot #rdCamUse {border-color:#d9a94f; color:#fff3dc; background:linear-gradient(#8f1c31,#5c0f1f 55%,#470a17)}
+#rdLive #rdCameraSlot #rdCamUse[data-on=yes] {border-color:#5a5e70; color:#e9eaf2; background:linear-gradient(#2a2c37,#191a22 55%,#14151b)}
+#rdLive #rdCameraSlot button[aria-pressed=true] {
+  border-color:#dcae58; color:#fff2d8; background:radial-gradient(120% 150% at 50% -20%,#b32640,#6b1225 55%,#3f0915);
+  box-shadow:inset 0 1px 0 rgba(255,214,150,.45),inset 0 -8px 14px rgba(20,0,5,.45),0 0 9px rgba(179,30,56,.35);
+}
+#rdLive #rdCameraSlot p {margin:0; min-height:1.35em; color:#c3c6d4}
+#rdLive #rdCamWarn {display:grid; gap:3px; padding:9px 11px; border:1px solid #a47a34; border-left-width:4px; border-radius:4px; background:#241a0c; color:#f3e3c2 !important}
+#rdLive #rdCamWarn[hidden] {display:none}
+#rdLive #rdCamWarn b {color:#ffd98d; font-weight:700}
+#rdLive #rdCameraSlot .rd-cam-look {display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:14px; align-items:center}
+#rdLive #rdCameraSlot .rd-cam-look[data-ready=false] {opacity:.45}
+#rdLive #rdCameraSlot .rd-cam-look :disabled {cursor:default}
+#rdLive #rdCameraSlot .rd-cam-look[data-ready=true] button:disabled {opacity:.45}
+#rdLive #rdCameraSlot .rd-cam-keys {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px}
+#rdLive #rdCameraSlot .rd-cam-slides {display:grid; gap:9px}
+#rdLive #rdCameraSlot .rd-cam-slide {
+  display:grid; grid-template-columns:7.2em minmax(0,1fr) 5em; align-items:center; gap:9px; margin:0; padding:0; color:#d6d8e3;
+  font:600 .93em/1.2 "Segoe UI",sans-serif; letter-spacing:normal; text-transform:none;
+}
+#rdLive #rdCameraSlot output {color:#f1d6a0; text-align:right; font:600 .95em/1.2 "Segoe UI",sans-serif; white-space:nowrap}
+#rdLive #rdCameraSlot input[type=range] {
+  appearance:none; width:100%; height:26px; margin:0; background:none; cursor:pointer;
+}
+#rdLive #rdCameraSlot input[type=range]::-webkit-slider-runnable-track {
+  height:7px; border-radius:4px; border:1px solid #3d404f;
+  background:linear-gradient(to right,#c22d49 var(--at,50%),#101118 var(--at,50%)); box-shadow:inset 0 1px 2px #000;
+}
+#rdLive #rdCameraSlot input[type=range]::-webkit-slider-thumb {
+  appearance:none; width:17px; height:21px; margin-top:-8px; border:1px solid #6e4c16; border-radius:4px;
+  background:linear-gradient(90deg,#8e6524,#f6d999 45%,#c8953f 55%,#7f5719); box-shadow:0 2px 4px rgba(0,0,0,.7);
+}
+@container rd-cam (max-width:700px) {
+  #rdLive #rdCameraSlot .rd-cam-look {grid-template-columns:minmax(0,1fr)}
+}

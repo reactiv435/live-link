@@ -48,7 +48,7 @@
     if (vS > uForm) discard;
     vec3 Nn = normalize(vN), Vv = normalize(uCam - vW), Rr = reflect(-Vv, Nn);
     float nv = clamp(dot(Nn, Vv), 0.0, 1.0), hue = vPar.x, sheath = step(1.5, hue); hue -= 2.0 * sheath;
-    float c = vA.y, amber = (step(abs(c - 19.0), 0.5) + step(abs(c - 20.0), 0.5) + step(abs(c - 22.0), 0.5)) * (1.0 - uHype.z);     // three crown wires on one side carry amber (as on his tile)
+    float c = vA.y, amber = 0.0;     // every tube is Matrix green (Dec 24 evening rule: the orange ones looked like a mistake)
     vec3 base = mix(mix(uColA, uColB, hue), vec3(1.45, 0.74, 0.10), amber), deep = mix(base, base * base / max(max(base.r, max(base.g, base.b)), 1e-3), 0.55), hot = mix(base, vec3(0.92, 1.0, 0.94), 0.50);
     float glow = vPar.y * (0.2 + 0.8 * uCharge) * (1.0 + 0.9 * uHype.y), surge = vPar.w, pk = min(vPk, 2.0);
     // where the wire is GLASS (lit from inside): a few pieces along it; a sheathed one is glass all the way
@@ -93,7 +93,7 @@
   void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vQ = p; gl_Position = vec4(p * 2.0 - 1.0, 0.9995, 1.0); }`;
   const RAIN_FS = `#version 300 es
   precision highp float; in vec2 vQ; out vec4 o;
-  uniform sampler2D uGlyph; uniform vec2 uGrid, uRes, uNeck; uniform vec3 uColA, uColB; uniform vec4 uKickA, uKickB, uHead;
+  uniform sampler2D uGlyph; uniform float uFlip; uniform vec2 uGrid, uRes, uNeck; uniform vec3 uColA, uColB; uniform vec4 uKickA, uKickB, uHead;
   uniform float uT, uFall, uK, uBass, uBeat, uSurge, uHasTex, uGold, uRun;
   float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
   float mxSq(float x) { return x * x; }
@@ -110,7 +110,7 @@
     float lit = exp(-max(d, 0.0) / (tl * 0.38)), first = step(abs(d), 0.5), on = step(0.0, d) * step(d, tl);
     // which sign: it changes now and then (faster near the head)
     float gi = floor(h1(vec2(cx * 3.1 + seed, r * 1.7 + floor(uT * (0.6 + 2.6 * h1(vec2(r, cx))) + ha * 9.0))) * uGrid.x * uGrid.y);
-    vec2 uv = (vec2(mod(gi, uGrid.x), floor(gi / uGrid.x)) + lc * 0.92 + 0.04) / uGrid;
+    vec2 uv = (vec2(mod(gi, uGrid.x), floor(gi / uGrid.x)) + vec2(mix(lc.x, 1.0 - lc.x, uFlip), lc.y) * 0.92 + 0.04) / uGrid;
     float g = mix(step(0.2, lc.x) * step(lc.x, 0.8) * step(0.15, lc.y) * step(lc.y, 0.85), mix(texture(uGlyph, uv).r, textureLod(uGlyph, uv, 2.0).r * 1.6, soft), uHasTex) * on;
     // the glow round it: a soft streak down the lit trail, a halo round the head (it spills a little below it)
     float hx = lc.x - 0.5, prof = exp(-hx * hx * (soft > 0.5 ? 5.0 : 11.0));
@@ -208,7 +208,7 @@
   in vec3 aPos, aNrm; in vec2 aUv; out vec3 vW, vN; out vec2 vUv;
   void main() { vec4 w = uModel * vec4(aPos + aNrm * 0.006, 1.0); vW = w.xyz; vN = mat3(uModel) * aNrm; vUv = aUv; gl_Position = uViewProj * w; }`;
   const FACE_FS = (HEAD) => HEAD + `
-  in vec3 vW, vN; in vec2 vUv; out vec4 o; uniform sampler2D uFaceTex, uGlyph; uniform vec2 uGrid; uniform float uHasTex, uScanT; uniform vec2 uKick[4];
+  in vec3 vW, vN; in vec2 vUv; out vec4 o; uniform sampler2D uFaceTex, uGlyph; uniform float uFlip; uniform vec2 uGrid; uniform float uHasTex, uScanT; uniform vec2 uKick[4];
   void main() {
     vec3 m = texture(uFaceTex, vUv).rgb;                                    // r = the drawn contours, g = the wireframe, b = circuit traces
     float nv = clamp(dot(normalize(vN), normalize(uCam - vW)), 0.0, 1.0);
@@ -221,7 +221,7 @@
     float run = pow(0.5 + 0.5 * sin((vUv.y * 5.0 + abs(vUv.x - 0.5) * 3.0) * 21.0 - uTime * 3.4), 10.0);
     // signs of the code inside the scan line (the code is ON him for an instant)
     vec2 gq = vUv * vec2(34.0, 23.0), gc = floor(gq); float gi = floor(hash1(vec3(gc, floor(uTime * 6.0))) * uGrid.x * uGrid.y);
-    float sg = texture(uGlyph, (vec2(mod(gi, uGrid.x), floor(gi / uGrid.x)) + fract(gq) * 0.92 + 0.04) / uGrid).r * uHasTex * step(0.55, hash1(vec3(gc, 4.0)));
+    float sg = texture(uGlyph, (vec2(mod(gi, uGrid.x), floor(gi / uGrid.x)) + vec2(mix(fract(gq.x), 1.0 - fract(gq.x), uFlip), fract(gq.y)) * 0.92 + 0.04) / uGrid).r * uHasTex * step(0.55, hash1(vec3(gc, 4.0)));
     vec3 hot = vec3(0.86, 1.0, 0.90);
     vec3 col = uColA * m.r * (0.13 + 0.22 * uBeat + 0.12 * uBass + 0.8 * uSurge + 0.8 * scan);
     col += mix(uColA, uColB, 0.45) * m.g * (0.003 + 0.20 * wake + 0.9 * scan + 0.40 * ring + 0.30 * uSurge + 0.10 * uHype.x);
@@ -406,7 +406,7 @@
       const rain = makeRain(G);
       if (rain) {
         try {
-          rain.use().ui('uGlyph', 0).u('uGrid', gr).u('uRes', [G.W, G.H]).u('uColA', X.look.a).u('uColB', X.look.b).u('uKickA', [k0[0], k0[1], 0, 0]).u('uKickB', [k1[0], k1[1], 0, 0])
+          rain.use().u('uFlip', root.VTMaskPage?.flipped?.() ? 1 : 0).ui('uGlyph', 0).u('uGrid', gr).u('uRes', [G.W, G.H]).u('uColA', X.look.a).u('uColB', X.look.b).u('uKickA', [k0[0], k0[1], 0, 0]).u('uKickB', [k1[0], k1[1], 0, 0])
             .u('uT', X.t).u('uFall', s.fall).u('uK', e * e * X.gain * dim * (0.15 + 0.85 * X.charge) * (1 + 0.35 * X.hype[0])).u('uBass', A.bass).u('uSurge', surge).u('uHasTex', glyph ? 1 : 0).u('uGold', X.hype[2])
             .u('uBeat', A.beat).u('uHead', [s.hd[0], s.hd[1], s.hd[2], 0]).u('uNeck', [s.hd[3], s.hd[4]]).u('uRun', s.run);
           G.bindTex(0, glyph); gl.bindVertexArray(s.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); s.drawn.rain++;
@@ -427,7 +427,7 @@
       if (faceTex && S && M && makeFace(G, X.src, S, M)) {
         try {
           const ku = s.ku || (s.ku = new Float32Array(8)); for (let i = 0; i < 4; i++) { const k = K[i] || [99, 0]; ku[i * 2] = k[0]; ku[i * 2 + 1] = k[1]; }
-          X.com(s.face).ui('uFaceTex', 0).ui('uGlyph', 1).u('uGrid', gr).u('uHasTex', glyph ? 1 : 0).u('uScanT', s.scan).uv('uKick', 2, ku);
+          X.com(s.face).u('uFlip', root.VTMaskPage?.flipped?.() ? 1 : 0).ui('uFaceTex', 0).ui('uGlyph', 1).u('uGrid', gr).u('uHasTex', glyph ? 1 : 0).u('uScanT', s.scan).uv('uKick', 2, ku);
           G.bindTex(0, faceTex); G.bindTex(1, glyph);
           gl.bindVertexArray(s.faceVao); gl.drawElements(gl.TRIANGLES, s.faceN, gl.UNSIGNED_INT, 0); s.drawn.face++;
         } catch (err) { trouble('face lines draw', err); }

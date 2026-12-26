@@ -40,15 +40,16 @@
 
   /** should it play? The director's status (js/v8-show.js status()): a fight in its intro or on, and no song on air, which it
    *  knows only from LIVE Link's own word, fresh (songSrc 'link': it sends at least every 5 s, the director trusts a word 15 s).
-   *  Stale or unknown (the ear's guess, or nothing): silent; review fix I2, Dec 3. A song LIVE Link reports: it gives way. */
-  function wants({ on, mask, visible, status, music } = {}) {
+   *  Dec 24 evening rule (Ryan: "I have no song on ... it doesn't work"): no word from the desk means no song, unless a song was
+   *  live when the desk went quiet (lost). A song that is on the desk but not playing (paused) does not silence it either. */
+  function wants({ on, mask, visible, status, music, paused, lost } = {}) {
     if (on === false) return { want: false, why: 'off' };
     if (mask === false) return { want: false, why: 'mask' };
     if (visible === false) return { want: false, why: 'hidden' };
     const f = status && status.fight, phase = f ? f.phase : '';
     if (phase !== 'intro' && phase !== 'fight') return { want: false, why: 'no-fight' };
-    if (status.song || music === true) return { want: false, why: 'song' };      // (music: other music this page plays itself, e.g. master's countdown song)
-    if (status.songSrc !== 'link') return { want: false, why: 'no-link' };
+    if ((status.song && paused !== true) || music === true) return { want: false, why: 'song' };      // (music: other music this page plays itself, e.g. master's countdown song)
+    if (status.songSrc !== 'link' && lost === true) return { want: false, why: 'no-link' };
     return { want: true, why: 'fight' };
   }
 
@@ -71,6 +72,11 @@
     function context() {
       if (P.ctx === undefined) { try { P.ctx = mk() || null; } catch (e) { P.ctx = null; } }
       return P.ctx;
+    }
+    function wake() {
+      if(P.ctx && P.ctx.state==='suspended' && typeof P.ctx.resume==='function') {
+        try { Promise.resolve(P.ctx.resume()).catch(()=>{}); } catch (e) { /* report blocked below */ }
+      }
     }
     function fetchSong() {
       const ctx = context(); if (!ctx || P.buf || P.loading || Math.max(now() - P.failAt, wallNow() - P.failWall) < T.retry) return;
@@ -116,7 +122,8 @@
       const playing = live();
       if (P.want && P.buf && !playing.length && (P.since === null || t - P.since >= T.back)) { P.since = null; P.song = false; start(); }
       else if (!P.want) for (const s of playing) fadeOut(s, T.fadeOut);
-      for (const s of live()) schedule(s);
+      const on = live(); for (const s of on) schedule(s);
+      root.RVPictureSound?.music(on.length > 0);      // (the picture is muted: LIVE Link's main window plays the song; asked again on every tick)
     }
     return {
       set(want, why) {
@@ -128,16 +135,24 @@
         if (w) { if (!context()) return; fetchSong(); }
         tick();
       },
+      retry() {
+        // Retry a blocked or failed start without layering a second copy.
+        if(!P.want)return false;
+        if(P.ctx===null || P.ctx?.state==='closed'){P.ctx=undefined;P.sessions=[];}
+        if(!context())return false;
+        P.failAt=P.failWall=-1e9;
+        wake(); fetchSong(); tick(); return true;
+      },
       step() { tick(); },
       audible() { if (!P.ctx || (P.ctx.state && P.ctx.state !== 'running')) return false; const t = P.ctx.currentTime;      // (asleep or closed: nothing is heard, the ear is fed; review M1)
         return P.sessions.some((x) => x.stopAt === null || t < x.stopAt); },
       status() {
         const t = now(), on = live().length > 0, fading = P.sessions.some((x) => x.stopAt !== null && t < x.stopAt);
         const state = P.ctx === null ? 'none' : on ? 'playing' : fading ? 'fading' : P.loading ? 'loading' : P.missing ? 'missing' : P.want && P.buf ? 'waiting' : 'off';
-        return { state, why: P.why, parts: P.sessions.reduce((n, x) => n + x.parts.length, 0) };
+        return { state, blocked: P.want && !!P.ctx && ['suspended','closed','interrupted'].includes(P.ctx.state), why: P.why, parts: P.sessions.reduce((n, x) => n + x.parts.length, 0) };
       },
       /** the page is going away: silent now */
-      stopNow() { if (!P.ctx) return; P.want = false; for (const s of live()) fadeOut(s, 0.05); },
+      stopNow() { if (!P.ctx) return; P.want = false; for (const s of live()) fadeOut(s, 0.05); root.RVPictureSound?.music(false); },
     };
   }
   return { SONG, T, wants, plan, create };

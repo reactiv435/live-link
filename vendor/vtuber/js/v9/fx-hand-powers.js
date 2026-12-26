@@ -15,11 +15,10 @@
 //   RIBBONS LED gloves and poi write Catmull-Rom ribbons with a width taper, a white-hot core in a coloured sheath, and
 //           strobe gaps on the kick.
 //   FLARES  every hot light gets a core, a glow and an ANAMORPHIC streak (the horizontal flare of a cinema lens).
-//   DISTORT the Mask's scene is resolved and redrawn displaced: heat haze over fire, the shockwave's refracting front
-//           (with a chromatic split), the charge bending space toward the fist.
+//   The host picture stays fixed throughout a charge or impact.
 //   LIGHT   the hottest lights (palm flame, charge core, blasts, poi heads, the orb) are handed to the Mask's face
 //           points (lights()): the face is LIT by his hands.
-// Everything is on the music: F.au.kick widens and strobes the lights, F.au.hitNow (the drop) bursts from the hands.
+// Music shapes the hand lights without automatically launching a power.
 // Tiers: VTHandPowersFx.setTier('high' | 'med') before the effect is made (the board / the render tool's --tier).
 (function (root) {
   'use strict';
@@ -178,7 +177,7 @@
   precision highp float; precision highp sampler2D;
   uniform sampler2D uPA, uPB; uniform int uW; uniform float uA, uT, uRave, uStretch, uPx; uniform vec3 uPal[6];
   out vec2 vQ; out vec3 vC; out vec3 vK;
-  vec3 hue(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
+  vec3 hue(float h) { return mix(vec3(1.,.03,.02),vec3(1.,.68,.12),.5-.5*cos(6.283185*h)); }
   ${RAMP}
   void main() {
     int id = gl_InstanceID; ivec2 ij = ivec2(id % uW, id / uW);
@@ -217,7 +216,7 @@
     o = vec4(vC * a, 1.0);
   }`;
 
-  // ---- ribbons (LED trails, the whip, lightning, tethers): x, y, across, along | r, g, b, a
+  // ---- ribbons (LED trails, lightning, tethers): x, y, across, along | r, g, b, a
   const RB_VS = `#version 300 es
   layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; uniform float uA; out vec4 vC; out vec2 vU;
   void main() { gl_Position = vec4(aP.x / uA, aP.y, 0.0, 1.0); vC = aC; vU = aP.zw; }`;
@@ -237,51 +236,22 @@
     vec3 c = vC.rgb * (glow + streak + ring) + mix(vC.rgb, vec3(1.0, 0.95, 0.9), 0.75) * core;
     o = vec4(c * vC.a, 1.0);
   }`;
-  // ---- the distortion: the scene drawn again, displaced (heat haze, the shockwave's front, the charge's pull), soot darkens it
-  const FS_DIST = `#version 300 es
-  precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uCopy, uTemp; uniform float uA, uT, uHaze; uniform vec2 uFTx;
-  uniform vec4 uRing[4], uCore, uImp; uniform float uEdge;
-  ${NOISE}
-  void main() {
-    vec2 p = (vUv * 2.0 - 1.0) * vec2(uA, 1.0), off = vec2(0.0); float chroma = 0.0;
-    vec4 tc = texture(uTemp, vUv); float T = tc.r;
-    if (uHaze > 0.0) {
-      float Tl = texture(uTemp, vUv - vec2(uFTx.x * 2.0, 0.0)).r, Tr = texture(uTemp, vUv + vec2(uFTx.x * 2.0, 0.0)).r, Tb = texture(uTemp, vUv - vec2(0.0, uFTx.y * 2.0)).r, Tt = texture(uTemp, vUv + vec2(0.0, uFTx.y * 2.0)).r;
-      vec2 n = vec2(fbm2(p * 18.0 + vec2(0.0, -uT * 6.0)), fbm2(p * 18.0 + vec2(5.2, -uT * 6.0 + 1.3))) - 0.5;
-      off += (vec2(Tr - Tl, Tt - Tb) * 0.010 + n * 0.012 * min(T, 1.5)) * uHaze;
-    }
-    for (int i = 0; i < 4; i++) {
-      if (uRing[i].w <= 0.0) continue;
-      vec2 d = p - uRing[i].xy; float r = length(d) + 1e-4, e = (r - uRing[i].z) / 0.045;
-      float k = exp(-e * e) * uRing[i].w; off += d / r * k * 0.045 * (e < 0.0 ? 1.0 : -0.35); chroma += k;
-    }
-    if (uCore.w > 0.0) { vec2 d = p - uCore.xy; float r2 = dot(d, d), R = uCore.z * 3.2; off += d * uCore.w * 0.55 * exp(-r2 / (R * R)); }
-    vec2 duv = off / vec2(2.0 * uA, 2.0);
-    vec3 c;
-    if (chroma > 0.02) { float s = min(chroma, 1.5) * 0.004; c = vec3(texture(uCopy, vUv + duv * (1.0 + s * 90.0)).r, texture(uCopy, vUv + duv).g, texture(uCopy, vUv + duv * (1.0 - s * 90.0)).b); }
-    else c = texture(uCopy, vUv + duv).rgb;
-    c *= 1.0 - clamp(tc.g * 0.42, 0.0, 0.7);                                   // soot: the smoke of the fire hides what is behind it
-    if (uImp.z > 0.0) {                                                        // V3: the IMPACT FRAME (anime): the picture goes to stark bands, speed lines rush to the hit
-      vec2 d = p - uImp.xy; float l = dot(c, vec3(0.3, 0.6, 0.1)), an = atan(d.y, d.x);
-      vec3 post = l > 0.22 ? vec3(4.2, 3.7, 3.2) : (l > 0.05 ? vec3(1.5, 0.03, 0.03) : vec3(0.0));
-      float lines = step(0.70, vn(vec2(an * 40.0, 1.7))) * smoothstep(0.18, 0.9, length(d));
-      post = mix(post, vec3(0.0), lines * 0.9);
-      c = mix(c, post, uImp.z);
-    }
-    c *= 1.0 - 0.65 * uImp.w;
-    if (uEdge > 0.0) { vec2 e = vUv * 2.0 - 1.0; c += vec3(0.9, 0.02, 0.018) * uEdge * smoothstep(0.82, 1.02, max(abs(e.x), abs(e.y)));      // (camera mode, capped flash: the hit pulses the frame's EDGE, never his face)
-    }                                                  // V3: the drop's breath in (anticipation): the picture dims
-    c = (c.r == c.r && c.g == c.g && c.b == c.b) ? min(max(c, vec3(0.0)), vec3(512.0)) : texture(uCopy, vUv).rgb;      // (a half-float Inf/NaN from the scene's hottest lines must not turn black here)
-    o = vec4(c, 1.0);
-  }`;
   // ---- onto the scene, added: the light buffer, the fire (temperature -> ramp), the shapes of light (rings, beams, orb, the charge's core)
+  const FACE_FALLOFF = `
+  uniform vec4 uKeep;
+  float faceLight(vec2 p){
+    if(uKeep.z<=0.0)return 1.0;
+    float r=length((p-uKeep.xy)*uKeep.zw);
+    return smoothstep(.67,1.30,r);
+  }`;
   const FS_COMP = `#version 300 es
   precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uFx, uTemp; uniform vec2 uFTx;
-  uniform float uA, uT, uFlash, uRave, uKick, uFireK; uniform vec3 uFa, uFb, uFc; uniform vec4 uOrb, uCore, uGal;
-  uniform vec4 uRing[4]; uniform vec4 uBeam[2]; uniform vec2 uBeamK[2];
+  uniform float uA, uT, uFlash, uRave, uKick, uFireK; uniform vec3 uFa, uFb, uFc; uniform vec4 uOrb, uCore, uGal; uniform float uTurn;
+  ${FACE_FALLOFF}
+  uniform vec4 uRing[4]; uniform vec4 uBeam[2],uPacket[2];
   ${NOISE}
   ${RAMP}
-  vec3 hue(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
+  vec3 hue(float h) { return mix(vec3(1.,.03,.02),vec3(1.,.68,.12),.5-.5*cos(6.283185*h)); }
   void main() {
     vec2 p = (vUv * 2.0 - 1.0) * vec2(uA, 1.0);
     vec3 c = texture(uFx, vUv).rgb;
@@ -316,18 +286,33 @@
       float body = smoothstep(-0.26, 0.0, e.y) * step(e.y, 0.0) * 0.30 * (0.35 + vn(vec2(an * 11.0, r * 9.0 - uT * 5.0)));
       c += (front * mix(vec3(1.0, 0.92, 0.86), uFb, 0.25) + uFa * body) * k;
     }
-    for (int i = 0; i < 2; i++) {                                         // the laser: a white core in a crimson sheath, two strands winding, a haze
-      float k = uBeamK[i].x; if (k <= 0.0) continue;
-      vec2 d = p - uBeam[i].xy, dir = uBeam[i].zw; float al = dot(d, dir), sd = d.x * dir.y - d.y * dir.x, pe = abs(sd);
-      if (al < 0.0) continue;
-      float w = 0.030 * (1.0 + 0.6 * uBeamK[i].y), st = 0.6 + 0.8 * vn(vec2(al * 16.0 - uT * 30.0, float(i) * 7.0));
-      float wob = (vn(vec2(al * 7.0 - uT * 14.0, 3.0 + float(i))) - 0.5) * w * 1.4, pw = abs(sd - wob);
-      float core = exp(-pe * pe / (w * w * 0.06)), sheath = exp(-pw * pw / (w * w * 1.8)), haze = exp(-pe / 0.16) * 0.22;
-      float hx = sin(al * 21.0 - uT * 34.0) * w * 2.2, strand = exp(-pow((sd - hx) / (w * 0.35), 2.0)) + exp(-pow((sd + hx) / (w * 0.35), 2.0));
-      c += (uFc * core * 7.0 + uFa * sheath * 3.0 * st + uFb * strand * 0.8 * st + uFa * haze) * k * smoothstep(0.0, 0.02, al);
+    // A finite travelling pulse. Light is local to the crest and the
+    // folded, cooling wake. Nothing illuminates the rest of the ray.
+    for(int i=0;i<2;i++){
+      float k=uPacket[i].x;
+      if(k<=0.)continue;
+      vec2 d=p-uBeam[i].xy,dir=uBeam[i].zw;
+      float along=dot(d,dir),side=d.x*dir.y-d.y*dir.x;
+      float lead=uPacket[i].y,trail=uPacket[i].z,rad=uPacket[i].w;
+      float back=lead-along;
+      if(along<0.||back<-.06||back>trail||abs(side)>.11)continue;
+      float z=clamp(back/trail,0.,1.);
+      float shell=sin(z*3.141593);
+      float width=rad*(.41+.68*shell);
+      float drift=side-sin(3.7*z)*.26*width;
+      float plume=exp(-2.35*drift*drift/(width*width));
+      float filament=exp(-66.*drift*drift/(width*width));
+      float twist=.94*shell*width*sin(z*7.4);
+      vec2 thread=(side+twist*vec2(1.,-1.))/width;
+      vec2 rim=exp(-57.*thread*thread);
+      float haze=exp(-abs(side)*41.);
+      float tip=exp(-1250.*(side*side+back*back));
+      float film=step(0.,back)*(1.-smoothstep(.04,1.,z));
+      c+=k*((uFc*filament*3.75+uFa*(1.22*plume+.12*haze)+uFb*(rim.x+rim.y)*.83)*film
+            +(uFc*4.2+uFb*1.6)*tip);
     }
     if (uGal.w > 0.0) {                                                   // the galaxy: a filled spiral disc (two log-spiral arms, dust lanes, a white-hot bulge), tilted
-      vec2 d = (p - uGal.xy) / uGal.z; d.y /= 0.58; float r = length(d) + 1e-4, an = atan(d.y, d.x), sw = an + log(r) * 2.4 - uT * 0.9;
+      vec2 d = (p - uGal.xy) / uGal.z; d.y /= 0.58; float r = length(d) + 1e-4, an = atan(d.y, d.x), sw = an + log(r) * 2.4 - uT * 0.9 - uTurn;
       float arm = pow(0.5 + 0.5 * cos(2.0 * sw), 3.0), lane = pow(0.5 + 0.5 * cos(2.0 * sw + 1.1), 10.0);
       vec2 q = vec2(cos(an - uT * 0.5), sin(an - uT * 0.5)) * r * 5.0; float n = fbm(q + vec2(3.7, 1.2)), mottle = 0.6 + 0.8 * n;
       float disc = exp(-r * 2.3) * smoothstep(1.15, 0.6, r), dens = disc * (0.25 + 1.6 * arm * mottle) * (1.0 - 0.85 * lane * smoothstep(0.08, 0.3, r));
@@ -346,7 +331,7 @@
       c += (uFc * (exp(-r * r * 4.0) * 2.4 * uCore.w + fil * 2.2) + uFa * corona * 0.9 + uFb * exp(-r * r * 1.2) * 0.5) * uCore.w;
     }
     c += mix(uFb, uFc, 0.6) * uFlash;
-    o = vec4(c, 1.0);
+    o = vec4(c * faceLight(p), 1.0);
   }`;
   // ================================================================ V3: AUTHORED, STYLIZED VFX (Dec 11)
   // The pro practice (Unity Shuriken / VFX Graph, Niagara, the Real Time VFX stylized school): an effect is a STACK of authored
@@ -359,7 +344,7 @@
   //              r = depth inside the shape (0 at the silhouette: what ALPHA EROSION eats), g = heat, b = erosion noise.
   //   SPRITES    CPU-simulated, instanced, drawn straight into the scene with PREMULTIPLIED blending, so one pass holds
   //              additive light (alpha 0) and covering shapes (smoke, the dark rims of the fire): their alpha covers.
-  //   SWIRLS     ribbons (helices round a flame, a spiral trail, the whip's rope) with a texture panning along them and
+  //   SWIRLS     ribbons (helices round a flame, a spiral trail) with a texture panning along them and
   //              eroding by their age, toon-banded with the same dark rim.
   const FS_BAKE = `#version 300 es
   precision highp float; in vec2 vUv; out vec4 o;
@@ -408,17 +393,17 @@
     return c;
   }
   const vec3 RIM = vec3(0.20, 0.004, 0.006);
-  vec3 hue(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }`;
+  vec3 hue(float h) { return mix(vec3(1.,.03,.02),vec3(1.,.68,.12),.5-.5*cos(6.283185*h)); }`;
   // sprites: a0 = x, y, size, rot (local +y = the sprite's up / its head) | a1 = stretch, u (age 0..1), kind, frame | a2 = r, g, b, k
   const VS_SP = `#version 300 es
   layout(location=0) in vec4 a0; layout(location=1) in vec4 a1; layout(location=2) in vec4 a2;
-  uniform float uA; out vec2 vL; out vec4 vD; out vec4 vC; out vec2 vT;
+  uniform float uA; out vec2 vL; out vec4 vD; out vec4 vC; out vec2 vT; out vec2 vStage;
   void main() {
     vec2 q = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, float(gl_VertexID >> 1) * 2.0 - 1.0);
     float kk0 = mod(a1.z, 10.0); vec2 qt = q; if ((kk0 < 0.5 || (kk0 > 6.5 && kk0 < 7.5)) && a2.g < 0.0) qt.x = -qt.x;      // (v3 polish: a flame may be mirrored: no two alike)
     vec2 up = vec2(sin(a0.w), cos(a0.w)), rt = vec2(up.y, -up.x);
     vec2 P = a0.xy + rt * q.x * a0.z + up * q.y * a0.z * (1.0 + a1.x);
-    vL = q; vD = a1; vC = a2;
+    vStage = P; vL = q; vD = a1; vC = a2;
     float k = mod(a1.z, 10.0), lick = step(6.5, k) * step(k, 7.5);
     float base = k < 0.5 ? 0.0 : (lick > 0.5 ? 48.0 : 32.0), cnt = k < 0.5 ? 32.0 : (lick > 0.5 ? 8.0 : 16.0);
     float f = base + mod(floor(a1.w), cnt); vec2 cell = vec2(mod(f, 8.0), floor(f / 8.0));
@@ -426,8 +411,10 @@
     gl_Position = vec4(P.x / uA, P.y, 0.0, 1.0);
   }`;
   const FS_SP = `#version 300 es
-  precision highp float; in vec2 vL; in vec4 vD, vC; in vec2 vT; out vec4 o;
+  precision highp float; in vec2 vL; in vec4 vD, vC; in vec2 vT; in vec2 vStage; out vec4 o;
+  ${FACE_FALLOFF}
   uniform sampler2D uAtlas; uniform float uT, uKick, uRave;
+  uniform vec2 uMusicFire;
   ${NOISE}
   ${TOON}
   void main() {
@@ -441,7 +428,24 @@
       float heat = s.g * (1.0 - 0.6 * u) * vC.r * 0.74 + 0.08 * uKick * s.g;      // (v3 QA: lower, so the toon bands show; only the heart goes white)
       c = mix(toon(heat), RIM, rim * 0.85);
       if (uRave > 0.0) c = mix(c, hue(fract(uT * 0.15 + vD.w * 0.013)) * dot(c, vec3(0.4, 0.4, 0.2)) * 1.3, uRave * 0.8);
-      cov = a * 0.88; I *= 0.62;      // (v3 QA: near-opaque toon shapes: overlaps stay their colour instead of summing to white)
+      if(uMusicFire.x>=0.){
+        // Transparent burgundy fringes, glowing folds and an ivory centre.
+        // Music changes the heat and colour of the flame itself. Keep the
+        // camera untouched and the luminous core stable between accents.
+        float accent=uMusicFire.x, depth=uMusicFire.y;
+        float h=clamp(heat*.84+.11*accent+.075*depth,0.,1.);
+        vec3 rimHeat=mix(vec3(.17,.001,.015),vec3(.31,.012,.005),accent);
+        vec3 red=mix(vec3(1.8,.011,.057),vec3(2.21,.168,.013),accent);
+        vec3 gold=mix(vec3(3.56,.41,.024),vec3(3.96,1.53,.17),accent);
+        vec3 rich=mix(rimHeat,red,smoothstep(.068,.43,h));
+        rich=mix(rich,gold,smoothstep(.34,.72,h));
+        rich=mix(rich,vec3(5.82,4.77,2.57),smoothstep(.64,.94,h));
+        float fiber=exp(-abs(e-ero-.097)*22.);
+        c=mix(rich,rimHeat,rim*.71)+fiber*red*.19;
+        a*=.58+.42*smoothstep(.01,.49,h);
+        cov=a*clamp(.61*vC.a,0.,.83);
+        I=vC.a*(.51+.073*depth);
+      }else{cov=a*.88;I*=.62;}      // (v3 QA: near-opaque toon shapes: overlaps stay their colour instead of summing to white)
     } else if (k < 1.5) {                                  // SMOKE: dark and warm, it covers; lit from below by the fire (vC.r)
       vec4 s = texture(uAtlas, vT);
       float ero = smoothstep(0.15, 1.0, u) * 0.9 + 0.04;
@@ -472,6 +476,34 @@
       a = max(smoothstep(0.0, 0.03, d) * (1.0 - u), body);
       c = mix(toon(0.45 + d), vec3(7.0, 6.5, 5.5), smoothstep(0.45, 0.7, d)) * step(0.0, d) + vec3(2.6, 0.30, 0.08) * body;
       if (tinted > 0.5) c = mix(c, vC.rgb * dot(c, vec3(0.3, 0.5, 0.2)) * 1.4, 0.5);
+    } else if (k>7.5 && k<8.5) {
+      // The two-hand charge and the thrown sun use the same moving surface.
+      // Project the noise on a sphere so the filaments bend at its far limb.
+      float phase=uT*1.47;
+      vec2 n=l/.63;
+      float d=length(n),z=sqrt(max(0.,1.-dot(n,n)));
+      vec2 uv=n/(.68+z*.82);
+      vec2 flow=vec2(fbm(uv*2.8+vec2(-phase,.23*phase)),
+                     fbm(uv.yx*3.8+vec2(.55*phase,phase*.09)+1.3))-.47;
+      float grain=fbm(uv*6.+flow*3.-vec2(0,phase*.46));
+      float fil=1.-smoothstep(0.,.12,abs(.5-grain));
+      float edge=length(n+flow*.125);
+      float disk=1.-smoothstep(.94,1.015,edge);
+      float light=clamp(dot(vec3(n,z),vec3(-.48,.48,.62)),0.,1.);
+      float heat=clamp(.15+grain*.44+fil*.28+light*.22+.08*sin(phase),0.,1.);
+      vec3 shell=mix(vec3(.33,.007,.011),vec3(2.,.105,.014),smoothstep(.32,.64,heat));
+      shell=mix(shell,vec3(3.7,.95,.096),smoothstep(.59,.91,heat));
+      shell+=vec3(3.9,3.2,1.7)*pow(max(0.,heat-.11),5.);
+      float rim=exp(-abs(edge-.96)*21.);
+      float gas=exp(-max(0.,edge-.9)*6.)*(1.-smoothstep(1.12,1.52,d));
+      float arch=exp(-abs(edge-1.12-.53*flow.x-.17*flow.y)*46.)*gas;
+      c=shell*disk+vec3(2.9,1.28,.42)*rim+vec3(2.5,.17,.012)*gas*(.06+.73*fil*fil)+vec3(2.3,.87,.12)*arch;
+      a=1.;cov=clamp(vC.a,0.,1.)*disk;
+      if(uMusicFire.x>=0.){
+        c.g*=.75+.45*uMusicFire.x;
+        c.b+=c.r*(.042*(1.-uMusicFire.x));
+      }
+      I=vC.a*(1.+.095*uKick);
     } else if (k < 6.5) {                                  // FIREBALL: a spinning toon sun, tongues torn off its rim
       float an = atan(l.y, l.x), R0 = 0.58;
       float n = fbm(vec2((an + r * 4.0 - uT * 5.0 - vD.w) * 1.6, r * 4.0 - uT * 3.0));
@@ -483,7 +515,7 @@
       c = mix(toon(heat * vC.r), RIM, rim * 0.9);
       cov = a * 0.8;
     }
-    o = vec4(c * a * I, cov);
+    o = vec4(c * a * I, cov) * faceLight(vStage);
   }`;
   // swirl ribbons: x, y, u (along, frame units), v (-1..1 across) | erosion, heat, k, kind (0 fire, 1 crimson energy)
   const VS_SW = `#version 300 es
@@ -491,6 +523,7 @@
   void main() { gl_Position = vec4(aP.x / uA, aP.y, 0.0, 1.0); vP = aP; vQ = aQ; }`;
   const FS_SW = `#version 300 es
   precision highp float; in vec4 vP; in vec4 vQ; out vec4 o; uniform float uT, uKick;
+  ${FACE_FALLOFF}
   ${NOISE}
   ${TOON}
   void main() {
@@ -503,7 +536,7 @@
     if (vQ.w < 0.5) c = mix(toon(vQ.y * (0.35 + 0.9 * m)), RIM, rim * 0.8);
     else c = mix(mix(vec3(1.8, 0.05, 0.03), vec3(5.0, 4.4, 3.9), smoothstep(0.45, 0.8, m)), RIM, rim * 0.6);
     float k = vQ.z * (1.0 + 0.4 * uKick);
-    o = vec4(c * a * k, a * 0.35 * min(vQ.z, 1.0));
+    o = vec4(c * a * k, a * 0.35 * min(vQ.z, 1.0)) * faceLight(vP.xy);
   }`;
   const FS_CLR = `#version 300 es
   precision highp float; out vec4 o; void main() { o = vec4(0.0, 0.0, 0.0, 1.0); }`;
@@ -576,21 +609,21 @@
   }
 
   // colours: [r, g, b] in the scene's linear HDR. The five fingers of a glove set, thumb first.
-  const CRIMSON = [1.0, 0.045, 0.03], EMBER = [1.0, 0.33, 0.05], WHITE = [1.0, 0.86, 0.72], CHROME = [0.80, 0.86, 0.95], GOLD = [1.0, 0.62, 0.16], HOT = [1.0, 0.95, 0.9];
+  const CRIMSON = [1.0, 0.045, 0.03], EMBER = [1.0, 0.33, 0.05], WHITE = [1.0, 0.86, 0.72], CHROME = [0.95, 0.89, 0.82], GOLD = [1.0, 0.62, 0.16], HOT = [1.0, 0.95, 0.9];
   const PAL = [CRIMSON, WHITE, CHROME, EMBER, GOLD, HOT], P_CRIMSON = 0, P_WHITE = 1, P_CHROME = 2, P_EMBER = 3, P_GOLD = 4, P_HOT = 5;
   const FINGERS = [EMBER, CRIMSON, GOLD, CRIMSON, [1.0, 0.10, 0.22]];      // saturated neon: crimson, ember, gold, a hot pink-red (never grey)
-  const hueRGB = (h, out) => { for (let i = 0; i < 3; i++) { const k = (h * 6 + [0, 4, 2][i]) % 6; out[i] = clamp(Math.abs(k - 3) - 1, 0, 1); } return out; };
+  const hueRGB = (h, out) => { const k=0.5-0.5*Math.cos(TAU*h); out[0]=1; out[1]=0.03+0.65*k; out[2]=0.02+0.10*k; return out; };
   // particle types (PT_UPD / PT_VS)
   const FIRE_UNDER = 0.10;
   // V3 PREWARM: what each power draws with. The effect's first frame after it is made (during load, before any hand is up)
   // compiles + links every program, bakes the atlas and draws each of these once at zero size and zero light, so the first
   // fireball on stream never hitches. The test holds this table to every action of js/v9/hand-powers.js.
   const WARM_PLAN = (() => {
-    const F = ['fluid', 'comp', 'dist'], P = ['particles'], S = (...k) => ['sprites', ...k.map((x) => 'kind:' + x)], W = ['swirl'];
+    const F = ['fluid', 'comp'], P = ['particles'], S = (...k) => ['sprites', ...k.map((x) => 'kind:' + x)], W = ['swirl'];
     return {
       trails: [...P, 'ribbon', 'flare', ...S('orb', 'shard-tint')], poi: [...F, ...P, 'ribbon', 'flare'], flame: [...F, ...P, 'flare', ...S('flame', 'lick', 'shard', 'smoke'), ...W],
-      fireball: [...F, ...P, 'flare', ...S('ball', 'flame', 'shard', 'smoke', 'ring', 'flash'), ...W], whip: [...F, ...P, 'ribbon', ...S('flame', 'flash', 'ring', 'shard', 'smoke'), ...W],
-      charge: [...P, 'flare', 'dist', ...S('orb', 'ring-tint', 'shard-tint')], shockwave: [...F, ...P, ...S('flash', 'ring', 'flame', 'shard', 'smoke')], magnet: [...F, ...P, ...S('shard-tint', 'flash', 'ring'), ...W],
+      fireball: [...F, ...P, 'flare', ...S('ball', 'flame', 'shard', 'smoke', 'ring', 'flash'), ...W],
+      charge: [...P, 'flare', ...S('orb', 'ring-tint', 'shard-tint')], shockwave: [...F, ...P, ...S('flash', 'ring', 'flame', 'shard', 'smoke')], magnet: [...F, ...P, ...S('shard-tint', 'flash', 'ring'), ...W],
       orb: [...P, 'comp', 'flare', ...S('orb', 'ring-tint', 'shard-tint')], laser: [...P, 'comp', ...S('orb', 'flame', 'shard', 'ring')], summon: [...P, 'comp', ...S('orb', 'ring-tint', 'flash-tint')],
       drop: [...F, ...P, ...S('ring', 'shard', 'flash', 'flame', 'smoke')], confetti: [...P], hype: [...P, ...S('flash-tint', 'ring-tint', 'shard-tint')],
       inferno: [...F, ...P, ...S('flame', 'lick', 'shard', 'smoke'), ...W], rave: [...P, ...S('flame')], glove: [...S('orb'), 'ribbon', 'glove-modes'],
@@ -598,12 +631,29 @@
   })();      // (v3 polish: a faint heat shimmer, not an orange haze)      // V3: the fluid's own fire is now an UNDERGLOW (heat, haze, embers ride it); the authored flipbook fire is the flame
   const EMBERP = 0, SPARK = 1, SEEK = 2, DUST = 3, SHRAP = 4, GLITTER = 5, LED = 6, STAR = 7;
 
-  function make({ rnd, A, G }) {
+  // Both paths read the same decision made by the renderer.
+  function fireReading(r) {
+    const d=r.decision,charge=r.ball?.power||r.bendCharge||0;
+    const phase=r.ball||r.bendCharge?(charge>=.999?'loaded':'charging'):
+      r.held?.flame?.some(h=>h.on)?'lit':
+      d?.intent==='cup'&&d.reason==='holding'?'charging':
+      d?.intent==='palm'&&['moving','holding','curl'].includes(d.reason)?'lift':'ready';
+    return {phase,charge};
+  }
+  function make({ rnd, A, G, native=false, signal=null }) {
     const gl = G.gl, SKIN = root.VTHandSkin;
     if (!PW) throw new Error('fx-hand-powers: js/v9/hand-powers.js must be loaded first');
-    ask();
-    const pw = PW.create({ map: shared.map });
-    const TIER = TIERS[shared.tier] || TIERS.high, tierName = TIERS[shared.tier] ? shared.tier : 'high';
+    if(!native)ask();
+    const observe = native?null:root.rv27Trace?.observer();
+    // Native hosts cannot inherit a custom map, queued action or mask mouth feed.
+    const nativeMap=native?{mode:'fire',performance:true}:null;
+    const pw = PW.create({ map: nativeMap || shared.map || {mode:'off'}, projected:native });
+    const requestedTier=G.handPowerTier||shared.tier;
+    const TIER = TIERS[requestedTier] || TIERS.high, tierName = TIERS[requestedTier] ? requestedTier : 'high';
+    // The mask and camera both own an HDR target. Reuse it and its bloom
+    // chain so OBS sees precisely the same layers as the host.
+    const silk = native?null:root.RVWristSilk?.create?.(G,tierName);
+    let silkChosen=false,silkDraw=false;
     const PWD = TIER.pw, PHT = TIER.ph, NP = PWD * PHT;
     const FW = Math.max(32, Math.round(G.W / TIER.fluid)), FH = Math.max(32, Math.round(G.H / TIER.fluid));
     const XW = Math.max(64, Math.round(G.W / TIER.fx)), XH = Math.max(64, Math.round(G.H / TIER.fx));
@@ -628,7 +678,7 @@
       const o = {
         pAdv: G.program(G.FS_TRI, FL_ADV), pCurl: G.program(G.FS_TRI, FL_CURL), pVort: G.program(G.FS_TRI, FL_VORT), pDiv: G.program(G.FS_TRI, FL_DIV), pPres: G.program(G.FS_TRI, FL_PRES), pGrad: G.program(G.FS_TRI, FL_GRAD),
         pSpl: G.program(VS_SPL, FS_SPL), pUpd: G.program(G.FS_TRI, PT_UPD), pPt: G.program(PT_VS, PT_FS), pRb: G.program(RB_VS, RB_FS), pFl: G.program(FL_VS, FL_FS),
-        pDist: G.program(G.FS_TRI, FS_DIST), pComp: G.program(G.FS_TRI, FS_COMP), pClr: G.program(G.FS_TRI, FS_CLR),
+        pComp: G.program(G.FS_TRI, FS_COMP), pClr: G.program(G.FS_TRI, FS_CLR),
         pBake: G.program(G.FS_TRI, FS_BAKE), pSp: G.program(VS_SP, FS_SP), pSw: G.program(VS_SW, FS_SW),
       };
       // V3: the atlas, painted once (flame flipbook, smoke puffs, licks), mipmapped
@@ -643,7 +693,7 @@
       for (const t of [...o.vel, ...o.temp, ...o.pres, o.div, o.curl]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
       o.pa = [tex(PWD, PHT, f32, true), tex(PWD, PHT, f32, true)]; o.pb = [tex(PWD, PHT, f32, true), tex(PWD, PHT, f32, true)];
       o.pf = [fboOf([o.pa[0], o.pb[0]]), fboOf([o.pa[1], o.pb[1]])];
-      o.fx = G.target(XW, XH); o.copy = G.target(G.W, G.H);
+      o.fx = G.target(XW, XH);
       const vaoOf = (data, stride, layout, inst) => { const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW); layout.forEach(([loc, n, off]) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, stride, off); if (inst) gl.vertexAttribDivisor(loc, 1); }); return { vao, buf }; };
       o.spl = vaoOf(SPL, 48, [[0, 4, 0], [1, 4, 16], [2, 4, 32]], true);
       o.rb = vaoOf(RB, 32, [[0, 4, 0], [1, 4, 16]], false);
@@ -707,14 +757,6 @@
       let tr = tracks.get(key); if (!tr) { tr = { pts: [], o }; tracks.set(key, tr); }
       tr.o = o; tr.seen = tNow; const c = o.pc || o.c; tr.pts.push([x, y, tNow, gate, c[0], c[1], c[2], o.pw === undefined ? o.w : o.pw]);
     }
-    /** a colour turned round the hue wheel by `d` (0..1), brightness kept */
-    function hueShift(r, g, b, d, out) {
-      const mx = Math.max(r, g, b, 1e-6), mn = Math.min(r, g, b), c = mx - mn; let h = 0;
-      if (c > 1e-6) h = mx === r ? ((g - b) / c) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
-      h = ((h / 6 + d) % 1 + 1) % 1; const sat = c / mx;
-      for (let k = 0; k < 3; k++) { const n6 = (([0, 4, 2][k] + h * 6) % 6), f = clamp(Math.abs(n6 - 3) - 1, 0, 1); out[k] = mx * (1 - sat + sat * f); }
-      return out;
-    }
     const FLOWMAX = 1024, FLOW = new Float32Array(FLOWMAX * 9);      // the flow trails' resampled path (x, y, t, gate, r, g, b, w)
     function drawTracks() {
       for (const [key, tr] of tracks) {
@@ -750,7 +792,7 @@
                 const a = clamp((s - 0.08) / 0.30, 0, 1), c = clamp((s - 0.38) / 0.32, 0, 1);
                 o4[0] = r + (1.0 - r) * a; o4[1] = gg + (0.36 - gg) * a + (0.86 - 0.36) * c; o4[2] = b + (0.04 - b) * a + (0.22 - 0.04) * c;
                 const lift = 1 + 0.35 * c; o4[0] *= lift; o4[1] *= lift; o4[2] *= lift;
-              } else { hueShift(r, gg, b, g === 'rave' ? s * 0.85 + tNow * 0.2 : s * 0.33, t4); o4[0] = t4[0]; o4[1] = t4[1]; o4[2] = t4[2]; }
+              } else { hueRGB(g === 'rave' ? s * 0.85 + tNow * 0.2 : s * 0.33, t4); o4[0] = t4[0]; o4[1] = t4[1]; o4[2] = t4[2]; }
               o4[3] = k0 * FLOW[o + 3] * Math.pow(1 - s, 0.4); },
             (i) => tr.o.core * Math.pow(1 - sOf(i), 5));
           continue;
@@ -773,7 +815,7 @@
 
     // ================================================================ V3: the authored sprites (CPU), the swirls
     const NSP = TIER.sprites, SST = 21, SPD = new Float32Array(NSP * SST), INS = new Float32Array(NSP * 12); let nsp = 0, nins = 0, nSmoke = 0;
-    const FLAME = 0, SMOKE = 1, SHARD = 2, ORB = 3, RINGK = 4, FLASHK = 5, BALL = 6, LICK = 7, TINTK = 10;
+    const FLAME = 0, SMOKE = 1, SHARD = 2, ORB = 3, RINGK = 4, FLASHK = 5, BALL = 6, LICK = 7, SUN = 8, TINTK = 10;
     const RATE = TIER.rate;
     /** a sprite: kind, place, speed, size from s0 to s1 over its life, life (s; a negative `delay` holds it back), colour / heat
      *  (r = heat for fire), k = brightness, drag, buoy (+ = rises), align (1 = its head follows its speed), stretch (by speed) */
@@ -905,18 +947,18 @@
       splat(0, 0, 0, 0, 1e-4, 0, 0, 0, 0);
       fireUntil = Math.max(fireUntil, tNow + 0.03); ptUntil = Math.max(ptUntil, tNow + 0.03); edgeK = Math.max(edgeK, 0.011);
       if (glv) { const m0 = glv.mode(); for (const g of PW.GLOVE_MODES || []) { glv.set(g.id); for (let f = 0; f < 5; f++) { glv.finger(f, 1, gc); glv.finger(f, -1, gc); } } glv.set(m0); warmedSet.add('glove-modes'); }
-      for (const k of ['sprites', 'swirl', 'ribbon', 'flare', 'fluid', 'comp', 'dist', 'particles']) warmedSet.add(k);
+      for (const k of ['sprites', 'swirl', 'ribbon', 'flare', 'fluid', 'comp', 'particles']) warmedSet.add(k);
     }
 
     // ---- state
     const hand = new Map();        // per hand id: last tips, poi, the flame's wrist angle ...
-    const balls = [], whips = [], rings = [];
+    const balls = [], rings = [];
     const infAt = []; let mag = null;
-    let orb = null, galaxy = null, inferno = 0, infK = 0, flash = 0, shake = 0, shakeX = 0, shakeY = 0, strobe = 0, rave = 0, raveOn = false, charge = 0, lastStats = {}, beatK = 0, tNow = 0, dtNow = 0;
+    let orb = null, galaxy = null, inferno = 0, infK = 0, flash = 0, shake = 0, shakeX = 0, shakeY = 0, rave = 0, raveOn = false, charge = 0, lastStats = {}, beatK = 0, tNow = 0, dtNow = 0;
     const lightAt = [0, 0, 0, 0], core = [0, 0, 0.05, 0], attr = new Float32Array(8), wind = new Float32Array(8);
-    let fireUntil = -9, ptUntil = -9, distK = 0;
+    let fireUntil = -9, ptUntil = -9;
     // V3 GLOVING: the glove's colour modes (js/v9/hand-powers.js glove()), from the map; a 'glove' action steps them
-    const glv = PW.glove ? PW.glove('crimson') : null, gc = [0, 0, 0, 0, 0];
+    const glv = !native&&PW.glove ? PW.glove('crimson') : null, gc = [0, 0, 0, 0, 0];
     const mySeen = { map: -1, glove: -1, q: shared.qn };      // (a test fired before this effect was made is not replayed)
     let dropQ = null, impK = 0, warmed = false; const warmedSet = new Set();
     const col = [0, 0, 0], tmp = [0, 0, 0];
@@ -935,33 +977,522 @@
       emit(500 * p, x, y, x, y, 0, 0.5, 1.2, TAU, 0.8, 1.8, EMBERP, 1.4, 0.06, 1.3, 0);
       flash = Math.max(flash, (0.25 + 0.3 * big) * p); shake = Math.max(shake, (0.5 + 0.5 * big) * p);
       lamps.push([x, y, 0.9, 3.5 * p, 1.0, 0.75, 0.55]); blastLamp = { x, y, k: 3.0 * p * (1 + big) };
-      fireUntil = Math.max(fireUntil, tNow + 5);
+      fireUntil = Math.max(fireUntil, tNow + 1);
     }
     let blastLamp = null;
 
     const SNAP_C = [1, 0.82, 0.45];
     const GDEBUG = /[?&]gdebug=1/.test(String(root.location && root.location.search || '')) ? { el: null } : null;
+    // Performance fire shares one heat curve, but each plume has a separate
+    // body and a slowly rolling, eroding edge. All coordinates are in the
+    // hand layer, so no effect samples or displaces the host's picture.
+    let sun=null;
+    const solarRadius=p=>.070+.164*ss(0,1,p);
+    // Two restrained magnetic arcs over the trailing hemisphere. Their
+    // ends dissolve into directed sparks rather than flashing the screen.
+    function corona(x,y,r,p,t){
+      const k=ss(.09,.75,p)*(.72+.16*musicHeat);
+      if(k<.02)return;
+      for(const sign of [-1,1]){
+        const angle=t*2.43+(sign<0?Math.PI:0),incline=.39*Math.sin(t*1.56+sign);
+        ribbon(21,(i,out)=>{
+          const u=i/20,a=angle+u*2.19;
+          const rad=r*(.65+.21*Math.sin(u*Math.PI));
+          out[0]=x+rad*Math.cos(a);
+          out[1]=y+rad*(Math.sin(a)*.89+incline*Math.cos(a));
+        },i=>r*(.003+.018*Math.sin(i*Math.PI/20)),(i,c)=>{
+          c[0]=1;c[1]=.14+.39*beatPhase;c[2]=.052;
+          c[3]=k*Math.sin(i*Math.PI/20);
+        },()=>.67);
+      }
+    }
+    function solar(x,y,r,k,t,travel){
+      if(k<.01)return;
+      // Perspective is carried by the sphere and its wake. Keep the picture still.
+      sp(SUN,x,y,0,0,r,r,.0001,1,1,1,.84*k,0,0,0,0,t*.78,0);
+      if(!travel)corona(x,y,r,charge,t);
+      const heat=[1,.16+.34*beatPhase,.042];
+      flare(x,y,r*.42,heat,.36*k,1);
+      lamp(x,y,.29+r,heat,1.23*k);
+      for(let q=cnt((travel?34:61)*k);q>0;q--){
+        const phase=t*5.7+rnd()*.68+(q%2)*Math.PI;
+        const rad=r*(.62+.21*rnd()),sn=Math.sin(phase),cs=Math.cos(phase);
+        const speed=.19+.29*rnd();
+        shard(x+rad*cs,y+rad*sn,-sn*speed+cs*.072,cs*speed+sn*.072,
+          .0011+rnd()*.0019,.16+.27*rnd(),.88,heat,.06);
+      }
+      const v=t*3.7;
+      for(const dir of [1,-1]){
+        const dx=Math.cos(v)*dir,dy=Math.sin(v)*dir;
+        const ex=x+r*.58*dx,ey=y+r*.58*dy;
+        splat(ex,ey,ex-r*.19*dy,ey+r*.19*dx,r*.126,-dy*.39,dx*.39,k*1.14,.04);
+      }
+      fireUntil=Math.max(fireUntil,t+.52);
+    }
+    function advanceSun(dt,t){
+      const b=sun;
+      b.age+=dt;
+      const u=clamp(b.age/.84,0,1);
+      // Lead laterally out from the hands before rising. The throw finishes
+      // beside the head so the host's face and the upper caption stay readable.
+      const x=mix(b.x,b.tx,1-(1-u)**2),y=b.y+(b.ty-b.y)*u*u;
+      const radius=b.r*(1+.58*u*u),k=1-ss(.89,1,u);
+      const dx=x-b.ox,dy=y-b.oy;
+      b.path.unshift([x,y]);if(b.path.length>15)b.path.pop();
+      if(b.path.length>2)helixPath(b.path,.47*radius,-t*7.4,1.2,.071*radius,.74*k,.93,.23);
+      splat(b.ox,b.oy,x,y,radius*.28,dx*2,dy*2,1.22*k,.048);
+      for(let n=cnt(65*k);n>0;n--){
+        const sd=(rnd()-.5)*radius*.55;
+        flame(x+sd,y+sd*.47,-dx*4,-dy*5,.083*radius,.334*radius,.19+.13*rnd(),.78,.58);
+      }
+      solar(x,y,radius,k,t,true);
+      b.ox=x;b.oy=y;
+      if(u>=.91&&!b.burst){
+        b.burst=true;
+        for(let i=0;i<85;i++){
+          const an=rnd()*TAU,speed=.21+.87*rnd();
+          shard(x,y,speed*Math.cos(an),speed*Math.sin(an),.0014+.0029*rnd(),.19+.37*rnd(),.97,
+            i%3?GOLD:HOT,-.56);
+        }
+        for(let i=0;i<20;i++){
+          const an=i*TAU/20;
+          flame(x,y,Math.cos(an)*.59,Math.sin(an)*.62,.025,.080,.24+.11*rnd(),.89,.61);
+        }
+        sp(RINGK+TINTK,x,y,0,0,.03,.25,.37,1,.41,.09,.67,0,0,0,0,0,0);
+      }
+      if(u>=1)sun=null;
+    }
+    let cast=null,musicHeat=0,beatPhase=0,lastAccent=-1;
+    let musicPulse=0,musicTurn=0,lastBeat=-10;
+    const musicFire=[-1,0],coals=[];
+    function rhythm(au,dt,t,on){
+      if(!on){musicFire[0]=-1;return;}
+      const bass=clamp(au.bass||0,0,1),accent=clamp(Math.max(au.kickNow||0,au.hitNow||0),0,1);
+      const pulse=clamp(Math.max(au.kick||0,accent),0,1);
+      if(accent>.26&&t-lastBeat>.21){
+        musicTurn+=.73+.27*accent;lastBeat=t;
+      }
+      musicPulse+=(pulse-musicPulse)*(1-Math.exp(-dt*(pulse>musicPulse?14:5)));
+      const heat=clamp(.74*bass+.23*musicPulse+.16*(au.level||0),0,1);
+      musicHeat+=(heat-musicHeat)*(1-Math.exp(-dt*(heat>musicHeat?8:4)));
+      const target=clamp(.105+.49*musicHeat+.22*musicPulse+
+        .22*(.5-.5*Math.cos(musicTurn))+.08*(au.high||0),0,1);
+      beatPhase+=(target-beatPhase)*(1-Math.exp(-dt*6.4));
+      musicFire[0]=beatPhase;musicFire[1]=musicHeat;
+    }
+    const clearEye=[0,0,0,0];
+    function faceWindow(F){
+      // Occlude before the compositor mirrors the mask. The gift target
+      // is already mirrored and cropped for the phone, so only use that
+      // fallback on an old renderer with no projected head of its own.
+      if(F.face?.w>0){
+        const f=F.face,real=native||F.directCamera;
+        clearEye[0]=f.x;clearEye[1]=f.y+(real?0:.074*f.w);
+        clearEye[2]=1/Math.max(.05,f.w*(real ? .62 : .51));
+        clearEye[3]=1/Math.max(.06,f.w*(real ? .72 : .51),(f.height||0)*.61);
+        return;
+      }
+      const focus=root.RVStage?.focus?.();
+      if(focus && focus.faceW>0 && focus.faceH>0){
+        clearEye[0]=(focus.x-360)/640;
+        clearEye[1]=(640-focus.eye)/640;
+        clearEye[2]=1/Math.max(.092,focus.faceW/1250);
+        clearEye[3]=1/Math.max(.064,focus.faceH/2090);
+      }else clearEye[2]=0;
+    }
+    function plume(x,y,k,length,dx,dy,width,spin,heat){
+      if(k<.01)return;
+      const side=-dy,up=dx;
+      const flameColor=[1,.084+.47*heat,.024+.07*heat];
+      const curl=.011*Math.sin(spin*1.14);
+      splat(x,y,x+dx*.055,y+dy*.055,width*.86,dx*.63,dy*.64,1.1*k,.065);
+      // A dense base and a longer torn tongue, wrapped by a cooler filigree.
+      for(let i=0;i<3;i++){
+        const z=i*.23,drift=(i-1)*width*.54+curl*i;
+        const bx=x+dx*length*z+side*drift,by=y+dy*length*z+up*drift;
+        const u=length*(1.25+.29*i);
+        for(let j=cnt((i===0?38:26)*k);j>0;j--){
+          const a=(rnd()-.5)*width*.62;
+          const speed=u*(.73+.41*rnd());
+          const c=width*(1-.15*i);
+          flame(bx+side*a,by+up*a,dx*speed+side*a*2,dy*speed+up*a*2-.09,
+            c*.53,c*(1.32+.48*rnd()),.27+.17*rnd(),1.18-.19*i+.16*heat,.9*k,i===2?LICK:FLAME);
+        }
+      }
+      helix(x,y,dx,dy,length,width*.92,width*.13,spin,1.21,.011,k*.84,.66+.28*heat,.27,0);
+      flare(x,y,.037,flameColor,.76*k,1);
+      flare(x+dx*.022,y+dy*.022,.012,HOT,.81*k,0);
+      for(let n=cnt(29*k);n>0;n--){
+        const a=(rnd()-.5)*width*1.84,d=rnd()*.36*length;
+        const v=length*(.85+rnd()*1.7);
+        shard(x+side*a+dx*d,y+up*a+dy*d,dx*v+side*a*3,dy*v+up*a*2+.13,
+          .0015+.0018*rnd(),.27+.35*rnd(),.7+.4*rnd(),SNAP_C,.06);
+      }
+      for(let i=cnt(6*k);i>0;i--)smoke(x+dx*length*.6,y+dy*length*.6,dx*.18,dy*.18+.055,
+        width*.66,width*2.5,.49+.23*rnd(),.45,.72);
+      lamp(x,y,.34,flameColor,1.08*k);
+      fireUntil=Math.max(fireUntil,tNow+.71);
+    }
+    function showCast(t,f=cast){
+      const u=(t-f.at)/f.life;
+      if(u<0||u>=1){if(f===cast)cast=null;return false;}
+      const a=1-ss(.49,1,u);
+      // A white tongue leaves the palm, fans out, then rolls up into
+      // separate curls. The breath carries its original launch direction.
+      const slope=mix(f.rise,.59,u),s=Math.hypot(1,slope),dx=f.across/s,dy=slope/s;
+      const d=f.distance*(1-(1-u)**2);
+      const x=f.x+dx*d,y=f.y+dy*d+.13*u*u;
+      plume(x,y,a,.33+.105*musicHeat+.082*Math.sin(Math.PI*u),
+        dx,dy,.058+.052*u,t*10,beatPhase);
+      for(const sign of [-1,1]){
+        const bend=sign*(.029+.056*u)*Math.sin(u*2.52);
+        splat(x-dx*.048,y-dy*.036,x+dx*.107-dy*bend,y+dy*.107+dx*bend,.025,
+          dx*.84-dy*bend,dy*.77+dx*bend,.77*a,.04);
+      }
+      return true;
+    }
+    // >>> SHOW 3.1 MAGIC AUTO, THE FIRE BENDER (js/v9/magic-auto.js reads the hands; this draws with the flame above):
+    // flames sit on the open hands and grow with their motion and height, an open palm thrust throws a blast the way the
+    // palm went, a held fist glows and bursts when it opens, both palms throw one wide wave. Fire is explicit. The Auto director cannot replace it with silk.
+    const bender=root.RVMagicAuto?.createBender?.({allowFlow:false})||null,bendCasts=[];
+    let bendHeat=null,bendLast=null;
+    const drinkGuard=new Set();
+    const bendFlame=h=>hand.get(h.id)?.flame||0;
+    // A throw follows the measured release vector, including straight down.
+    // Only the wake curls. The core and guest contact use one straight path.
+    function launchBend(F,x,y,vx,vy,p,wide){
+      const speed=Math.hypot(vx,vy);
+      if(!(speed>1e-5))return;
+      const dx=vx/speed,dy=vy/speed;
+      const ex=Math.abs(dx)<1e-6?Infinity:(Math.sign(dx)*A-x)/dx;
+      const ey=Math.abs(dy)<1e-6?Infinity:(Math.sign(dy)-y)/dy;
+      const reach=Math.min(ex,ey,1.17+.44*p);
+      if(!(reach>.012))return;
+      let target=null;
+      const stage=root.RVStageHands;
+      if(stage&&root.RVMochiLive?.projectileTarget){
+        const map=(x,y)=>native?stage.screen?.(.5+.5*x/A,.5-.5*y):
+          stage.projectileScreen?.(.5+.5*x/A,.5-.5*y,!!F.directCamera);
+        const a=map(x,y),b=map(x+dx*reach,y+dy*reach);
+        if(a&&b){
+          const sx=b[0]-a[0],sy=b[1]-a[1],len=Math.hypot(sx,sy);
+          if(Number.isFinite(len)&&len>.001){
+            const hit=root.RVMochiLive.projectileTarget(a[0],a[1],sx/len,sy/len,len);
+            if(hit&&hit.distance>=0&&hit.distance<=len)target={at:hit.distance*reach/len,hit};
+          }
+        }
+      }
+      if(bendCasts.length>=4)bendCasts.shift();
+      bendCasts.push({x,y,dx,dy,p,at:F.t,reach,target,ox:x,oy:y,
+        r:(.060+.046*p)*(wide?.84:1),life:.13+reach/(1.95+.53*p)});
+    }
+    function bendImpact(x,y,b,hit){
+      const k=(hit?1:.67)*b.p;
+      // Local pressure front, then cooling fragments and a lofted smoke crown.
+      // No camera shake, global flash or opaque backdrop over the crowd.
+      const r=b.r*(hit?2.2:1.65);
+      sp(RINGK+TINTK,x,y,0,0,r*.26,r*2.26,.305,1,.48,.11,.73,0,0,0,0,0,0);
+      flare(x,y,r*.69,HOT,.92*k,1);lamp(x,y,r*2.1,GOLD,1.12*k);
+      for(let i=cnt(46*k);i>0;i--){
+        const a=rnd()*TAU,q=rnd(),v=.21+.83*q,u=Math.cos(a),w=Math.sin(a);
+        shard(x+r*.24*u,y+r*.24*w,u*v+.17*b.dx,w*v+.17*b.dy,
+          .0017+.0029*rnd(),.22+.43*rnd(),.97,i%4?GOLD:HOT,-.91);
+        if(i%4===0)flame(x,y,.38*u,.29*w+.08,r*.14,r*.58,.16+.16*rnd(),.91,.65);
+        if(i%6===0)smoke(x+.28*r*u,y+.28*r*w,.14*u,.18+.13*w,r*.24,r*1.16,.45+.26*rnd(),.66,.48);
+      }
+      fireUntil=Math.max(fireUntil,tNow+.69);
+    }
+    function flyBend(t,b){
+      const u=clamp((t-b.at)/b.life,0,1);
+      let d=b.reach*u*(1.18-.18*u),hit=false;
+      if(b.target&&d>=b.target.at){
+        const q=b.target;b.target=null;
+        if(!root.RVStageHands?.exclusive?.()&&q.hit.arrive()){hit=true;d=q.at;}
+      }
+      const x=b.x+b.dx*d,y=b.y+b.dy*d,r=b.r*(.69+.38*ss(0,.22,u)+.08*Math.sin(20*t));
+      const k=.76+.17*b.p;
+      splat(b.ox,b.oy,x,y,r*.43,-.48*b.dx,-.46*b.dy+.24,k*1.32,.08);
+      // The wake exists only behind the projectile and stays within two
+      // radii of its center, independent of refresh rate or hand velocity.
+      const tail=Math.min(d,r*(1.36+.39*musicHeat));
+      if(tail>r*.3){
+        helix(x,y,-b.dx,-b.dy,tail,r*.58,r*.12,t*7.2,1.03,
+          r*.16,.59*k,.91,.32,0);
+        for(let i=cnt(60*k);i>0;i--){
+          const a=(rnd()-.5)*1.39*r,l=rnd()*tail;
+          shard(x-b.dx*l-b.dy*a,y-b.dy*l+b.dx*a,-.32*b.dx,-.32*b.dy+.02,
+            .0018+.0014*rnd(),.12+.12*rnd(),.83,GOLD,.11);
+        }
+      }
+      for(let j=cnt(10*k);j>0;j--){
+        const m=(rnd()-.5)*r,l=rnd()*r;
+        flame(x-b.dy*m-b.dx*l,y+b.dx*m-b.dy*l,-.59*b.dx,-.59*b.dy+.14,
+          r*.29,r*.73,.105+.095*rnd(),.92,.67);
+      }
+      solar(x,y,r,k,t,true);b.ox=x;b.oy=y;
+      if(hit||u>=1){bendImpact(x,y,b,hit);return false;}
+      return true;
+    }
+    // Show 3.1: a seated player can aim by holding a full fist above a guest.
+    // Confirm a flat opening on a second exposure. Only promote a stationary
+    // burst. A measured throw keeps its original vector and throw flag.
+    const seatedFire=root.location?.host==='127.0.0.1:8797';
+    let grip=null;
+    function seatedRelease(F,s,list,r){
+      const prior=bendLast&&grip;
+      grip=null;
+      const sample=s.t,at=F.t,direct=!!F.directCamera,revision=root.RVStageHands?.revision?.();
+      if(!Number.isFinite(sample)||!Number.isFinite(at))return;
+      for(const h of list){
+        const q=s.hands.find(v=>v.id===h.id);
+        if(!h.seen||q?.whole!==true||!(q.score>=.62))continue;
+        if(prior?.id===h.id&&prior.direct===direct&&prior.revision===revision&&
+            sample>=prior.sample&&at>=prior.at&&
+            Math.max(sample-prior.sample,at-prior.at)<=(h.sparse ? .255 : .205)){
+          if(sample===prior.sample){grip=prior;return;}
+          if(h.open&&q.f?.gap>.42&&q.f.straight?.length===4&&Math.min(...q.f.straight)>.54){
+            if(prior.release){
+              if(r.events.length)return;
+              // A slowly unfolding fist can read as relaxed for several samples.
+              // Wait briefly for a flat hand, then retain the original local burst.
+              if(sample-prior.start>.35)r.events.push(prior.release);
+              else if(q.pose==='open')r.events.push({...prior.release,type:'blast',x:h.x,y:h.y,dx:0,dy:-1});
+              else grip={...prior,sample,at};
+              return;
+            }
+            const i=r.events.findIndex(e=>e.id===h.id&&e.type==='burst'&&e.power>=1.599);
+            if(i>=0){
+              grip={id:h.id,sample,at,direct,revision,start:sample,release:r.events.splice(i,1)[0]};
+              return;
+            }
+          }
+        }
+        if(h.fist&&r.hands.get(h.id)?.charge>=.999)grip={id:h.id,sample,at,direct,revision};
+      }
+    }
+    function bend(F,s,t,core){
+      bendHeat=null;
+      if(!bender||root.RVStageHands?.exclusive?.()){bendCasts.length=0;bendLast=null;bender?.reset();return;}
+      // Never compete with an existing charge, the approach to a clap,
+      // or a confirmed action. A paired draw is not two palm shoves.
+      const [a,b]=s.hands||[];
+      const closing=a&&b&&(a.x-b.x)*(a.vx-b.vx)*F.map.asp**2+(a.y-b.y)*(a.vy-b.vy)<-.012;
+      const reserved=core.ball||core.fired.length||core.cooldownMs>0||
+        core.decision?.intent==='cup'||closing;
+      if(reserved){bender.reset();bendLast=null;}
+      const list=[];
+      for(const id of drinkGuard)if(!F.hands.some(h=>h.id===id))drinkGuard.delete(id);
+      for(const h of F.hands){
+        if(!h.on||h.moving)continue;
+        // A fist passing the mouth is often a drink. Suppress the grip
+        // until it opens again. The separate palm-and-pucker move is intact.
+        const f=F.face;
+        if(f?.w>0&&Math.abs(h.x-f.x)<.67*f.w&&h.y<f.y+.15*f.w&&h.y>f.y-1.02*f.w)
+          drinkGuard.add(h.id);
+        const q=s.hands?.find(v=>v.id===h.id),pose=q?.pose||h.pose||'relaxed',st=q?.f?.straight;
+        if(reserved||!q||q.whole===false||q.ambiguous||q.held||q.moving||q.score<.55||
+          core.held.flame?.some(f=>f.id===h.id&&f.on)||pose==='palmup')continue;
+        const straight=st&&st.length?st.reduce((a,b)=>a+b,0)/st.length:null;
+        const open=['open','palmup','relaxed'].includes(pose)&&(straight==null?pose!=='relaxed':straight>.54);
+        if(drinkGuard.has(h.id)){
+          if(open&&!h.held&&q.seen!==false&&!s.repeated)drinkGuard.delete(h.id);
+          continue;
+        }
+        const sparse=seatedFire&&s.hands.length===1&&q.whole&&q.score>=.62&&
+          (s.projected?s.sparsePhone===true:!!root.RVStageHands?.sparseSample?.());
+        list.push({sparse,id:h.id,x:h.x*.5,y:h.y*.5,vx:h.vx*.5,vy:h.vy*.5,open,fist:pose==='fist',
+          mx:q.mx,my:q.my,depth:q.depth,forward:q.forward,seen:!h.held&&q.seen!==false,push:!!s.events?.some(e=>e.type==='push'&&e.id===h.id)});
+      }
+      if(s.repeated)bendHeat=bendLast;
+      else{
+        const r=bender.step(Number.isFinite(s.t)?s.t:t,list);
+        if(seatedFire)seatedRelease(F,s,list,r);
+        bendHeat=bendLast=r.hands;
+        // window.RVMagic.fire(kind, opts): the Show Director's and the desk's calls, drawn exactly like a gesture's
+        for(const c of root.RVMagicAuto.take?.()||[]){
+          const h=list.find(q=>q.id===c.hand)||list[0],x=c.x??h?.x??0,y=c.y??h?.y??0;
+          const type=c.kind==='fireball'?'blast':c.kind;
+          r.events.push({type,id:h?.id??null,x,y,dx:c.dx,dy:c.dy,power:c.power,called:true,
+            from:type==='wave'?[{x:x-.12,y,d:[-.9,.3]},{x:x+.12,y,d:[.9,.3]}]:undefined});
+        }
+        for(const e of r.events){
+          const x=e.x*2,y=e.y*2,p=clamp(e.power,.5,1.6);
+          const throwIt=(x0,y0,dx,dy,far)=>{
+            launchBend(F,x0,y0,dx,dy,p,far>1);
+            flare(x0,y0,.05*p,HOT,1.05,0);
+            for(let i=cnt(22*p);i>0;i--)shard(x0,y0,dx*(.5+rnd()*1.1)+(rnd()-.5)*.3,dy*(.5+rnd()*1.1)+(rnd()-.5)*.3,
+              .0018+.002*rnd(),.24+.3*rnd(),.9,SNAP_C,.05);
+          };
+          if(e.type==='blast')throwIt(x,y,e.dx,e.dy,1);
+          else if(e.type==='wave'){
+            for(const f of e.from)throwIt(f.x*2,f.y*2,f.d[0],f.d[1],1.45);
+            ring(x,y,.95*p,{speed:2.5,life:.9});ring(x,y,.6*p,{speed:1.7,delay:.07});
+            lamp(x,y,.6,[1,.3,.06],.9);
+          }else if(e.type==='burst'){
+            for(let i=0;i<3;i++)ring(x,y,p*(1-.25*i),{delay:i*.10,speed:2.2-.35*i,life:1.0});
+            blast(x,y,p,0);impact(x,y,1.1*p,.6);
+            for(let i=cnt(46*p);i>0;i--){const a=rnd()*TAU,v=.3+rnd()*1.1;
+              shard(x,y,Math.cos(a)*v,Math.sin(a)*v*.8+.12,.002+.0024*rnd(),.3+.4*rnd(),1,i%3?SNAP_C:HOT,-.5);}
+          }
+          if(e.type==='flow-start'||e.type==='flow-end'){if(!e.called)root.RVMagicAuto.report?.(e);continue;}
+          fireUntil=Math.max(fireUntil,t+.9);
+          bendStats.fired++;bendStats.last=e.type;core.bendShot=e.type;
+          root.RVMagicAuto.report?.(e,e.called?'call':'gesture');
+        }
+      }
+
+    }
+    const bendStats={fired:0,last:''};
+    function showBend(h,t,scale){
+      const q=bendHeat?.get(h.id);
+      if(!q)return;
+      const x=h.x,y=h.y;
+      if(q.heat>.03&&!(bendFlame(h)>.01)){
+        // the flame leans against the hand's motion and stretches with it: it is dragged, never pinned upright
+        const sp=Math.hypot(h.vx,h.vy),lean=clamp(-h.vx*.2,-.55,.55),k=h.k*q.heat;
+        plume(x,y+.02*scale,k,(.105+.15*q.heat+.05*musicHeat+.03*clamp(sp,0,2))*scale,lean,Math.sqrt(1-lean*lean),
+          (.044+.022*q.heat)*scale,t*6.56+h.id,beatPhase);
+      }
+      if(q.charge>.02){
+        // The thumb closes around a single moving core. The orbit finishes
+        // only when the real charge is full. Nothing follows wrist history.
+        const c=clamp(q.charge,0,1),rise=ss(.015,.20,c),full=ss(.82,1,c);
+        const pulse=clamp(.64*musicPulse+.33*musicHeat,0,1);
+        const size=clamp(.49+.51*scale,.81,1.1);
+        const r=(.041+.111*Math.sqrt(c)+.016*full)*size*(1+.12*pulse+.017*Math.sin(t*8.3));
+        const k=h.k*rise;
+        solar(x,y,r,(.53+.29*c+.15*pulse)*k,t,true);
+        corona(x,y,r,c,t);
+        // Three canted arcs with orbiting hot tips. Bring the near tips in
+        // front of the sphere while their far halves disappear behind it.
+        const tilt=1.52*Math.cos(.94*t), segments=TIER.swirl>=.9?32:21;
+        for(let j=0;j<3;j++){
+          const phi=j*Math.PI/3+tilt*.18,ax=Math.cos(phi),ay=Math.sin(phi);
+          const sweep=Math.min(1,c*1.2)*Math.PI*.91;
+          const lead=t*(1.8+j*.18)+j*2.4+.8*musicPulse;
+          const rad=r*(1.13+.055*j+.12*full+.024*Math.sin(t*6.7+j));
+          const skew=.32+.11*Math.cos(t*1.7+j),roll=lead-sweep;
+          const near=i=>Math.sin(roll+sweep*i/segments);
+          const front=i=>ss(-.87,.18,near(i));
+          ribbon(segments+1,(i,p)=>{
+            const a=roll+sweep*i/segments,v=Math.cos(a)*rad,u=Math.sin(a)*rad*skew;
+            p[0]=x+ax*v-ay*u;p[1]=y+ay*v+ax*u;
+          },i=>r*(.009+.016*front(i))*ss(0,.7,i/segments),(i,col)=>{
+            col[0]=1;col[1]=.19+(.38+.24*full)*front(i);col[2]=.034+.12*full;
+            col[3]=k*(.32+.65*front(i))*ss(0,.42,i/segments);
+          },i=>.36+.36*front(i));
+          const xo=Math.cos(lead)*rad,yo=Math.sin(lead)*rad*skew;
+          const px=x+ax*xo-ay*yo,py=y+ay*xo+ax*yo,vis=front(segments);
+          if(vis>.16){
+            orbNow(px,py,.019+.009*full,GOLD,k*(.36+.38*vis),.48);
+            if(rnd()<dtNow*(6+19*full)*RATE)
+              shard(px,py,.12*Math.sin(phi),.15+.16*rnd(),.0019,.17+.24*rnd(),.87,EMBER,.12);
+          }
+        }
+        // Sparks draw inward as fingers close, then burn outward on the beat.
+        for(let i=cnt(k*(22+33*c+34*pulse));i>0;i--){
+          const a=rnd()*TAU,cs=Math.cos(a),sn=Math.sin(a),aR=r*(1.15+.68*rnd());
+          const outward=full>.9&&pulse>.18,dir=outward?.28:-aR*2.91;
+          shard(x+cs*aR,y+sn*aR,cs*dir-sn*.19,sn*dir+cs*.19,.0016+.0017*rnd(),.16+.16*rnd(),.83,full>.7?GOLD:EMBER,.14);
+        }
+        fireUntil=Math.max(fireUntil,t+.4);
+      }
+    }
+    // <<< SHOW 3.1 MAGIC AUTO
+    function dropAt(x,y,t){
+      // Keep a bounded pair of burning spots fixed in the picture. The
+      // host can dance past them, reach back in, or lift another flame.
+      const distance=clamp(y+.49,.062,1.28);
+      const shelf=Math.max(-.81,y-distance);
+      const spot={x:clamp(x,-A+.058,A-.058),y,shelf,t,land:clamp(Math.sqrt(distance/3.9),.146,.56),
+        tilt:0,spin:rnd()*TAU,hit:false};
+      const replace=coals.findIndex(q=>Math.abs(q.x-spot.x)<.13);
+      if(replace>=0)coals.splice(replace,1);
+      if(coals.length>=2)coals.shift();
+      coals.push(spot);
+    }
+    function showCoals(t,dt,hands){
+      for(let i=coals.length-1;i>=0;i--){
+        const q=coals[i],age=t-q.t,local=age-q.land;
+        if(age<0||local>3.95){coals.splice(i,1);continue;}
+        const fall=clamp(age/q.land,0,1),x=q.x,y=mix(q.y,q.shelf,fall*fall);
+        if(local<0){
+          const size=.067+.021*fall;
+          flare(x,y,size*.66,HOT,.87,1);
+          plume(x,y,.74,.126+.13*fall,0,1,.046,t*7.1,beatPhase);continue;
+        }
+        if(!q.hit){
+          q.hit=true;
+          for(let j=0;j<34;j++)shard(x,y,(rnd()-.5)*.97,.11+.53*rnd(),.0023+.001*rnd(),.32+.27*rnd(),.96,SNAP_C,-.68);
+        }
+        const k=1-ss(2.78,3.95,local);
+        const bounce=Math.exp(-local*6),spread=.061+.105*ss(0,.32,local);
+        let breeze=0;
+        for(const h of hands){
+          if(h.held||h.moving||!h.on)continue;
+          const d=Math.hypot(h.x-x,h.y-y-.126);
+          breeze+=clamp(h.vx*.28,-.69,.69)*(1-ss(.085,.39,d));
+        }
+        q.tilt+=(clamp(breeze,-.6,.6)-q.tilt)*(1-Math.exp(-dt*8));
+        const lean=q.tilt+.067*Math.sin(t*3.1+q.spin);
+        for(const side of [-1,1]){
+          const ex=x+side*spread;
+          splat(x,y,ex,y,.029,side*(.21+.22*bounce),.16,.77*k,.025);
+          flare(ex,y,.025,EMBER,.41*k,1);
+          for(let j=cnt(17*k);j>0;j--){
+            flame(mix(x,ex,.48+.52*rnd()),y,.16*lean+.035*side,.09+.15*rnd(),
+              .012,.036+.043*musicHeat,.26+.16*rnd(),1.06,.64*k,LICK);
+          }
+        }
+        const height=(.179+.117*musicHeat+.067*musicPulse+.059*Math.abs(lean))*(1-.36*bounce);
+        plume(x,y,k*.83,height,lean,Math.sqrt(1-lean*lean),.054+.023*bounce,t*5.87+q.spin,beatPhase);
+      }
+    }
     function fire(f, F) {
       let x = F.map.x(f.x * F.map.asp), y = F.map.y(f.y); const h = F.hands.find((q) => q.id === f.id) || null, p = clamp(f.power || 1, 0.4, 1.6);
+      if(!native)for (const fn of listeners) { try { fn({ action: f.action, gesture: f.gesture, x: f.x, y: f.y, power: p, t: F.t }); } catch (e) { /* a listener's own trouble */ } }
       if (f.action === 'snap') {      // DEC 12 OWNER: a pinch SNAPS: a hot spark burst between thumb and index, at once
-        const sx = h && h.pts ? (h.pts[8] + h.pts[16]) / 2 : x, sy = h && h.pts ? (h.pts[9] + h.pts[17]) / 2 : y, Ls = h && h.L ? h.L / 0.18 : 1;
+        const sx = !f.both && h && h.pts ? (h.pts[8] + h.pts[16]) / 2 : x, sy = !f.both && h && h.pts ? (h.pts[9] + h.pts[17]) / 2 : y, Ls = h && h.L ? h.L / 0.18 : 1;
+        if(f.both){
+          const size=clamp(Ls,.66,1.19),n=Math.round(74*RATE);
+          flare(sx,sy,.056*size,HOT,1.09,0);
+          for(let i=0;i<n;i++){
+            const a=TAU*(i+rnd()*.66)/n,v=(.19+.93*rnd())*size;
+            const vx=Math.cos(a)*v,vy=Math.sin(a)*v*.79+.14;
+            shard(sx,sy,vx,vy,.0016+.0024*rnd(),.25+.39*rnd(),
+              .94,i%4===0?HOT:i%3===0?GOLD:SNAP_C,-.74);
+          }
+          sp(RINGK+TINTK,sx,sy,0,0,.026,.165*size,.28,1,.45,.087,.49,0,0,0,0,0,0);
+          return;
+        }
         flare(sx, sy, 0.06 * Ls, SNAP_C, 1.3, 0);
         for (let i = 0; i < 28; i++) { const a = rnd() * Math.PI * 2, v = 0.4 + rnd() * 0.9; shard(sx, sy, Math.cos(a) * v, Math.sin(a) * v, 0.005, 0.25 + 0.3 * rnd(), 1.4, SNAP_C, 0); }
         return;
       }
-      for (const fn of listeners) { try { fn({ action: f.action, gesture: f.gesture, x: f.x, y: f.y, power: p, t: F.t }); } catch (e) { /* a listener's own trouble */ } }
+      if(f.action==='fireball' && f.gesture==='cup'){
+        const dir=x>=clearEye[0]?1:-1;
+        const tx=dir*clamp(A*.74,.19,.49);
+        sun={x,y,tx,ty:.29,ox:x,oy:y,r:solarRadius(clamp(p-.55,0,1)),age:0,path:[]};
+        return;
+      }
+      if (f.action==='breath'||f.action==='dropped') {
+        const across=f.action==='breath'?f.across*(F.map.sign||1):0;
+        if(!across)dropAt(x,y,F.t);
+        else cast={x,y,across,rise:f.rise,at:F.t,distance:clamp((A-across*x)*.53,.087,.34),life:.72};
+        return;
+      }
       if (f.action === 'glove') { if (glv) glv.next(); return; }
       if (f.action === 'fireball') {      // V3: a WIND-UP in the palm (0.18 s: it gathers, shards rush in), then the spinning sun flies
         { const sg = x < 0 ? -1 : 1, tx = sg * 0.54, ty = 0.86; balls.push({ x, y, vx: (tx - x) / 1.2, vy: (ty - y) / 1.2, age: -0.18, life: 1.1, r: 0.06, p, path: [], spin: rnd() * TAU }); }
         for (let i = 0; i < 26; i++) { const an = rnd() * TAU, R = 0.22 + 0.1 * rnd(); shard(x + Math.cos(an) * R, y + Math.sin(an) * R, -Math.cos(an) * R / 0.16, -Math.sin(an) * R / 0.16, 0.006, 0.16, 1.2, null, 0); }
         sp(RINGK, x, y, 0, 0, 0.34, 0.06, 0.18, 1, 1, 1, 1.1, 0, 0, 0, 0, 0, 0);
       }
-      else if (f.action === 'whip') { whips.push({ id: f.id, x, y, age: 0, life: 1.35, a0: Math.atan2(0.35, x > 0 ? -1 : 1), p, cracked: false, pts: null }); }
       else if (f.action === 'shockwave') { for (let i = 0; i < 3; i++) ring(x, y, p * (1 - 0.25 * i), { delay: i * 0.10, speed: 2.2 - 0.35 * i, life: 1.0 }); blast(x, y, p, 0); impact(x, y, 1.1 * p, 0.6); for (let i = 1; i < 3; i++) sp(RINGK, x, y, 0, 0, 0.05, (0.9 + 0.3 * i) * p, 0.55, 1, 1, 1, 1.1 - 0.25 * i, 0, 0, 0, 0, rnd() * TAU, 0, 0.09 * i); }
       else if (f.action === 'magnet') { mag = { id: f.id, x, y, t: 0, dur: 0.85, glow: 0, done: false }; }
       else if (f.action === 'summon') {
         { const up = F.hands.filter((q) => q.k > 0.3 && q.y > -0.55); if (up.length) { const ux = up.reduce((s2, q) => s2 + q.x, 0) / up.length, uy = up.reduce((s2, q) => s2 + q.y, 0) / up.length; x = clamp(ux, -A + 0.3, A - 0.3); y = uy; } }      // born on the raised hand(s), in frame
         galaxy = { x, y, age: 0, life: 3.8, r: clamp((f.spread || 0.3) * F.map.s * 0.55, 0.18, 0.42) };
+        galaxy.base=galaxy.r;galaxy.turn=0;galaxy.spin=0;
         const R = galaxy.r;
         // (the arms are the shader's disc now; particle arm-stars settled into a bright ring, which read wrong)
         emit(600, x, y, x, y, 0, 0, 0.01, TAU, 3.2, 3.8, STAR, P_WHITE, R * 0.45, 0.35);
@@ -982,43 +1513,300 @@
         // V3: each jet is a column of flipbook fire and shards, with a hit at the root
         for (const sx of [-0.12, 0, 0.12]) { for (let i = 0; i < 14 * RATE; i++) sp(FLAME, x + sx + (rnd() - 0.5) * 0.03, y + 0.02, sx * 5 + (rnd() - 0.5) * 0.4, 1.6 + 1.4 * rnd(), 0.04, 0.12 + 0.06 * rnd(), 0.45 + 0.3 * rnd(), 1.2, 1, 1, 1, 1.6, 0.4, 1, 0, 0, 0, i * 0.02); for (let i = 0; i < 26 * RATE; i++) shard(x + sx, y, sx * 6 + (rnd() - 0.5) * 0.9, 2.0 + 1.8 * rnd(), 0.006, 0.4 + 0.4 * rnd(), 1.3, null, -2.0); }
         impact(x, y + 0.03, 0.55, 0, { frame: false }); }
-      else if (f.action === 'inferno') { inferno = 2.6; shake = Math.max(shake, 0.35); fireUntil = Math.max(fireUntil, tNow + 7); }
+      else if (f.action === 'inferno') { inferno = 1; shake = Math.max(shake, 0.35); fireUntil = Math.max(fireUntil, tNow + 1); }
     }
 
+    // The short pulse has four parts: prepare, travel, a local two-frame
+    // accent and a few cooling shards. An open menu or pickup cancels it.
+    const pulses=[],pulseAxis=new Float32Array(8),pulseShape=new Float32Array(8);
+    function aimPulse(st,h,r,F,t){
+      const assignment=r.held.laser?.find(q=>q.id===h.id&&q.on);
+      const raw=F.snap?.hands?.find(q=>q.id===h.id);
+      const at=F.snap?.t,dx=h.dir?.[0],dy=h.dir?.[1],x=h.pts?.[16],y=h.pts?.[17];
+      if(!assignment||!Number.isFinite(dx+dy+x+y)||silkChosen||!h.on||h.held||h.moving||!raw?.seen||
+        !raw.whole||!Number.isFinite(at)||Math.hypot(dx,dy)<.9||
+        (assignment.gesture==='point'&&(raw.score<.62||raw.pose!=='point'))||
+        root.RVStageHands?.exclusive?.()||t<(st.restUntil||0)){
+        st.aim=null;return;
+      }
+      let q=st.aim;
+      if(!q||t-q.last>.177||q.dx*dx+q.dy*dy<.82||Math.hypot(q.x-x,q.y-y)>.22){
+        q=st.aim={x,y,dx,dy,at,start:t,last:t,samples:1};
+      }else if(q.at!==at){
+        q.at=at;q.last=t;q.samples++;
+      }
+      const anticip=ss(0,.315,t-q.start);
+      const heat=.11+.85*anticip;
+      flare(x,y,.019+.019*anticip,HOT,.65*heat,0);
+      orbNow(x,y,.008+.024*anticip,CRIMSON,heat,.88);
+      lamp(x,y,.24,CRIMSON,.53*heat);
+      if(anticip<1||q.samples<3||t-q.last>.097||pulses.length>=2)return;
+      const bx=dx>.0001?(A-x)/dx:dx<-.0001?(-A-x)/dx:9;
+      const by=dy>.0001?(1-y)/dy:dy<-.0001?(-1-y)/dy:9;
+      const edge=Math.min(bx,by)-.014;
+      if(edge<.025||Math.abs(x)>A||Math.abs(y)>1){st.aim=null;return;}
+      const b={x,y,dx,dy};
+      const target=root.RVStageHands?.pulseTarget?.(b,A,!!F.directCamera);
+      const toGuest=target&&target.range>0&&target.range<edge;
+      const length=toGuest?target.range:edge,flight=clamp(.078+.091*length,.087,.212);
+      pulses.push({...b,at:t,length,flight,trail:clamp(length*.36,.059,.305),
+        width:.024+.005*beatK,arrive:toGuest?target.arrive:null,lit:0});
+      st.aim=null;st.restUntil=t+flight+.25;
+    }
+    function lightPulses(t){
+      pulseShape.fill(0);
+      let n=0;
+      for(let i=pulses.length-1;i>=0;i--){
+        const b=pulses[i],age=t-b.at;
+        if(age<0||age>b.flight+.14||b.lit>=2){pulses.splice(i,1);continue;}
+        const travel=clamp(age/b.flight,0,1);
+        const lead=b.length*(.04+.96*travel);
+        const x=b.x+lead*b.dx,y=b.y+lead*b.dy;
+        if(travel<1){
+          const off=n++*4;
+          pulseAxis[off]=b.x;pulseAxis[off+1]=b.y;pulseAxis[off+2]=b.dx;pulseAxis[off+3]=b.dy;
+          pulseShape[off]=.86;pulseShape[off+1]=lead;
+          pulseShape[off+2]=b.trail;pulseShape[off+3]=b.width;
+          lamp(x,y,.26,CRIMSON,.69);continue;
+        }
+        // Never spawn a lingering flash or a full-picture impact.
+        if(!b.lit){
+          b.arrive?.();b.arrive=null;
+          const count=8+Math.round(8*RATE);
+          for(let j=0;j<count;j++){
+            const angle=TAU*(j+rnd()*.42)/count,v=.24+.47*rnd();
+            shard(x,y,Math.cos(angle)*v,Math.sin(angle)*v,.003+.003*rnd(),
+              .158+.163*rnd(),.77,[1,.36,.079],-.78);
+          }
+        }
+        flare(x,y,.055,HOT,b.lit ? .48 : 1.03,0);
+        lamp(x,y,.32,CRIMSON,b.lit ? .27 : .61);
+        b.lit++;
+      }
+    }
+    // A Pose wrist is a continuity hint for the silk drawing only. Match a
+    // measured hand to one anatomical joint in raw capture space, then use
+    // the very same map as the visible wrist, including camera alignment.
+    // This never adds a hand, finger or event to F, the powers or the stage.
+    const flowLinks=new Map();
+    function bridgeWrist(F,hands,point,lasers){
+      const p=F.flowPose,tracks=F.snap?.hands,map=F.map;
+      if(!p){flowLinks.clear();return;}
+      const now=performance.timeOrigin+performance.now();
+      const delta=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+      const visible=q=>q[0]>=0&&q[0]<=1&&q[1]>=0&&q[1]<=1;
+      if(p.source!=='pose'||!map||!(map.asp>0)||!tracks||!Array.isArray(p.wrists)||
+         !Number.isFinite(now)||!Number.isFinite(p.at)||!Number.isFinite(p.handAt)||!Number.isFinite(F.snap.t)||
+         now-p.at>159||now<p.at-5||p.handAt<p.at||p.handAt-p.at>120||F.t-F.snap.t>.16){
+        flowLinks.clear();return;
+      }
+      const joints=[];
+      for(const v of p.wrists){
+        if(!v||!['L','R'].includes(v.side)||!['hand','pose'].includes(v.support)||
+           !Number.isFinite(v.x)||!Number.isFinite(v.y)||
+           !Number.isFinite(v.confidence)||v.confidence<.76||v.confidence>1||
+           !(v.x>.025&&v.x<.975&&v.y>.025&&v.y<.975))continue;
+        joints.push({...v,pos:[v.x*map.asp,v.y]});
+      }
+      if(!joints.length||joints.length===2&&(joints[0].side===joints[1].side||
+         delta(joints[0].pos,joints[1].pos)<.086)){
+        flowLinks.clear();return;
+      }
+      for(const [id,b] of flowLinks){
+        if(F.t-b.real>.16||F.t<b.real||p.handAt-b.handAt>159||p.handAt<b.handAt||
+           b.direct!==F.directCamera||Math.abs(b.asp-map.asp)>.01||b.sign!==map.sign||
+           !tracks.some(q=>q.id===id&&q.on&&!q.moving))flowLinks.delete(id);
+      }
+      // Only a moving trail from two distinct real hand captures can
+      // continue. Resolve spatially, since tracker labels can be mirrored.
+      const seen=tracks.filter(q=>q.seen&&q.wrist);
+      for(const q of seen){
+        const h=hands.find(h=>h.id===q.id);
+        const old=flowLinks.get(q.id);
+        flowLinks.delete(q.id);
+        if(!h||!visible(h.wrist)||!q.whole||!(q.score>=.5)||p.handAt-p.at>72)continue;
+        const nearest=joints.slice().sort((a,b)=>delta(a.pos,q.wrist)-delta(b.pos,q.wrist));
+        const v=nearest[0],d=delta(v.pos,q.wrist);
+        if(v.support!=='hand'||d>clamp(.44*q.size,.037,.104)||
+           nearest[1]&&delta(nearest[1].pos,q.wrist)<d+.025||
+           seen.some(b=>b!==q&&delta(v.pos,b.wrist)<d+.025))continue;
+        const same=old?.side===v.side&&p.handAt>=old.handAt;
+        if(same&&p.handAt===old.handAt){flowLinks.set(q.id,old);continue;}
+        const speed=same?delta(q.wrist,old.raw)/Math.max(.008,(p.handAt-old.handAt)/1000):0;
+        const moving=speed>.10&&speed<4.2?F.t:same?old.moving:-Infinity;
+        flowLinks.set(q.id,{side:v.side,raw:q.wrist,real:F.t,moving,handAt:p.handAt,
+          direct:F.directCamera,asp:map.asp,sign:map.sign,at:p.handAt,sample:h.sample,pixel:h.wrist});
+      }
+      if(!silk.alive()||hands.length>=2)return;
+      for(const q of tracks){
+        const b=flowLinks.get(q.id);
+        if(!b||q.seen||!q.held||!q.on||q.moving||F.t-b.moving>.2||p.at<=b.at||hands.length>=2)continue;
+        if(!silkChosen&&lasers?.some(l=>l.id===q.id&&l.on)){flowLinks.delete(q.id);continue;}
+        const v=joints.find(j=>j.side===b.side&&j.support==='pose');
+        if(!v)continue;
+        // No extrapolation or guessed replacement. A crossing, large jump,
+        // or a different real hand near this wrist ends the bridge.
+        const gap=(p.at-b.at)*.001;
+        const wrist=point(map.x(v.pos[0]),map.y(v.pos[1]));
+        const travel=Math.hypot((wrist[0]-b.pixel[0])*A,wrist[1]-b.pixel[1]);
+        const sample=F.snap.t*1000-(p.handAt-p.at);
+        if(sample<=b.sample)continue;
+        if(!visible(wrist)||sample-b.sample>160||gap>.16||travel>Math.min(.178,.044+2.38*gap)||
+           delta(b.raw,v.pos)>Math.min(.155,.032+1.74*gap)||seen.some(h=>delta(h.wrist,v.pos)<.096)){
+          flowLinks.delete(q.id);continue;
+        }
+        // Same renderer ID. Real hand time and movement stay unchanged,
+        // so repeated Pose samples cannot extend the 160 ms window.
+        hands.push({id:q.id,side:b.side,wrist,sample,confidence:v.confidence,ageMs:now-p.at});
+        b.at=p.at;b.sample=sample;b.pixel=wrist;b.raw=v.pos;
+      }
+    }
+    const flowSide=q=>q.side===1?'R':q.side===-1?'L':null;
+    function flowWrist(F,r,mode) {
+      silkDraw=false;
+      if(mode!=='flow'||root.RVStageHands?.exclusive?.()){
+        flowLinks.clear();if(silk?.alive())silk.reset();
+        // A guest or another interaction owns the hands. Do not draw
+        // the old emergency trails on top of it.
+        return mode==='flow';
+      }
+      // Ribbons are a spell of their own now. Only the camera shelf's Silk
+      // choice still wears the wrist silk.
+      if(!silkChosen&&root.RVSpellRibbons){flowLinks.clear();if(silk?.alive())silk.reset();return true;}
+      if(!silk||silk.failed())return false;
+      const point=(x,y)=>[.5+.5*x/A,.5-.5*y], hands=[];
+      for(const h of F.hands){
+        if(h.held||h.moving||!h.on||!h.wrist)continue;
+        const q=F.snap?.hands?.find(v=>v.id===h.id);
+        if(!q?.seen)continue;
+        // A wrist is independent of finger extension. Pointing takes over
+        // briefly only when the gesture engine intentionally owns that hand.
+        if(!silkChosen&&r.held.laser?.some(l=>l.id===h.id&&l.on))continue;
+        const wrist=point(h.wrist[0],h.wrist[1]);
+        // The gesture tracker follows an anatomical side through a crossing.
+        // Display mirroring only changes where the lamp projects.
+        hands.push({id:h.id,side:flowSide(q),wrist,live:h,sample:F.snap.t*1000,confidence:q.score,
+          anchor:F.directCamera?wrist:point(h.pts[0],h.pts[1]),palm:point(h.x,h.y)});
+      }
+      bridgeWrist(F,hands,point,r.held.laser);
+      // A matched body wrist also identifies the short held-hand bridge.
+      for(const hand of hands){
+        const link=flowLinks.get(hand.id);
+        if(link){hand.side=link.side;hand.poseMatched=true;}
+      }
+      // A single clear match can disagree with the tracker's provisional
+      // pair. Do not give both visible wrists the same sleeve colour.
+      if(hands.length===2&&hands[0].live&&hands[1].live&&!!hands[0].poseMatched!==!!hands[1].poseMatched){
+        const other=hands[0].poseMatched?hands[1]:hands[0];
+        other.side=(hands[0].poseMatched?hands[0]:hands[1]).side==='R'?'L':'R';
+        other.poseMatched=true;
+      }
+      const f=F.face,face=f?.w>0?{x:.5+.5*f.x/A,y:.5-.5*f.y,
+        rx:.288*f.w/A,ry:Math.max(.355*f.w,.29*(f.height||0))}:null;
+      silkDraw=silk.update({t:F.t,hands,face,beat:Math.max(beatK,F.au?.hit||0),level:Math.max(F.au?.bass||0,.56*(F.au?.level||0)),aspect:A,ribbon:root.RVColours?.ribbons?.()});
+      // Use the identity the silk accepted after any Pose correction.
+      // A bridge can continue fabric, never an invented wrist light.
+      for(const hand of hands){
+        const h=hand.live;
+        if(!h)continue;
+        const moving=ss(.12,1.65,Math.hypot(h.vx,h.vy));
+        const side=silk.sideFor?.(hand.id)||hand.side;
+        if(moving>.04)lamp(h.wrist[0],h.wrist[1],.39,root.RVColours?.lamp?.(side)||[1,.105,.032],moving*.48);
+      }
+      return !silk.failed();
+    }
     function frame(F) {
-      const t = F.t, dt = Math.min(F.dt, 0.05), au = F.au, s = F.snap || { aspect: 0.5625, hands: [], events: [] };
+      // Drawn spells are the only magic while they are on. The older Fire must not
+      // read the same hands: a fist that opened between two signs used to throw a
+      // fireball with no eyes, no circle and no costume.
+      const quiet = !native && shared.map?.mode === 'fire' && !!shared.map.performance && root.RVHandSpells?.enabled?.() === true;
+      const t = F.t, dt = Math.min(F.dt, 0.05), au = F.au, s = !quiet && F.snap || { aspect: F.snap?.aspect || 0.5625, hands: [], events: [] };
       tNow = t; dtNow = dt;
-      if (shared.map && mySeen.map !== shared.mapV) { mySeen.map = shared.mapV; const m = pw.setMap(shared.map); if (glv && m) { glv.set(m.glove || 'crimson'); glv.setDrop(m.gloveDrop !== false); } }
+      const shelf=!!(!native&&F.directCamera&&root.RVRealCamera?.silkOnly?.());
+      if(silkChosen!==shelf){silkChosen=shelf;mySeen.map=-1;resetTracking(true);}
+      if(native&&nativeMap.mode!==F.mode&&(F.mode==='fire'||F.mode==='space')){
+        nativeMap.mode=F.mode;resetTracking(true);pw.setMap(nativeMap);
+      }
+      const override=nativeMap||(shelf?{mode:'flow'}:null);
+      if (!native&&(override||shared.map) && mySeen.map !== shared.mapV) { mySeen.map = shared.mapV; if((override||shared.map).mode!==pw.map().mode)resetTracking(true); const m = pw.setMap(override||shared.map); if (glv && m) { glv.set(m.glove || 'crimson'); glv.setDrop(m.gloveDrop !== false); } }
       if (glv && shared.glove && mySeen.glove !== shared.gloveV) { mySeen.glove = shared.gloveV; glv.set(shared.glove); }
       if (glv) glv.step(t, dt, au);
-      stepSprites(dt, t); nsw = 0; if (!warmed) warmSpawn(); if (impT > 0) impT--; dimK = Math.max(0, dimK - dt * 3); edgeK = Math.max(0, edgeK - dt * 4);
-      for (const q of shared.queue) if (q.n > mySeen.q) { mySeen.q = q.n; pw.fire(q.action, q.more); }
-      const r = pw.step(t, dt, s, { level: au.level, kickNow: au.kickNow, hitNow: au.hitNow });
-      if (GDEBUG && pw.debug && root.document) {      // DEC 12: ?gdebug=1 shows each hand's gesture, confidence and its one power
+      stepSprites(dt, t); nsw = 0; if (impT > 0) impT--; dimK = Math.max(0, dimK - dt * 3); edgeK = Math.max(0, edgeK - dt * 4);
+      if(!native)for (const q of shared.queue) if (q.n > mySeen.q) { mySeen.q = q.n; pw.fire(q.action, q.more); }
+      const mouth=native?F.mouth:shared.mouth&&performance.now()-shared.mouthAt<175?shared.mouth:null;
+      const r = pw.step(t, dt, s, { level: au.level, kickNow: au.kickNow, hitNow: au.hitNow, mouth });
+      if (observe) observe(s,r);
+
+      if (!native&&GDEBUG && pw.debug && root.document) {      // DEC 12: ?gdebug=1 shows each hand's gesture, confidence and its one power
         if (!GDEBUG.el) { const d = root.document.createElement('div'); d.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;font:600 14px monospace;color:#ffd27a;background:#000a;padding:6px 8px;white-space:pre;pointer-events:none'; root.document.body.appendChild(d); GDEBUG.el = d; }
         GDEBUG.el.textContent = pw.debug(s).map((q) => 'hand ' + q.id + ': ' + q.pose + ' ' + q.conf + ' (' + q.for + ' s) -> ' + q.power).join('\n') + (r.fired.length ? '\nfired: ' + r.fired.map((f) => f.action).join(', ') : '');
       }
       raveOn = r.rave; rave += ((raveOn ? 1 : 0) - rave) * (1 - Math.exp(-dt * 3)); charge = r.charge;
-      beatK = clamp(au.kick, 0, 1); strobe = Math.max(strobe - dt, au.kickNow > 0.55 ? 0.16 : 0);
-      const gate = strobe > 0 ? (Math.floor(t * 22) & 1 ? 1.6 : 0.0) : 1;      // the LEDs strobe on the kick: dashed trails
+      beatK = clamp(au.kick, 0, 1);
+      const gate = 1;
       const pulse = 1 + 0.9 * beatK + 0.5 * au.bass;
       nspl = 0; nrb = 0; nfl = 0; ne = 0; emitted = 0; lamps.length = 0; blastLamp = null;
       attr[3] = 0; attr[7] = 0; wind.fill(0); core[3] = 0;
+      // The zero-energy draws must survive the frame reset. On some graphics
+      // drivers the first actual fluid stroke otherwise stalls input long enough
+      // to cancel the already lit hand.
+      if(!warmed)warmSpawn();
+      faceWindow(F);
+      const mapNow=override||shared.map||pw.map(),liveFire=mapNow.mode==='fire'&&mapNow.performance&&!quiet;
+      const folded=flowWrist(F,r,mapNow.mode);
+      root.RVSpaceHands?.frame?.({F,s,t,r,enabled:mapNow.mode==='space',busy:!!root.RVStageHands?.exclusive?.(),native});
+      rhythm(au,dt,t,liveFire);
+      if(!liveFire)coals.length=0;
+      if(!liveFire){cast=null;sun=null;}
+
       for (const f of r.fired) fire(f, F);
-      // the music's own drop: a burst from his hands
-      if (au.hitNow > 0.5 && F.hands.length) { for (const h of F.hands) { ring(h.x, h.y, 0.55, { speed: 1.7 }); emit(700, h.x, h.y, h.x, h.y, 0, 0, 2.2, TAU, 0.4, 1.0, SPARK, 0, 0.02); splat(h.x, h.y, h.x, h.y + 0.03, 0.05, 0, 1, 1.3, 0); impact(h.x, h.y, 0.55, 0, { frame: false }); } if (capped()) edgeK = 1; else impT = Math.max(impT, 2); impX = F.hands[0].x; impY = F.hands[0].y; flash = Math.max(flash, 0.22); shake = Math.max(shake, 0.4); strobe = 0.6; fireUntil = Math.max(fireUntil, t + 4); }
+      if(liveFire)bend(F,s,t,r);else{bendHeat=bendLast=null;bendCasts.length=0;bender?.reset();}      // SHOW 3.1 MAGIC AUTO: the fire bender
+      if(bendHeat)for(const h of bendHeat.values())r.bendCharge=Math.max(r.bendCharge||0,h.charge||0);
+      if(native&&signal)signal(r,t,s.repeated,mapNow.mode);
+      else if(!native&&liveFire&&root.RVStageHands?.observePower){
+        const sent=!!(r.fired.length||r.bendShot);
+        if(sent||!s.repeated){
+          const reading=sent?{phase:r.fired.some(f=>f.action==='snap')?'clap':'released',charge:0}:fireReading(r);
+          root.RVStageHands.observePower(reading.phase,reading.charge,F.directCamera);
+        }
+      }
+      for(let i=bendCasts.length-1;i>=0;i--)if(!flyBend(t,bendCasts[i]))bendCasts.splice(i,1);
+      if(cast)showCast(t);
+      if(coals.length)showCoals(t,dt,F.hands);
+      if(sun)advanceSun(dt,t);
+      if(liveFire&&r.ball&&!sun){
+        const x=F.map.x(r.ball.x*F.map.asp),y=F.map.y(r.ball.y);
+        solar(x,y,solarRadius(charge),.77+.23*ss(0,.19,charge),t,false);
+      }
       // the drop's hit, after its breath in
-      if (dropQ) { const q = dropQ; if (!capped()) dimK = Math.max(dimK, 0.9); if (t >= q.at) { dropQ = null; dimK = 0; shake = Math.max(shake, 1.0 * q.p); ring(q.x, q.y, 1.25, { speed: 2.7, life: 1.1 }); ring(q.x, q.y, 0.8, { speed: 1.6, delay: 0.08 }); blast(q.x, q.y, q.p, 1); impact(q.x, q.y, 1.2 * q.p, 1); strobe = 1.2; flash = Math.max(flash, 0.35); } }
+      if (dropQ) { const q = dropQ; if (!capped()) dimK = Math.max(dimK, 0.9); if (t >= q.at) { dropQ = null; dimK = 0; shake = Math.max(shake, 1.0 * q.p); ring(q.x, q.y, 1.25, { speed: 2.7, life: 1.1 }); ring(q.x, q.y, 0.8, { speed: 1.6, delay: 0.08 }); blast(q.x, q.y, q.p, 1); impact(q.x, q.y, 1.2 * q.p, 1);  flash = Math.max(flash, 0.35); } }
       const gst = glv ? glv.state() : { bass: au.bass, kick: beatK, mode: 'crimson' };
       const heldOf = (a, id) => { const l = r.held[a]; if (!l) return 0; let k = 0; for (const q of l) if (q.id === id) k = Math.max(k, q.k); return k; };
       for (const id of hand.keys()) if (!F.hands.some((h) => h.id === id)) hand.delete(id);
       let lx = 0, ly = 0, lw = 0, wi = 0;
       for (const h of F.hands) {
         let st = hand.get(h.id); if (!st) { st = { ang: null, w: 0, poi: null, px: h.x, py: h.y }; hand.set(h.id, st); }
-        const camT = !!G.alpha, mapNow = pw.map ? pw.map() : null, trailsOK = !camT || !!(mapNow && mapNow.camTrails);      // (camera mode: trails off unless the card's 'Trails on camera' is on)
+        const camT = !!G.alpha, trailsOK = mapNow.mode === "flow" || !camT || !!(mapNow && mapNow.camTrails);      // (camera mode: trails off unless the card's 'Trails on camera' is on)
         const busy = Object.keys(r.held).some((a) => heldOf(a, h.id) > 0.01), idleK = busy ? 0.6 : 0.12;      // DEC 12 OWNER: no power on = the fingertips barely glow (no idle spray)
         const P = h.pts, L = h.L, hsp = Math.hypot(h.vx, h.vy), fast = camT ? ss(0.45, 1.1, hsp) : 0.2 + 0.8 * ss(0.2, 0.8, hsp), kT = trailsOK ? heldOf('trails', h.id) : 0, Ls = L / 0.18;
         if (wi < 2) { wind[wi * 4] = h.x; wind[wi * 4 + 1] = h.y; wind[wi * 4 + 2] = clamp(h.vx, -4, 4); wind[wi * 4 + 3] = clamp(h.vy, -4, 4); wi++; }
+        if (!folded && mapNow.mode === 'flow' && !h.held && !h.moving && kT > 0 && fast > 0 &&
+            (silkChosen || !r.held.laser?.some(l=>l.id===h.id&&l.on))) {
+          const [wx,wy] = h.wrist || P;
+          const key = h.id + ':wrist', last = tracks.get(key);
+          if (last && (t-last.seen > 0.16 || Math.hypot(wx-last.pts.at(-1)[0],wy-last.pts.at(-1)[1]) > 0.38)) { tracks.delete(key); tracks.delete(key+':core'); }
+          const speed = ss(0.08, 0.95, hsp), a = kT * h.k * speed;
+          // Shader unavailable. Keep a simple white filament and the
+          // selected wrist's leading hue, with the old crimson as default.
+          const side=flowSide(h), finish=root.RVColours?.ribbons?.()?.[side==='R'?'right':'left'];
+          const dye=finish&&finish!=='crimson'&&root.RVColours?.lamp?.(side);
+          flare(wx,wy,0.025,dye||HOT,0.65*a,0);
+          if(dye)lamp(wx,wy,.39,dye,a*.48);
+          track(key + ':core', wx,wy,a,{life:0.32,w:0.004,c:dye?[1,1,1]:[1,0.77,0.54],k:3,core:1,fall:1.15});
+          track(key, wx, wy, a, { life: 0.5, w: 0.018, pw: 0.008 + 0.014*speed, c: dye||[1,0.012,0.006], k: 2.2, core: 1, grad: dye?null:'fire', wave: 0.08 });
+          if (!dye && a > 0.1) emit(dt * 90 * a, wx, wy, wx, wy, h.vx*0.07, 0.08, 0.2, TAU, 0.25, 0.7, SPARK, 0.6, 0.008, 1);
+        }
+        if (mapNow.mode === 'fire' && !liveFire && !quiet)
         // ---- the glove set: ten LED fingertips, always lit (a small flare each); with TRAILS on they write ribbons and shed LED dust
         // V3 GLOVING: each fingertip is an LED ORB (a crisp hot core in a coloured halo, sized by the bass, glinting on the kick)
         // in the glove's colour mode; with TRAILS on, each writes a long-exposure TRACER that keeps the colour (and the bass-driven
@@ -1032,7 +1820,7 @@
           if (!camT || kT > 0.01) orbNow(x, y, osz * (busy ? 1 : 0.6), gc, h.k * lit * (kT > 0.01 ? 1.0 : idleK) * (camT ? fast : 1), gc[4]);      // (camera mode: no fingertip lights on his real hands unless the trails are on and he moves)
           if (kT > 0.01) {
             const k = h.k * kT * pulse * (0.55 + 0.8 * ss(0.15, 1.6, hsp));
-            track(h.id + ':' + f, x, y, fast * lit * (gst.mode === 'crimson' ? 1 + 1.2 * Math.min(1, strobe / 0.16) : 1.4), { life: 0.65, w: 0.012 * Ls, pw: 0.012 * Ls * (0.7 + 0.8 * gst.bass + 0.4 * gst.kick), c: gc.slice(0, 3), k: k * 2.8, core: 0.9, fall: 1.0, grad: rave > 0.01 ? 'rave' : gst.mode === 'crimson' ? 'fire' : 'hue', wave: 0.18 + 0.4 * gst.bass });
+            track(h.id + ':' + f, x, y, fast * lit * (gst.mode === 'crimson' ? 1 : 1.4), { life: 0.65, w: 0.012 * Ls, pw: 0.012 * Ls * (0.7 + 0.8 * gst.bass + 0.4 * gst.kick), c: gc.slice(0, 3), k: k * 2.8, core: 0.9, fall: 1.0, grad: rave > 0.01 ? 'rave' : gst.mode === 'crimson' ? 'fire' : 'hue', wave: 0.18 + 0.4 * gst.bass });
             flare(x, y, 0.034 * Ls * (0.9 + 0.5 * gst.bass), gc, 0.75 * h.k * kT * lit * fast, 0);      // the LIGHT: a big soft glow round the hot orb, like an LED glove on a long exposure
             const nd = cnt(kT * h.k * (14 + 90 * ss(0.2, 2.0, hsp)));
             for (let q = 0; q < nd; q++) shard(x, y, h.vx * 0.2 + (rnd() - 0.5) * 0.5, h.vy * 0.2 + (rnd() - 0.5) * 0.5, 0.004, 0.25 + 0.35 * rnd(), 1.1 * lit, gc, -0.4);
@@ -1046,10 +1834,60 @@
         const cx = (P[0] + P[10] + P[18] + P[34]) / 4, cy = (P[1] + P[11] + P[19] + P[35]) / 4;
         // ---- PALM FLAME: fire bending. Heat and an updraft are poured into the fluid at the palm; his hand's motion and the
         // turn of his wrist are poured in as velocity (the flame follows and curls); embers ride it up.
+        const emberHold = heldOf('embers',h.id);
+        if (emberHold > 0.01) {
+          const k=emberHold*h.k;
+          // Embers remain anchored to the joints as the hands part. A few
+          // cooler fragments lift independently and drift away.
+          const size=clamp(L/.18,.67,1.23);
+          for(const j of [2,4,5,6,8,9,10,12,13,14,16,17,18,20]){
+            const x=P[j*2],y=P[j*2+1],tip=j%4===0;
+            const heat=.5+.5*Math.cos(3.7*t+2.4*j);
+            const col=[1,.085+heat*.39,.023+heat*.034];
+            const r=size*(tip ? .017 : .012)*(.77+.31*heat);
+            flare(x,y,r*1.28,col,k*.55,1);
+            orbNow(x,y,r,col,k*(tip ? .92 : .78),heat*.48);
+            if(!tip)continue;
+            for(let i=cnt(7*k);i>0;i--){
+              const spd=.085+.21*rnd();
+              shard(x,y,h.vx*.13+(rnd()-.5)*.14,spd,.0016+.0015*rnd(),.29+.22*rnd(),k,col,.17);
+            }
+          }
+          // Short ember seams follow the knuckles rather than floating at
+          // the clap position. Their cooling edge breaks into loose flecks.
+          for(const j of [5,9,13,17]){
+            ribbon(4,(i,a)=>{const v=(j+i)*2;a[0]=P[v];a[1]=P[v+1];},
+              i=>size*(.0011+.00064*i),(i,c)=>{
+                c[0]=1;c[1]=.093+.09*i;c[2]=.023;c[3]=k*(.29+.14*i);
+              },()=>.47);
+          }
+          lamp(cx,cy,.24,EMBER,.70*k);
+          fireUntil=Math.max(fireUntil,t+.31);
+          ptUntil=Math.max(ptUntil,t+.67);
+        }
         const kF = heldOf('flame', h.id);
         st.flame = kF;
-        if (kF > 0.01) {
-          const pk = h.k * kF * (0.85 + 0.35 * au.bass + 0.6 * beatK), Lf = Math.max(L, 0.19);
+        if (liveFire && bendHeat && !cast) showBend(h, t, clamp(L/.19,.68,1.24));      // SHOW 3.1 MAGIC AUTO
+        if (kF > .01 && liveFire && !cast) {
+          const strength=h.k*kF,scale=clamp(L/.19,.68,1.24);
+          const x=cx,y=cy+.02*scale,lean=clamp(-h.vx*.22,-.3,.3);
+          plume(x,y,strength,(.156+.122*musicHeat)*scale,lean,Math.sqrt(1-lean*lean),
+            .058*scale,t*6.56,beatPhase);
+          if((au.kickNow>.55||au.hitNow>.5)&&t>=lastAccent+.34){
+            lastAccent=t;
+            for(let i=0;i<(au.hitNow>.5?16:5);i++)
+              shard(x,y,(rnd()-.5)*.41,(.22+rnd()*.57)*scale,.0027,.22+.21*rnd(),.9,SNAP_C,.04);
+          }
+        }else if (kF > 0.01 && !liveFire) {
+          const pk = h.k * kF * (0.75 + 0.55 * gst.bass + 0.15 * beatK), Lf = Math.max(L, 0.19);
+          const heat = 0.5 - 0.5*Math.cos(t*0.82);
+          const glow = [1,0.04+0.55*heat,0.025+0.10*heat];
+          flare(cx,cy+0.12*Lf,0.032,glow,0.7*pk,1);
+          if ((au.kickNow>0.55 || au.hitNow>0.5) && t >= (st.accentAt || 0)) {
+            const drop = au.hitNow>0.5;
+            st.accentAt = t+0.34;
+            for (let j=0;j<(drop?22:5);j++) shard(cx,cy,(rnd()-0.5)*0.55,(0.25+rnd()*0.55)*(drop?1.6:1),0.003,0.36+0.22*rnd(),0.95,glow,0);
+          }
           const y0 = cy + 0.20 * Lf, jx = (rnd() - 0.5) * 0.25 * Lf;
           for (let q = -1; q <= 1; q++) { const qx = cx + q * 0.13 + (rnd() - 0.5) * 0.08; splat(qx, y0, qx + h.vx * dt + (rnd() - 0.5) * 0.08, y0 + 0.14, 0.13 + 0.03 * rnd(), h.vx * 0.55 + (rnd() - 0.5) * 1.2 - q * 0.25, 1.05 + 0.5 * rnd() + h.vy * 0.4, (1.3 - 0.15 * Math.abs(q)) * (0.8 + 0.4 * rnd()) * pk, 0.16); }
           splat(cx, cy + 0.04, cx, cy + 0.08, 0.045, 0, 0.6, 1.85 * pk, 0);
@@ -1068,7 +1906,7 @@
             for (let q = cnt(5 * pk); q > 0; q--) smoke(bx + (rnd() - 0.5) * 0.08 * Lc, by + 0.40 * Lc, (rnd() - 0.5) * 0.1, 0.22 + 0.1 * rnd(), 0.07 * Lc, 0.24 * Lc, 1.3 + 0.6 * rnd(), 0.8, 0.7);
             helix(bx, by, 0, 1, 0.52 * Lc, 0.10 * Lc, 0.035 * Lc, st.wind, 1.5, 0.020 * Lc, 0.95 * pk, 0.95, 0.10 + 0.12 * (1 - beatK), 0); }
           lamp(cx + 0.05, cy + 0.38, 1.0, EMBER, 4.5 * pk * (0.8 + 0.4 * rnd())); lamp(cx, cy + 0.08, 0.5, [1.0, 0.5, 0.15], 1.6 * pk);
-          lx += cx * kF; ly += (cy + 0.3 * L) * kF; lw += kF; fireUntil = Math.max(fireUntil, t + 4); ptUntil = Math.max(ptUntil, t + 2.5);
+          lx += cx * kF; ly += (cy + 0.3 * L) * kF; lw += kF; fireUntil = Math.max(fireUntil, t + 1); ptUntil = Math.max(ptUntil, t + 2.5);
         }
         // ---- POI: a weight on a tether; gravity, a fixed length, and his hand. An LED head writes a long ribbon (the
         // flower of a poi spin); out of the rave it is a FIRE poi: the head drags fire through the fluid
@@ -1088,46 +1926,33 @@
           ribbon(8, (i, o) => { const u = i / 7; o[0] = cx + (p.x - cx) * u; o[1] = cy + (p.y - cy) * u - Math.sin(u * Math.PI) * 0.012; }, () => 0.0022, (i, o) => { o[0] = CHROME[0]; o[1] = CHROME[1]; o[2] = CHROME[2]; o[3] = 0.25 * a; }, () => 0.2);
           tint(h.side > 0 ? CRIMSON : WHITE, h.side > 0 ? 0 : 0.5, col);
           track(h.id + ':poi', p.x, p.y, rave > 0.5 ? (gate > 0 ? 1 : 0) : 1, { life: 0.7, w: 0.013 * (0.9 + 0.4 * beatK), c: col.slice(), k: a * 1.5, core: 1.0, grad: rave > 0.5 ? 'rave' : 'fire', wave: 0.15 });
-          if (rave < 0.5) { splat(p.lx, p.ly, p.x, p.y, 0.030, pvx * 0.25, pvy * 0.25 + 0.3, 1.45 * a, 0.15); emit(dt * 140 * a, p.lx, p.ly, p.x, p.y, pvx * 0.3, pvy * 0.3, 0.6, TAU, 0.5, 1.4, EMBERP, 1.4, 0.01, 1.2); fireUntil = Math.max(fireUntil, t + 4); }
+          if (rave < 0.5) { splat(p.lx, p.ly, p.x, p.y, 0.030, pvx * 0.25, pvy * 0.25 + 0.3, 1.45 * a, 0.15); emit(dt * 140 * a, p.lx, p.ly, p.x, p.y, pvx * 0.3, pvy * 0.3, 0.6, TAU, 0.5, 1.4, EMBERP, 1.4, 0.01, 1.2); fireUntil = Math.max(fireUntil, t + 1); }
           emit(dt * 90 * a, p.lx, p.ly, p.x, p.y, pvx * 0.15, pvy * 0.15, 0.9, TAU, 0.25, 0.7, SPARK, 0, 0.004, 0.9);
           flare(p.x, p.y, 0.010, col, 1.1 * a, 0); lamp(p.x, p.y, 0.35, rave < 0.5 ? EMBER : col, 1.1 * a);
           lx += p.x * kP * 0.6; ly += p.y * kP * 0.6; lw += kP * 0.6; ptUntil = Math.max(ptUntil, t + 1.5);
         } else st.poi = null;
-        // ---- CHARGE: a sun forms in the fist. The light of the whole picture spirals into it, space bends toward it,
+        // ---- CHARGE: a sun forms in the fist. Particles spiral inward,
         // arcs crawl off it; heat shimmers round it
-        const kC = heldOf('charge', h.id);
+        const kC = liveFire ? 0 : heldOf('charge', h.id);
         if (kC > 0.01) {
-          const n = (700 + 3000 * charge) * dt * kC;
+          const cx = r.ball ? F.map.x(r.ball.x*F.map.asp) : h.x;
+          const cy = r.ball ? F.map.y(r.ball.y) : h.y;
+          const n = (r.ball ? 180+720*charge : 700+3000*charge) * dt * kC;
           emit(n * 0.5, cx, cy, cx, cy, 0, 0, 0.4, TAU, 1.4, 2.2, SEEK, charge > 0.5 ? P_GOLD : P_EMBER, 0.85, 1, -0.6);
           emit(n * 0.5, cx, cy, cx, cy, 0, 0, 0.4, TAU, 1.4, 2.2, SEEK, P_CRIMSON, 0.45, 0.8, -1.2);
           attr[0] = cx; attr[1] = cy; attr[2] = 3.0 + 9.0 * charge; attr[3] = 1;
           core[0] = cx; core[1] = cy; core[2] = (0.05 + 0.19 * charge * charge) * (1 + 0.12 * beatK); core[3] = kC * (0.35 + 0.9 * charge);
           splat(cx, cy, cx, cy + 0.01, 0.05 * (0.5 + charge), 0, 0.3, 0.6 * charge * kC, 0);
-          if (charge > 0.3 && rnd() < 0.55) { const nb = 1 + (charge * 3.5 | 0); for (let b = 0; b < nb; b++) { const an = rnd() * TAU, R = (0.10 + 0.22 * rnd()) * (0.6 + charge); bolt(cx, cy, cx + Math.cos(an) * R, cy + Math.sin(an) * R, kC * charge * (0.6 + 0.6 * rnd()), 0.004 + 0.003 * charge); } }
-          flare(cx, cy, 0.02 + 0.035 * charge, charge > 0.6 ? HOT : CRIMSON, kC * (0.5 + 1.5 * charge), 0);
+          if (!r.ball && charge > 0.3 && rnd() < 0.55) { const nb = 1 + (charge * 3.5 | 0); for (let b = 0; b < nb; b++) { const an = rnd() * TAU, R = (0.10 + 0.22 * rnd()) * (0.6 + charge); bolt(cx, cy, cx + Math.cos(an) * R, cy + Math.sin(an) * R, kC * charge * (0.6 + 0.6 * rnd()), 0.004 + 0.003 * charge); } }
+          flare(cx, cy, 0.02 + 0.035 * charge, charge > 0.6 ? HOT : CRIMSON, kC * (r.ball ? 0.32 : 0.5 + 1.5 * charge), 0);
           lamp(cx, cy, 0.5 + 0.4 * charge, charge > 0.6 ? WHITE : CRIMSON, kC * (0.6 + 2.6 * charge));
           if (charge > 0.6) shake = Math.max(shake, 0.12 * charge);
           for (let q = cnt(50 * kC * (0.4 + charge)); q > 0; q--) { const an = rnd() * TAU, R = 0.25 + 0.2 * rnd(); shard(cx + Math.cos(an) * R, cy + Math.sin(an) * R, -Math.cos(an) * R / 0.3, -Math.sin(an) * R / 0.3, 0.005, 0.3, 1.0 + charge, charge > 0.6 ? GOLD : CRIMSON, 0); }
           if (au.kickNow > 0.55) sp(RINGK + TINTK, cx, cy, 0, 0, 0.30 + 0.2 * charge, 0.04, 0.22, 1.0, 0.1 + 0.6 * charge, 0.05 + 0.3 * charge, 1.0 + charge, 0, 0, 0, 0, 0, 0);
           orbNow(cx, cy, 0.03 + 0.05 * charge, CRIMSON, kC * (0.5 + charge), 0.3 + 0.7 * charge);
-          lx += cx * kC * charge; ly += cy * kC * charge; lw += kC * charge; ptUntil = Math.max(ptUntil, t + 2.5); fireUntil = Math.max(fireUntil, t + 3);
+          lx += cx * kC * charge; ly += cy * kC * charge; lw += kC * charge; ptUntil = Math.max(ptUntil, t + 2.5); fireUntil = Math.max(fireUntil, t + 1);
         }
-        // ---- LASER: from the fingertip, the way the finger points
-        const kL = heldOf('laser', h.id);
-        st.beam = kL > 0.01 ? { x: P[16], y: P[17], dx: h.dir[0], dy: h.dir[1], k: kL * h.k } : null;
-        if (st.beam) {
-          let far = 9; const bm = st.beam; if (bm.dx > 1e-4) far = Math.min(far, (A - bm.x) / bm.dx); if (bm.dx < -1e-4) far = Math.min(far, (-A - bm.x) / bm.dx); if (bm.dy > 1e-4) far = Math.min(far, (1 - bm.y) / bm.dy); if (bm.dy < -1e-4) far = Math.min(far, (-1 - bm.y) / bm.dy);
-          const ex = bm.x + bm.dx * (far - 0.02), ey = bm.y + bm.dy * (far - 0.02), fk = bm.k * (0.8 + 0.5 * beatK + 0.3 * rnd());
-          flare(ex, ey, 0.035, HOT, 1.6 * fk, 0); flare(bm.x, bm.y, 0.022, HOT, 1.2 * fk, 0);
-          splat(ex, ey, ex - bm.dx * 0.06, ey - bm.dy * 0.06, 0.05, -bm.dx * 0.8, -bm.dy * 0.8 + 0.4, 1.5 * fk, 0.2);
-          emit(dt * 900 * bm.k, ex, ey, ex, ey, -bm.dx * 1.6, -bm.dy * 1.6, 1.4, 2.6, 0.25, 0.8, SPARK, 0, 0.01);
-          lamp(bm.x + bm.dx * 0.15, bm.y + bm.dy * 0.15, 0.45, CRIMSON, 1.8 * fk);
-          orbNow(bm.x, bm.y, 0.035 * (1 + 0.4 * beatK), CRIMSON, 1.2 * bm.k, 0.85);
-          for (let q = cnt(45 * bm.k); q > 0; q--) flame(ex + (rnd() - 0.5) * 0.04, ey + (rnd() - 0.5) * 0.04, -bm.dx * (0.6 + 0.6 * rnd()) + (rnd() - 0.5) * 0.5, -bm.dy * (0.6 + 0.6 * rnd()) + 0.3, 0.03, 0.10 + 0.05 * rnd(), 0.25 + 0.15 * rnd(), 1.3, 1);
-          for (let q = cnt(70 * bm.k); q > 0; q--) { const an = Math.atan2(-bm.dy, -bm.dx) + (rnd() - 0.5) * 2.4, v = 1.2 + 1.8 * rnd(); shard(ex, ey, Math.cos(an) * v, Math.sin(an) * v, 0.005, 0.25 + 0.3 * rnd(), 1.3, null, -1.5); }
-          if (au.kickNow > 0.55) sp(RINGK, ex, ey, 0, 0, 0.04, 0.26, 0.3, 1, 1, 1, 1.2, 0, 0, 0, 0, rnd() * TAU, 0);
-          fireUntil = Math.max(fireUntil, t + 3); ptUntil = Math.max(ptUntil, t + 1.5);
-        }
+        aimPulse(st,h,r,F,t);
         // ---- THE ORB: held in the pinch; dragging it paints with light
         const kO = heldOf('orb', h.id);
         if (kO > 0.01) {
@@ -1162,7 +1987,7 @@
         if (b.age < 0) {      // V3: the wind-up in the palm: the sun gathers (anticipation)
           b.age += dt; const w = clamp(1 + b.age / 0.18, 0, 1);
           sp(BALL, b.x, b.y, 0, 0, 0.17 * b.p * w * w, 0.17 * b.p * w * w, 1e-4, 1.2, 1, 1, 1.2, 0, 0, 0, 0, b.spin, 0);
-          flare(b.x, b.y, 0.03 * w, HOT, 1.2 * w, 0); lamp(b.x, b.y, 0.5, EMBER, 2.5 * w); fireUntil = Math.max(fireUntil, t + 5); ptUntil = Math.max(ptUntil, t + 3);
+          flare(b.x, b.y, 0.03 * w, HOT, 1.2 * w, 0); lamp(b.x, b.y, 0.5, EMBER, 2.5 * w); fireUntil = Math.max(fireUntil, t + 1); ptUntil = Math.max(ptUntil, t + 3);
           continue;
         }
         const ox = b.x, oy = b.y; b.age += dt; b.x += b.vx * dt; b.y += b.vy * dt; const u = b.age / b.life; b.r = (0.19 + 0.19 * u) * b.p;
@@ -1180,33 +2005,8 @@
         emit(dt * 700, ox, oy, b.x, b.y, -b.vx * 0.3, -b.vy * 0.3, 1.0, TAU, 0.4, 1.2, EMBERP, 1.6, b.r * 0.6, 1.3);
         flare(b.x, b.y, b.r * 0.25, HOT, 1.2, 0); lamp(b.x, b.y, 0.4 + b.r * 2, EMBER, 3.0 + 3 * u);
         if (core[3] < 0.05) { core[0] = b.x; core[1] = b.y; core[2] = b.r * 0.75; core[3] = 0.25 * (1 - ss(0.85, 1, u)); }      // (v3: only the space-bend; the BALL sprite is the ball)      // the ball itself: the plasma sun (boiling filaments, crimson corona)
-        lx += b.x * 1.5; ly += b.y * 1.5; lw += 1.5; fireUntil = Math.max(fireUntil, t + 5); ptUntil = Math.max(ptUntil, t + 3);
+        lx += b.x * 1.5; ly += b.y * 1.5; lw += 1.5; fireUntil = Math.max(fireUntil, t + 1); ptUntil = Math.max(ptUntil, t + 3);
         if (u >= 1 || Math.abs(b.x) > A + 0.1 || b.y > 1.1) { const bx = clamp(b.x, -A, A), by = clamp(b.y, -1, 1); ring(bx, by, 0.9 * b.p, { speed: 1.6 }); blast(bx, by, 0.8 * b.p, 0); impact(bx, by, 0.95 * b.p, 0.4); balls.splice(i, 1); }
-      }
-      // ---- the flame whip: a tapered rope of fire that uncoils from the hand and cracks at the tip; it drags fire through the air
-      for (let i = whips.length - 1; i >= 0; i--) {
-        const w = whips[i]; w.age += dt; const u = w.age / w.life, h = F.hands.find((q) => q.id === w.id); if (h) { w.x = h.x; w.y = h.y; }
-        if (u >= 1) { whips.splice(i, 1); continue; }
-        const N = 34, turn = w.x > 0 ? -1 : 1, seg1 = 1.45 * w.p / N, fade = 1 - ss(0.80, 1, u), grow = ss(0, 0.07, u);
-        const pts = []; let x = w.x, y = w.y; pts.push([x, y, 0]);
-        for (let k = 1; k <= N; k++) {
-          const sK = k / N, ph = clamp(u * 3.4 - sK * 1.05, 0, 1), e = ph * ph * (3 - 2 * ph);
-          const an = w.a0 + turn * (2.5 * (1 - e) - 0.25 * Math.sin(e * Math.PI)) + turn * 0.5 * Math.sin(sK * 5 - u * 9) * (1 - e) * sK;
-          x += Math.cos(an) * seg1 * grow; y += Math.sin(an) * seg1 * grow; pts.push([x, y, Math.exp(-Math.pow((ph - 0.55) / 0.35, 2))]);
-        }
-        if (w.pts) { const b = pts[N], a = w.pts[N]; splat(a[0], a[1], b[0], b[1], 0.035, (b[0] - a[0]) / dt * 0.1, 0.6, 1.2 * fade, 0.05); for (let k = 4; k <= N; k += 6) emit(dt * 160 * fade, w.pts[k][0], w.pts[k][1], pts[k][0], pts[k][1], 0, 0.5, 0.5, TAU, 0.3, 0.9, EMBERP, 1.3, 0.01, 1.2); }      // the rope sheds embers and its tip drags fire (no swept sheet: that read as stripes)
-        ribbon(N + 1, (k, o) => { o[0] = pts[k][0]; o[1] = pts[k][1]; }, (k) => 0.05 + 0.10 * Math.pow(1 - k / N, 1.2), (k, o) => { o[0] = 1.0; o[1] = 0.05; o[2] = 0.02; o[3] = (0.5 + 0.5 * pts[k][2]) * fade; }, () => 0.0);      // the rope's crimson glow (a sheath under the authored rope)
-        // V3: the rope is an eroding swirl ribbon (a flame texture panning down it, toon bands, a dark rim), a hot core rope in it,
-        // flipbook fire shed along it
-        swirl(N + 1, (k, o) => { o[0] = pts[k][0]; o[1] = pts[k][1]; }, (k) => (0.016 + 0.07 * Math.pow(1 - k / N, 1.2)) * (0.6 + 0.4 * grow), (k, o) => { o[0] = 0.04 + 0.5 * (1 - fade) + 0.25 * Math.pow(k / N, 3); o[1] = 0.75 + 0.45 * pts[k][2]; o[2] = 1.1 * fade; }, 0);
-        swirl(N + 1, (k, o) => { o[0] = pts[k][0]; o[1] = pts[k][1]; }, (k) => (0.006 + 0.022 * Math.pow(1 - k / N, 1.3)), (k, o) => { o[0] = 0.08 + 0.5 * (1 - fade); o[1] = 1.0 + 0.3 * pts[k][2]; o[2] = 1.2 * fade; }, 0);
-        if (w.pts) for (let q = cnt(80 * fade); q > 0; q--) { const k = 2 + (rnd() * (N - 2) | 0), a = w.pts[k], b2 = pts[k]; flame(b2[0], b2[1], (b2[0] - a[0]) / dt * 0.12, (b2[1] - a[1]) / dt * 0.12 + 0.35, 0.03, (0.07 + 0.05 * (1 - k / N)) * (0.8 + 0.4 * rnd()), 0.25 + 0.15 * rnd(), 1.15, 1); }
-        const tip = pts[N]; w.tx = tip[0]; w.ty = tip[1]; w.pts = pts;
-        if (grow > 0.5) track('whip' + i, tip[0], tip[1], 1, { life: 0.35, w: 0.010, c: EMBER, k: 1.2 * fade, core: 1 });
-        if (!w.cracked && u * 3.4 - 1.05 >= 0.9) { w.cracked = true; emit(900, w.tx, w.ty, w.tx, w.ty, 0, 0, 3.6, TAU, 0.2, 0.6, SPARK, 0, 0.005); ring(w.tx, w.ty, 0.7, { speed: 1.6, life: 0.45 }); impact(w.tx, w.ty, 0.6, 0); splat(w.tx, w.ty, w.tx, w.ty, 0.05, 0, 0.5, 2.0, 0.2); flash = Math.max(flash, 0.22); shake = Math.max(shake, 0.4); w.snap = 0.12; lamps.push([w.tx, w.ty, 0.6, 3.0, 1, 0.8, 0.6]); }
-        if (w.snap > 0) { w.snap -= dt; flare(w.tx, w.ty, 0.05, HOT, 2.0 * w.snap / 0.12, 0); }
-        lamp(w.tx, w.ty, 0.4, EMBER, 1.2 * fade);
-        lx += w.tx * 0.8; ly += w.ty * 0.8; lw += 0.8; fireUntil = Math.max(fireUntil, t + 4); ptUntil = Math.max(ptUntil, t + 2);
       }
       // ---- flame pillars (the horns): the fluid is fed from the bottom of the picture and from his hands: walls of fire
       if (inferno > 0) {
@@ -1232,19 +2032,49 @@
             helix(q[0], q[1], 0, 1, q[2] * 6.5, q[2] * 1.0, q[2] * 0.35, tNow * 6 + q[0] * 9, 2.2, q[2] * 0.22, 1.0 * infK, 1.0, 0.10, 0); }
           lamp(q[0], q[1] + 0.35, 0.7, EMBER, 2.2 * infK); lx += q[0] * infK; ly += (q[1] + 0.3) * infK; lw += infK;
         }
-        fireUntil = Math.max(fireUntil, t + 5); ptUntil = Math.max(ptUntil, t + 3);
+        fireUntil = Math.max(fireUntil, t + 1); ptUntil = Math.max(ptUntil, t + 3);
       } else infK = 0;
       // ---- the summoned galaxy: twenty thousand stars on a tilted disc, turning between his hands (the nearer the heart, the faster)
       if (galaxy) {
         galaxy.age += dt;
+        // Measure angular travel in projected portrait coordinates. The disc
+        // follows two palms but releases at its last position for a finger spin.
+        if(mapNow.mode==='space'){
+          const g=galaxy, live=F.hands.filter(h=>h.k>.45&&Number.isFinite(h.x+h.y));
+          let touching=false;
+          if(live.length>=2&&!g.closed){
+            const gap=Math.hypot(live[1].x-live[0].x,live[1].y-live[0].y);
+            g.base+=(clamp(.52*gap,.145,.44)-g.base)*(1-Math.exp(-dt*9));
+            if(gap>.37)g.wide=true;
+            if(g.wide&&gap<.19&&g.age>.35){
+              g.closed=true;g.life=Math.min(g.life,g.age+.4);g.spin+=4;
+              ring(g.x,g.y,.39,{speed:1.15});
+              mag={id:live[0].id,x:g.x,y:g.y,t:0,dur:.7,glow:0,done:false};
+            }
+          }
+          for(const h of live){
+            const x=h.pts?.[16]-g.x,y=(h.pts?.[17]-g.y)/.58,d=Math.hypot(x,y);
+            if(!(d>.04&&d<g.r*1.32)||g.closed)continue;
+            const theta=Math.atan2(y,x),delta=theta-g.theta;
+            if(g.finger===h.id&&t>g.last&&t-g.last<.16){
+              const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+              if(Math.abs(turn)<1.15)g.spin+=(clamp(turn/(t-g.last),-9,9)-g.spin)*.4;
+            }
+            touching=true;g.finger=h.id;g.theta=theta;g.last=t;break;
+          }
+          if(!touching){g.finger=null;g.spin*=Math.exp(-2*dt);}
+          if(!g.closed&&g.life-g.age>.78&&(touching||live.length>=2))g.life=Math.max(g.life,g.age+1.8);
+          g.turn+=dt*g.spin;
+          g.r=g.base*(1+.095*clamp(beatK,0,1))*(g.closed?clamp((g.life-g.age)/.4,.07,1):1);
+        }
         { const up = F.hands.filter((q) => q.k > 0.3 && q.y > -0.55); let gx = null, gy = null;      // on the hands: between them when both are up, else on the one that is up (a lowered hand must not drag it under his chin)
-          if (up.length >= 2) { gx = (up[0].x + up[1].x) / 2; gy = (up[0].y + up[1].y) / 2; } else if (up.length === 1) { gx = up[0].x; gy = up[0].y; }
+          if (up.length >= 2) { gx = (up[0].x + up[1].x) / 2; gy = (up[0].y + up[1].y) / 2; } else if (up.length === 1 && mapNow.mode!=='space') { gx = up[0].x; gy = up[0].y; }
           if (gx !== null) { gx = clamp(gx, -A + 0.3, A - 0.3); galaxy.x += (gx - galaxy.x) * (1 - Math.exp(-dt * 5)); galaxy.y += (gy - galaxy.y) * (1 - Math.exp(-dt * 5)); } }
         const gk = Math.min(1, galaxy.age / 0.4) * (1 - ss(galaxy.life - 0.8, galaxy.life, galaxy.age));
         attr[4] = galaxy.x; attr[5] = galaxy.y; attr[6] = galaxy.r; attr[7] = Math.max(0.02, gk) * (1 + 0.6 * beatK);
         flare(galaxy.x, galaxy.y, 0.03 + 0.02 * beatK, HOT, gk * 1.6, 0); lamp(galaxy.x, galaxy.y, 0.6, WHITE, 1.6 * gk);
         if (!galaxy.opened) { galaxy.opened = true; sp(RINGK + TINTK, galaxy.x, galaxy.y, 0, 0, 0.05, galaxy.r * 2.4, 0.6, 1, 0.85, 0.8, 1.2, 0, 0, 0, 0, 0, 0); sp(FLASHK + TINTK, galaxy.x, galaxy.y, 0, 0, 0.05, 0.3, 0.2, 1, 0.9, 0.85, 1.0, 0, 0, 0, 0, rnd() * TAU, 0); }
-        for (let q = 0; q < 14; q++) { const an = q * 2.399 + galaxy.age * (0.9 - q * 0.03), rr = galaxy.r * (0.25 + 0.06 * q), tw = Math.max(0, Math.sin(galaxy.age * 3 + q * 1.7)); orbNow(galaxy.x + Math.cos(an) * rr, galaxy.y + Math.sin(an) * rr * 0.58, 0.012 * (1 + 0.8 * gst.kick), q & 1 ? WHITE : CRIMSON, gk * (0.3 + 0.9 * tw * tw + 0.6 * gst.kick), 0.8); }
+        for (let q = 0; q < 14; q++) { const an = q * 2.399 + galaxy.turn + galaxy.age * (0.9 - q * 0.03), rr = galaxy.r * (0.25 + 0.06 * q), tw = Math.max(0, Math.sin(galaxy.age * 3 + q * 1.7)); orbNow(galaxy.x + Math.cos(an) * rr, galaxy.y + Math.sin(an) * rr * 0.58, 0.012 * (1 + 0.8 * gst.kick), q & 1 ? WHITE : CRIMSON, gk * (0.3 + 0.9 * tw * tw + 0.6 * gst.kick), 0.8); }
         if (galaxy.age > galaxy.life) { galaxy = null; attr[7] = 0; }
       }
       // ---- THE MAGNET: thousands of lights stream INTO the palm from the edges of the picture, faster as they arrive
@@ -1275,10 +2105,11 @@
       if (lw > 0) { lightAt[0] += (lx / lw - lightAt[0]) * 0.3; lightAt[1] += (ly / lw - lightAt[1]) * 0.3; } lightAt[3] += (Math.min(1.6, lw) - lightAt[3]) * (1 - Math.exp(-dt * 8));
       if (flash > 0.05 && blastLamp) lamps.push([blastLamp.x, blastLamp.y, 1.2, blastLamp.k, 1, 0.85, 0.7]);
       drawTracks();
-      shared.light = lightAt[3];      // SHOW BUILD (Dec 11): how much power light is on screen now (0..1.6, smoothed); the 3D world dims under it (js/v9/world3d-host.js)
+      lightPulses(t);
+      if(!native)shared.light = lightAt[3];      // SHOW BUILD (Dec 11): how much power light is on screen now (0..1.6, smoothed); the 3D world dims under it (js/v9/world3d-host.js)
       if (nsp || nsw) ptUntil = Math.max(ptUntil, t + 0.1);
       lastStats = { tier: tierName, fired: r.fired.map((f) => f.action), held: Object.keys(r.held), charge: r.charge, rave: raveOn, emitted, emittedTotal, splats: nspl, ribbonVerts: nrb, flares: nfl, tracks: tracks.size, lamps: lamps.length,
-        rings: rings.length, balls: balls.length, whips: whips.length, sprites: nsp, swirlVerts: nsw, glove: glv ? glv.state().mode : 'crimson', impact: impT, warmed: Array.from(warmedSet), inferno: infK, orb: orb ? [orb.x, orb.y, orb.k] : null, galaxy: !!galaxy, magnet: mag ? mag.t : -1, core: core[3], fire: t < fireUntil, particles: t < ptUntil, model: !!(HM && HM.mesh), failed: FILES.failed };
+        cast:cast?'breath':coals.length?'dropped':'',coals:coals.length, rings: rings.length, balls: balls.length+(sun?1:0)+bendCasts.length, sprites: nsp, swirlVerts: nsw, glove: glv ? glv.state().mode : 'crimson', impact: impT, warmed: Array.from(warmedSet), inferno: infK, orb: orb ? [orb.x, orb.y, orb.k] : null, galaxy: !!galaxy, galaxyTurn:galaxy?.turn||0, galaxyClosing:!!galaxy?.closed, magnet: mag ? mag.t : -1, core: core[3], fire: t < fireUntil, particles: t < ptUntil, model: !!(HM && HM.mesh), failed: FILES.failed };
       return palette;
     }
     const palette = { rim: [1.0, 0.16, 0.10], glow: [0.5, 0.03, 0.02], fill: [0.012, 0.008, 0.008], style: [0.55, 0.3, 0.9, 0.5] };
@@ -1328,23 +2159,47 @@
       pf = 1 - pf; head = (head + emitted) % NP;
     }
     function ringU() { const rg = new Float32Array(16); rings.forEach((q, i) => { const age = q.age - q.delay; if (i > 3 || age < 0) return; const u = age / q.life; rg[i * 4] = q.x; rg[i * 4 + 1] = q.y; rg[i * 4 + 2] = 0.03 + q.speed * (1 - Math.pow(1 - u, 2.4)) * q.life * 0.75; rg[i * 4 + 3] = q.power * (1 - u) * (1 - u); }); return rg; }
-    /** BEHIND the hands: the simulations step, and the scene (the face) is redrawn displaced */
+    // Ignore held poses across mode, crop and ownership changes. On a full
+    // park discard the old scene without destroying its compiled programs.
+    let clearSimulation=false;
+    function resetTracking(park=false){
+      drinkGuard.clear();
+
+      bendCasts.length=0;bendHeat=bendLast=null;bender?.reset();
+      flowLinks.clear();silk?.reset();silkDraw=false;pulses.length=0;pulseShape.fill(0);
+      cast=sun=null;coals.length=0;
+      musicHeat=beatPhase=musicPulse=musicTurn=0;lastAccent=lastBeat=-10;musicFire[0]=-1;
+      pw.reset();hand.clear();tracks.clear();HM?.tr.clear();charge=0;
+      if(!park)return;
+      mySeen.q=shared.qn;
+      balls.length=rings.length=infAt.length=lamps.length=0;
+      mag=orb=galaxy=cast=sun=dropQ=blastLamp=null;
+      inferno=infK=flash=shake=shakeX=shakeY=rave=impK=impT=dimK=edgeK=0;
+      nsp=nins=nSmoke=nsw=nrb=nfl=ne=nspl=0;
+      fireUntil=ptUntil=-9;
+      clearSimulation=!!g;
+    }
+    /** BEHIND the hands: step only the particle and fluid simulations */
     function drawBehind(X) {
       const fireOn = tNow < fireUntil, ptOn = tNow < ptUntil || ne > 0;
-      if (!fireOn && !ptOn && !nrb && !nfl && !rings.length && !g && !nsp) return;
+      if (!silkDraw && !pulses.length && !fireOn && !ptOn && !nrb && !nfl && !rings.length && !g && !nsp) return;
       const o = init();
       gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
+      if(clearSimulation){
+        gl.colorMask(true,true,true,true);gl.clearColor(0,0,0,0);
+        for(const target of [...o.vel,...o.temp,...o.pres,o.div,o.curl]){
+          gl.bindFramebuffer(gl.FRAMEBUFFER,target.fbo);gl.clear(gl.COLOR_BUFFER_BIT);
+        }
+        for(const fb of o.pf){gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.clear(gl.COLOR_BUFFER_BIT);}
+        clearSimulation=false;
+      }
       if (fireOn) stepFluid(o, X);
       if (ptOn) stepParticles(o);
-      const ru = ringU(), anyRing = ru[3] + ru[7] + ru[11] + ru[15] > 0.01;
-      distK = fireOn || anyRing || core[3] > 0.01 || impT > 0 || dimK > 0.01 || edgeK > 0.01 ? 1 : 0;
-      if (distK) {
-        G.bindScene(); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, o.copy.fbo); gl.blitFramebuffer(0, 0, G.W, G.H, 0, 0, G.W, G.H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-        G.bindScene(); if (G.alpha) gl.colorMask(true, true, true, false); gl.disable(gl.BLEND); gl.bindVertexArray(o.tri);
-        o.pDist.use().ui('uCopy', 0).ui('uTemp', 1).u('uA', A).u('uT', tNow).u('uHaze', fireOn ? 1 : 0).u('uFTx', [1 / FW, 1 / FH]).uv('uRing', 4, ru).u('uCore', [core[0], core[1], core[2], core[3]]).u('uImp', [impX, impY, impT > 0 ? 1 : 0, dimK]).u('uEdge', edgeK);
-        G.bindTex(0, o.copy.tex); G.bindTex(1, o.temp[ft].tex); tri();
-      }
-      G.bindScene(); if (G.alpha) gl.colorMask(true, true, true, false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(null);
+      // Composite only our own light and particles. No resampling the host or world.
+      G.bindScene();
+      if(silkDraw)silk.draw();
+      if (G.alpha) gl.colorMask(true, true, true, false);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(null);
     }
     /** IN FRONT of the hands: the light buffer (ribbons, particles, flares), then onto the scene with the fire and the shapes of light */
     function draw(X) {
@@ -1361,11 +2216,10 @@
       if (nfl) { o.pFl.use().u('uA', A); gl.bindVertexArray(o.fl.vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.fl.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, FLR.subarray(0, nfl * 8)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nfl); }
       // onto the scene (camera mode: light only, the layer's alpha is the sprites')
       G.bindScene(); if (G.alpha) gl.colorMask(true, true, true, false); gl.bindVertexArray(o.tri); gl.blendFunc(gl.ONE, gl.ONE);
-      const bm = new Float32Array(8), bk = new Float32Array(4); let nb = 0;
-      for (const [, st] of hand) if (st.beam && nb < 2) { bm[nb * 4] = st.beam.x; bm[nb * 4 + 1] = st.beam.y; bm[nb * 4 + 2] = st.beam.dx; bm[nb * 4 + 3] = st.beam.dy; bk[nb * 2] = st.beam.k * (0.8 + 0.4 * Math.sin(X.t * 47)); bk[nb * 2 + 1] = beatK; nb++; }
+      const bm=pulseAxis,bk=pulseShape;
       const fa = [1.0, 0.035, 0.02], fb = [1.0, 0.36, 0.05];
-      o.pComp.use().ui('uFx', 0).ui('uTemp', 1).u('uFTx', [1 / FW, 1 / FH]).u('uA', A).u('uT', X.t).u('uKick', beatK).u('uFlash', 0.0).u('uRave', rave).u('uFireK', fireOn ? FIRE_UNDER : 0).u('uFa', fa).u('uFb', fb).u('uFc', [1.0, 0.9, 0.78])
-        .u('uOrb', orb ? [orb.x, orb.y, 0.195 * (1 + 0.15 * beatK), Math.min(1, orb.k)] : [0, 0, 1, 0]).u('uCore', [core[0], core[1], Math.max(core[2], 0.01), core[3]]).u('uGal', galaxy ? [galaxy.x, galaxy.y, galaxy.r * 1.15, Math.max(0, attr[7] / (1 + 0.6 * beatK)) * (1 + 0.3 * beatK)] : [0, 0, 1, 0]).uv('uRing', 4, ringU()).uv('uBeam', 4, bm).uv('uBeamK', 2, bk);
+      o.pComp.use().u('uKeep',clearEye).ui('uFx', 0).ui('uTemp', 1).u('uFTx', [1 / FW, 1 / FH]).u('uA', A).u('uT', X.t).u('uKick', beatK).u('uFlash', 0.0).u('uRave', rave).u('uFireK', fireOn ? FIRE_UNDER : 0).u('uFa', fa).u('uFb', fb).u('uFc', [1.0, 0.9, 0.78])
+        .u('uOrb', orb ? [orb.x, orb.y, 0.195 * (1 + 0.15 * beatK), Math.min(1, orb.k)] : [0, 0, 1, 0]).u('uCore', [core[0], core[1], Math.max(core[2], 0.01), core[3]]).u('uTurn',galaxy?.turn||0).u('uGal', galaxy ? [galaxy.x, galaxy.y, galaxy.r * 1.15, Math.max(0, attr[7] / (1 + 0.6 * beatK)) * (1 + 0.3 * beatK)] : [0, 0, 1, 0]).uv('uRing', 4, ringU()).uv('uBeam', 4, bm).uv('uPacket', 4, bk);
       G.bindTex(0, o.fx.tex); G.bindTex(1, o.temp[ft].tex); tri();
       // V3: the authored layer, straight into the scene, PREMULTIPLIED (additive light and covering shapes in one blend):
       // smoke behind, then the swirl ribbons, then the fire, shards, rings, orbs, the impact star
@@ -1375,9 +2229,9 @@
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         const kick = clamp(beatK, 0, 1);
         if (nins) { gl.bindBuffer(gl.ARRAY_BUFFER, o.sp.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, INS.subarray(0, nins * 12)); }
-        o.pSp.use().u('uA', A).u('uT', X.t).u('uKick', kick).u('uRave', rave).ui('uAtlas', 0); G.bindTex(0, o.atlas); gl.bindVertexArray(o.sp.vao);
+        o.pSp.use().u('uKeep',clearEye).u('uA', A).u('uT', X.t).u('uKick', kick).u('uRave', rave).u('uMusicFire',musicFire).ui('uAtlas', 0); G.bindTex(0, o.atlas); gl.bindVertexArray(o.sp.vao);
         if (nSmoke) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nSmoke);
-        if (nsw) { o.pSw.use().u('uA', A).u('uT', X.t).u('uKick', kick); gl.bindVertexArray(o.sw.vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.sw.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, SWB.subarray(0, nsw * 8)); gl.drawArrays(gl.TRIANGLES, 0, nsw); }
+        if (nsw) { o.pSw.use().u('uKeep',clearEye).u('uA', A).u('uT', X.t).u('uKick', kick); gl.bindVertexArray(o.sw.vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.sw.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, SWB.subarray(0, nsw * 8)); gl.drawArrays(gl.TRIANGLES, 0, nsw); }
         if (nins > nSmoke) {
           o.pSp.use(); gl.bindVertexArray(o.sp.vao);
           for (const L of [0, 1, 2]) gl.vertexAttribDivisor(L, 1);
@@ -1396,6 +2250,7 @@
     let HM = null;
     function drawHands(X, H) {
       if (G.alpha && !(shared.transparent && shared.transparent.gauntlet)) return true;      // (camera mode: his real hands are in the picture; no gauntlet over them)
+      if (root.RVSpellRite && root.RVHandSpells?.enabled?.() === true) return true;      // spell-rite.js draws his hands in smoke and light instead
       if (!HM) { if (!FILES.hand || !SKIN) return false; HM = { skin: SKIN.create(FILES.hand.meta), meta: FILES.hand.meta, buf: FILES.hand.buf, mesh: null, tr: new Map() }; }
       for (const h of H) { const st = hand.get(h.id); if (st) { st.vx = h.vx; st.vy = h.vy; } }
       if (!HM.mesh) {
@@ -1425,17 +2280,33 @@
         let tr = HM.tr.get(h.id); if (!tr) { tr = HM.skin.tracker(h.side >= 0 ? 1 : -1); HM.tr.set(h.id, tr); }
         tr.update(h.pts, h.z, X.dt === undefined ? dtNow : X.dt);
         if (!tr.ok) continue;
-        const st = hand.get(h.id), ch = st && (st.flame > 0 || st.beam) ? 0.35 : 0;
+        const st = hand.get(h.id), ch = st && (st.flame > 0 || st.aim) ? 0.35 : 0;
         M.p.u('uSide', tr.side).u('uK', h.k).u('uL', tr.L).u('uCharge', clamp(Math.max(charge, ch), 0, 1)).u('uHeat', st ? st.flame || 0 : 0); gl.uniformMatrix4fv(M.uB, false, tr.mats);
         gl.drawElements(gl.TRIANGLES, M.n, gl.UNSIGNED_SHORT, 0);
       }
       gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
       return true;
     }
+    function prepare(){
+      if(silk&&!silk.failed())silk.prepare();
+      if(warmed)return true;
+      if(!g){init();return false;}
+      // The scene is hidden. Run the actual passes with zero-sized geometry
+      // and no hand samples so compiling a program cannot break a gesture.
+      dtNow=1/30;
+      warmSpawn();
+      const X={t:0};
+      drawBehind(X);
+      draw(X);
+      fireUntil=ptUntil=-9;edgeK=0;
+      nspl=nrb=ne=nfl=nsp=nsw=0;
+      return true;
+    }
     return {
-      palette, frame, draw, drawBehind, drawHands, lights,
-      always: () => !warmed || rings.length > 0 || balls.length > 0 || tNow < ptUntil || tNow < fireUntil || tracks.size > 0,      // what he threw lives on after his hands have gone down
-      shake: () => (shake > 0.01 ? { x: shakeX * 2.2, y: shakeY * 2.2, zoom: 1 + shake * shake * 0.02 } : null),
+      palette, frame, draw, drawBehind, drawHands, lights, prepare, resetTracking,
+      resetBender(){bendCasts.length=0;drinkGuard.clear();bendHeat=bendLast=null;bender?.reset();},
+      always: () => !warmed || bendCasts.length>0 || !!mag || !!orb || !!galaxy || !!silk?.alive() || pulses.length>0 || coals.length>0 || !!cast || !!sun || rings.length > 0 || balls.length > 0 || tNow < ptUntil || tNow < fireUntil || tracks.size > 0,
+      shake: () => null,
       stats: () => lastStats, powers: pw,
     };
   }
@@ -1444,7 +2315,11 @@
     onFire(fn) { if (typeof fn === 'function') listeners.push(fn); },
     /** SHOW BUILD (Dec 11): 0..1, how much of his hand powers' light is on screen this frame (0 = none / no powers) */
     activity: () => Math.max(0, Math.min(1, (shared.light || 0) / 1.6)),
-    setMap(m) { shared.map = PW ? PW.normalize(m) : m; shared.mapV++; },
+    mouth(frame,names){
+      shared.mouth=frame?PW.mouth(frame,names):null;
+      if(shared.mouth)shared.mouthAt=performance.now();
+    },
+    setMap(m) { shared.mouth=null; shared.map = PW ? PW.normalize({mode:"off", ...m}) : m; shared.mapV++; },
     fire(action, more) { shared.queue.push({ n: ++shared.qn, action, more }); if (shared.queue.length > 16) shared.queue.splice(0, shared.queue.length - 16); },
     /** 'high' (131k particles, fluid at 1/3, full-size light buffer) | 'med' (49k, 1/4, half size): read when the effect is made */
     setTier(t) { if (TIERS[t]) shared.tier = t; return shared.tier; },
@@ -1459,6 +2334,44 @@
     setGlove(mode) { const ok = PW && PW.GLOVE_MODES && PW.GLOVE_MODES.some((m) => m.id === mode); if (ok) { shared.glove = mode; shared.gloveV++; } return ok ? mode : null; },
     gloveModes: () => (PW && PW.GLOVE_MODES ? PW.GLOVE_MODES.map((m) => ({ ...m })) : []),
     mountTransparent,
+    // A projected rig supplies confidence, points and velocity directly.
+    // Paint only Fire and its wake, never a second pair of hands.
+    nativeFire(G){
+      // Report the same measured decision that drives the pixels. A fired
+      // cue lasts long enough to reach the host desk between acknowledgments.
+      let phase='ready',charge=0,until=-Infinity;
+      function signal(r,t,repeated,mode){
+        if(mode!=='fire'){phase='ready';charge=0;until=-Infinity;return;}
+        if(r.fired.length||r.bendShot){
+          phase=r.fired.some(f=>f.action==='snap')?'clap':'released';
+          until=t+(phase==='clap'?1.25:.96);charge=0;return;
+        }
+        if((t<until&&!r.bendCharge&&!r.ball)||repeated)return;
+        ({phase,charge}=fireReading(r));
+      }
+      const effect=make({G,A:G.W/G.H,rnd:Math.random,native:true,signal});
+      return {
+        render(F){
+          if(G.gl.isContextLost?.())return false;
+          const prime=!effect.stats().warmed;
+          effect.frame(F);
+          if(!prime&&!effect.always())return false;
+          const X={t:F.t};
+          G.beginScene();effect.drawBehind(X);effect.draw(X);
+          G.endScene({bloom:.61,exposure:1,cover:.57});
+          return true;
+        },
+        status:()=>({phase,charge}),
+        reset(){phase='ready';charge=0;until=-Infinity;effect.resetTracking(true);},
+        resetMeasurements(){phase='ready';charge=0;until=-Infinity;effect.powers.resetMeasurements();effect.resetBender();},
+        // A lit palm owns the pucker through the last frame of the breath.
+        reservesKiss(){
+          const s=effect.stats();
+          return !!(s.held?.includes('flame')||s.fired?.includes('breath')||s.cast==='breath'||s.balls>0);
+        },
+        alive:()=>!!effect.always()
+      };
+    },
   };
   /** V3 CAMERA MODE: the hand powers on a TRANSPARENT canvas of their own, to lay over the camera page (his real face).
    *  Needs mask/mask-gl.js, js/v9/hand-gestures.js, js/v9/mask-hands.js, js/v9/hand-powers.js (+ js/v9/hand-skin.js) loaded.
@@ -1475,21 +2388,45 @@
   function mountTransparent(canvas, o) {
     const opt = o || {}, GLm = root.VTMaskGL, MH = root.VTMaskHands;
     if (!GLm || !MH) throw new Error('hand powers, camera mode: load mask/mask-gl.js and js/v9/mask-hands.js first');
-    if (opt.tier && TIERS[opt.tier]) shared.tier = opt.tier;
     shared.transparent = { gauntlet: opt.gauntlet === true, flash: opt.flash === 'full' ? 'full' : 'capped' };
     const G = GLm.create(canvas, { alpha: true, msaa: opt.msaa || 4 });
+    if(opt.tier&&TIERS[opt.tier])G.handPowerTier=opt.tier;
     const hx = MH.create(G); hx.setEffect('hand-powers'); hx.setRoom(false); hx.setOn(true);
     const now = typeof opt.clock === 'function' ? opt.clock : () => root.performance.now() / 1000;
     let last = null, au = { bass: 0, mid: 0, high: 0, beat: 0, level: 0, bright: 0.8 }, dead = false, drawn = false;
-    const kicks = [], X = { direct: { zoom: Number.isFinite(opt.zoom) ? opt.zoom : 1 } };
-    const mirror = (hands) => (hands || []).map((h) => { if (!h || !h.lm) return h; const lm = Float32Array.from(h.lm); for (let k = 0; k < lm.length; k += 3) lm[k] = 1 - lm[k]; return Object.assign({}, h, { lm }); });
+    const kicks = [], X = { direct: { zoom: Number.isFinite(opt.zoom) ? opt.zoom : 1, mirror:!!opt.mirror } };
+    let parked=false;
+    function park(){
+      if(dead||parked)return;
+      parked=true;last=null;drawn=false;kicks.length=0;au={};
+      hx.resetInteraction(true);
+    }
+    // The layer may outlive the camera that first opened it. Read Align
+    // every frame, including its translation, crop centre and reflection.
+    // Normalise into this particular GL canvas, even if CSS has resized it.
+    function align(A){
+      if(dead||!A?.to||!(A.W>0&&A.H>0)){park();return false;}
+      const p=A.to(.5,.5),right=A.to(1,.5),bottom=A.to(.5,1),aspect=G.W/G.H;
+      const x=(2*p[0]/A.W-1)*aspect,y=1-2*p[1]/A.H;
+      const spanX=4*(right[0]-p[0])*aspect/A.W,zoom=2*(bottom[1]-p[1])/A.H;
+      if(!Number.isFinite(x+y+spanX+zoom)||zoom<=0||!spanX){park();return false;}
+      const d=X.direct;
+      if(parked||d.spanX!==undefined&&(
+        Math.abs(spanX-d.spanX)>.005||Math.abs(zoom-d.zoom)>.005||
+        Math.abs(x-d.x)>.002||Math.abs(y-d.y)>.002)){
+        hx.resetInteraction(true);last=null;
+      }
+      parked=false;
+      d.spanX=spanX;d.zoom=zoom;d.x=x;d.y=y;
+      return true;
+    }
     return {
-      canvas, G,
-      input(hands, io) { if (dead) return; const a = io && io.aspect ? io.aspect : canvas.width / canvas.height; hx.input(opt.mirror ? mirror(hands) : hands, { aspect: a, face: io && io.face }, now()); },
+      canvas, G, align, park,
+      input(hands, io) { if (dead||parked) return; const a = io && io.aspect ? io.aspect : canvas.width / canvas.height; hx.input(hands||[], { aspect: a, face: io && io.face, flowPose: io?.flowPose }, now()); },
       face(lm, size) { if (!dead) hx.face(lm, size); },
       audio(f) { if (dead || !f) return; const t = now(); au = { bass: f.bass || 0, mid: f.mid || 0, high: f.high || 0, beat: f.beat || 0, level: f.level || 0, bright: f.bright === undefined ? 0.8 : f.bright }; if (f.kick) { kicks.push([t, f.kick, f.hit || 0]); if (kicks.length > 64) kicks.splice(0, 32); } },
       frame() {
-        if (dead) return false;
+        if (dead||parked) return false;
         const t = now(), dt = last === null ? 1 / 60 : clamp(t - last, 0, 0.1); last = t;
         const ks = [], hs = [];
         for (let k = kicks.length - 1; k >= 0 && ks.length < 8; k--) ks.push([t - kicks[k][0], kicks[k][1]]);

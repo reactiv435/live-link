@@ -47,3 +47,9 @@ Link's VTuber sync lets through (`scripts/sync-vtuber.js`, `test/v9-sync-music.t
 | `vendor/vtuber/assets/v9/missiles/sfx/spinup.mp3`, `launch.mp3`, `boom-1.mp3` to `boom-5.mp3` (7 files) | The gift missiles' sound effects: turret spin-up, missile launch, five explosions. | Generated for ReactivVibeAI's show with FOLI (a sound-effect generator; 7 credits; the louder `boom-1` was gained +14 dB). No separate third-party licence text was recorded with these files. |
 
 Like the countdown song, `mortis-rex.mp3` is the owner's work and is not licensed for reuse outside LIVE Link.
+
+## Worlds, masks and the countdown song in 3.1.0
+
+The films, pictures and 3D models of the worlds and masks (`vendor/vtuber/mask/v9`: `.mp4`, `.webp`, `.glb`, `.png`, `.jpg`, `.hdr`)
+are brand art of ReactivVibeAI as well, under the same terms as the characters above, and are left out of the source zip too.
+The countdown song may be played by hosts on their own streams as LIVE Link's countdown music (`vendor/vtuber/assets/NOTICE.txt`).

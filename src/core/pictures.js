@@ -78,10 +78,10 @@ function pickAvatar(user, hosts = TIKTOK_PICTURE_HOSTS, stats = null) {
   return pick;
 }
 
-/** A TikTok user id as the contract wants it: a string of 1-30 digits, or null (a made-up or missing id is never sent). */
+/** A TikTok user id as the contract wants it: a string of 1-32 digits, or null (a made-up or missing id is never sent). */
 function cleanUid(v) {
   const s = typeof v === 'bigint' ? v.toString() : typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : typeof v === 'string' ? v : '';
-  return /^[0-9]{1,30}$/.test(s) && !/^0+$/.test(s) ? s : null;
+  return /^[1-9][0-9]{0,31}$/.test(s) ? s : null;
 }
 
 /** An @id as the contract wants it: no '@', only A-Z a-z 0-9 . _, at most 40 characters; '' when there is none. */

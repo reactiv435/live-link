@@ -1,0 +1,210 @@
+/* Only the operator desk. Keep the portrait and music transport pinned. */
+#rdLive .mx-care{
+  grid-column:1/-2;grid-row:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  scrollbar-color:#515466 #15161e;container:mx / inline-size;isolation:isolate;
+  --space:clamp(10px,1.6vh,20px);--lift:linear-gradient(110deg,#20222d 0,#171921 58%,#16171e);
+}
+#rdLive .mx-care [data-care-page]{display:flex;flex-direction:column;gap:var(--gap);min-height:100%}
+#rdLive .mx-care [data-care-page]>*{flex-shrink:0}
+#rdLive .mx-care .rd-tile{padding:var(--space);gap:var(--space);min-height:max-content}
+#rdLive .mx-care p{font-size:.96em;line-height:1.42;color:#bdc0d0;text-wrap:pretty}
+#rdLive .mx-care h3{font:700 1.52em/1.19 RDHead,"Segoe UI",sans-serif;letter-spacing:-.024em;color:white}
+#rdLive .mx-care .mx-next{
+  --light:var(--red);display:grid;grid-template-columns:auto 1fr minmax(9.2em,18%);align-items:center;gap:1.4em;
+  padding:1em 1.3em;border-radius:6px;border:1px solid #423341;border-left:3px solid var(--light);
+  background:radial-gradient(ellipse 32% 160% at 0% 50%,#76284038,transparent),var(--lift);
+}
+#rdLive .mx-care .mx-next[data-ready=true]{--light:var(--teal);background:radial-gradient(ellipse 32% 160% at 0% 50%,#1c725135,transparent),var(--lift);border-color:#294544;border-left-color:var(--light)}
+#rdLive .mx-care .mx-next p{margin-top:.24em;min-height:2.84em;display:flex;align-items:flex-start}
+#rdLive .mx-care .mx-next button{flex-direction:row-reverse}
+#rdLive .mx-care .mx-path{display:flex;align-items:center;gap:1.12em;padding-right:.25em}
+#rdLive .mx-care .mx-path i{
+  display:grid;place-items:center;width:2.4em;height:2.4em;position:relative;color:#9596a8;
+  border-radius:50%;background:#111218;box-shadow:inset 0 2px 4px #06070b,inset 0 0 0 1px #444756,0 1px 0 #fff1;
+}
+#rdLive .mx-care .mx-path i[data-lit=true]{box-shadow:inset 0 0 0 1px #3a7c73,0 0 12px #52caa112;color:var(--teal);background:#102326}
+#rdLive .mx-care .mx-path i+i::before{content:"";position:absolute;right:100%;width:1.12em;height:2px;background:#484955}
+#rdLive .mx-care .mx-path i[data-lit=true]+i[data-lit=true]::before{background:#458579}
+#rdLive .mx-care .mx-engine{display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);gap:var(--gap);flex:1 0 auto}
+#rdLive .mx-care .mx-motion{display:flex;flex-direction:column}
+#rdLive .mx-care .rd-rig{flex:1;overflow:visible;justify-content:space-between}
+#rdLive .mx-care .rd-rig .rd-stats{min-height:3.55em}
+#rdLive .mx-care .rd-rig .rd-stats>div{flex-direction:column;align-items:flex-start;justify-content:center;gap:.28em;padding:.68em}
+#rdLive .mx-care .rd-rig .rd-stats strong{font:700 1.08em/1.08 RDHead;white-space:normal;text-align:left;margin:0}
+#rdLive .mx-care .rd-rig h2{flex-wrap:wrap;gap:.42em}
+#rdLive .mx-care .rd-rig h2 small{flex:1 1 5em}
+#rdLive .mx-care .rd-rig #rdPostures button{padding:.45em .4em;gap:.4em}
+#rdLive .mx-care .mx-cam{justify-content:space-between}
+#rdLive .mx-care .mx-cam h2 small{margin-left:auto}
+#rdLive .mx-care .mx-feed{display:flex;align-items:center;gap:.88em;padding:.7em .9em;border:1px solid #343543;border-radius:4px;background:linear-gradient(120deg,#0e1016,#11131a);flex:1 0 auto}
+#rdLive .mx-care .mx-feed>svg{color:var(--gold);height:1.84em;width:1.84em}
+#rdLive .mx-care .mx-feed[data-live=true]>svg{color:var(--teal)}
+#rdLive .mx-care .mx-feed>span{display:grid;gap:.2em;flex:1}
+#rdLive .mx-care .mx-feed b{font:700 1.12em/1.17 RDHead;overflow-wrap:anywhere}
+#rdLive .mx-care .mx-feed button{min-height:2.64em;padding:.42em .74em}
+#rdLive .mx-care .mx-feed button svg{display:none}
+#rdLive .mx-care .mx-controls{display:grid;gap:var(--gap);grid-template-columns:1.1fr 1fr}
+#rdLive .mx-care .mx-controls button{padding:.52em .36em}
+#rdLive .mx-care .mx-controls svg{color:#ffc2ca}
+#rdLive .mx-care #rdVoiceSlot:empty{display:none}
+#rdLive .mx-care .mx-send{display:grid;grid-template-columns:1fr auto;gap:.42em 1.1em;align-items:center}
+#rdLive .mx-care .mx-send>div{display:flex;align-items:center;gap:.63em}
+#rdLive .mx-care .mx-send>button{grid-column:2;grid-row:1/3;min-width:10em}
+#rdLive .mx-care .mx-send b{font:700 .89em RDLabel}
+#rdLive .mx-care .mx-send b[data-on=no]{color:var(--gold)}
+#rdLive .mx-care .mx-readings{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--edge);border-radius:4px;background:#0e1017;box-shadow:inset 0 2px 7px #090a0e}
+#rdLive .mx-care .mx-readings div{display:grid;gap:.36em;align-content:start;padding:.8em 1em}
+#rdLive .mx-care .mx-readings div+div{border-left:1px solid #2e3039}
+#rdLive .mx-care .mx-readings span,#rdLive .mx-care .mx-trace span,#rdLive .mx-care .mx-fault span{font:700 .84em/1.1 RDLabel;color:var(--dim);letter-spacing:.105em;text-transform:uppercase}
+#rdLive .mx-care .mx-readings b{font:700 1.23em/1.14 RDHead;color:#e6efe9}
+#rdLive .mx-care .mx-readings [data-out=render]{color:var(--teal)}
+#rdLive .mx-care .mx-help{flex:1 0 auto;display:grid;grid-template-columns:minmax(17.6em,.73fr) minmax(0,1.42fr);gap:var(--gap)}
+#rdLive .mx-care .mx-problems{gap:.48em}
+#rdLive .mx-care .mx-problems h2{padding-bottom:.37em}
+#rdLive .mx-care .mx-problems button{justify-content:flex-start;text-align:left;gap:.88em;flex:1 0 auto;min-height:2.76em}
+#rdLive .mx-care .mx-problems button:not([aria-pressed=true]){background:#1d1f29;border-color:#313341;box-shadow:none}
+#rdLive .mx-care .mx-problems button svg{color:#c2c6d8}
+#rdLive .mx-care .mx-problems button[aria-pressed=true]{box-shadow:inset 3px 0 var(--red)}
+#rdLive .mx-care .mx-problems button[aria-pressed=true] svg{color:#ffbbc5}
+#rdLive .mx-care .mx-advice{padding:clamp(16px,2.5cqw,36px);background:var(--lift)}
+#rdLive .mx-care .mx-fault{display:grid;gap:.5em}
+#rdLive .mx-care .mx-fault span{color:var(--gold)}
+#rdLive .mx-care .mx-fault strong{font:700 1.6em/1.15 RDHead;overflow-wrap:anywhere}
+#rdLive .mx-care .mx-advice p{font-size:1.06em;max-width:59ch;color:#d2d4e3;min-height:4.52em}
+#rdLive .mx-care .mx-remedy,#rdLive .mx-care .mx-switches,#rdLive .mx-care .mx-strip>div{display:flex;flex-wrap:wrap;gap:.62em}
+#rdLive .mx-care .mx-trace{margin-top:auto;display:flex;flex-direction:column;gap:.43em}
+#rdLive .mx-care .mx-trace>div{display:flex;gap:.55em;align-items:center;justify-content:space-between}
+#rdLive .mx-care .mx-trace b{color:var(--dim);font-size:.9em}
+#rdLive .mx-care .mx-trace canvas{display:block;width:100%;height:clamp(48px,8vh,94px);border-radius:3px;background:#101118}
+#rdLive .mx-care .mx-safe,#rdLive .mx-care .mx-strip{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#rdLive .mx-care .mx-safe>div:first-child{flex:1 1 14em}
+#rdLive .mx-care .mx-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);flex:1 0 auto}
+#rdLive .mx-care .mx-rack{gap:0;background:var(--lift);padding-block:.46em}
+#rdLive .mx-care .mx-rack h2{padding:.65em .3em;min-height:2.85em}
+#rdLive .mx-care .mx-rack button{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:1.05em;text-align:left;
+  background:transparent;box-shadow:none;border:none;border-top:1px solid #363744;border-radius:0;padding:.95em .45em;
+  flex:1 0 auto;min-height:5.1em
+}
+#rdLive .mx-care .mx-rack button>span{display:grid;gap:.26em}
+#rdLive .mx-care .mx-rack button b{font:700 1.16em/1.2 RDHead}
+#rdLive .mx-care .mx-rack button small{font:500 .93em/1.23 "Segoe UI";overflow-wrap:anywhere}
+#rdLive .mx-care .mx-rack button>svg:first-child{width:1.63em;height:1.63em;color:#f6afba}
+#rdLive .mx-care .mx-rack:last-child button>svg:first-child{color:#f2c38c}
+#rdLive .mx-care .mx-rack button>svg:last-child{color:var(--dim)}
+/* The posture keys keep their four columns. The switch can wrap its
+   own label even on the smallest desk without moving the rate meters. */
+#rdLive .mx-care .rd-rig .mx-lean[hidden]{display:none}
+#rdLive .mx-care .rd-rig .mx-lean:not([hidden]){
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  text-align:left;width:100%;min-width:0;min-height:2.55em;padding:.4em .8em;
+}
+#rdLive .mx-care .mx-lean span{min-width:0;overflow-wrap:anywhere}
+#rdLive .mx-care .mx-lean b{display:flex;align-items:center;gap:.5em;font-size:.94em}
+#rdLive .mx-care .mx-lean b:before{content:"";width:.6em;height:.6em;border-radius:50%;background:#85899e}
+#rdLive .mx-care .mx-lean[aria-pressed=true] b:before{background:var(--teal);box-shadow:0 0 .6em #52caa180}
+#rdLive .mx-care .mx-rack button:enabled:hover{background:linear-gradient(90deg,#ffffff0a,transparent);box-shadow:inset 2px 0 var(--red)}
+#rdLive .mx-care .mx-strip>span{display:flex;align-items:center;gap:.75em;font:700 1.1em RDHead}
+
+#rdLive .mx-care .mx-feed{flex:0 0 auto}
+#rdLive .mx-care .rd-rig #rdPostures{grid-template-columns:.72fr .93fr 1fr 1.1fr}
+#rdLive .mx-care .rd-rig #rdPostures button{padding-inline:.24em}
+#rdLive .mx-care .mx-guide{display:flex;align-items:center;justify-content:center;gap:1em;padding:.55em 1.18em .55em .65em;flex:1 0 auto}
+#rdLive .mx-care .mx-guide>svg{width:34%;height:auto;max-height:9.5em;color:#e5d1cc;stroke-width:1.48}
+#rdLive .mx-care .mx-guide .mx-marks{stroke:#a6a7bc;stroke-width:1.65}
+#rdLive .mx-care .mx-guide .mx-aim{stroke:var(--red);stroke-width:2.4}
+#rdLive .mx-care .mx-guide>span{display:grid;gap:.34em;max-width:31ch}
+#rdLive .mx-care .mx-guide b{font:700 1.14em/1.17 RDHead}
+#rdLive .mx-care .mx-guide small{font:500 .96em/1.36 "Segoe UI";color:#bfc2d1}
+#rdLive .mx-care .rd-rig .rd-stats>div{align-items:center;text-align:center;gap:.33em;padding:.7em .35em;background:radial-gradient(ellipse at 50% 73%,#2328325a,transparent 80%),#0f1117}
+#rdLive .mx-care .rd-rig .rd-stats strong{text-align:center}
+#rdLive .mx-care .rd-rig .rd-stats>div[data-signal=idle]{color:#a7acbe}
+#rdLive .mx-care .rd-rig .rd-stats>div[data-signal=idle] span:before{background:#a7acbe;box-shadow:none}
+#rdLive .mx-care .mx-hz-meter{position:relative;width:min(100%,13vh,12cqw);aspect-ratio:100/81;flex:none}
+#rdLive .mx-care .mx-hz-meter svg{width:100%;height:100%}
+#rdLive .mx-care .mx-ticks{stroke:#535968;stroke-width:1.1}
+#rdLive .mx-care .mx-hz-meter .mx-rate,#rdLive .mx-care .mx-hz-meter .mx-rail{stroke-width:4}
+#rdLive .mx-care .mx-hz-meter .mx-rail{stroke:#282d38}
+#rdLive .mx-care .mx-hz-meter .mx-rate{stroke:var(--teal);transition:stroke-dasharray .26s ease-out}
+#rdLive .mx-care .mx-hz-meter[data-idle=true] .mx-rate{stroke:none}
+#rdLive .mx-care .mx-hz-meter b,#rdLive .mx-care .mx-hz-meter small{position:absolute;top:58%;left:50%;transform:translate(-50%,-50%);font:700 clamp(16px,2.44cqw,36px)/1 RDHead;color:white}
+#rdLive .mx-care .mx-hz-meter small{top:85%;font:600 clamp(9px,1.12cqw,14px)/1 RDLabel;color:var(--dim)}
+#rdLive .mx-care #rdVoiceSlot.rd-tile{background:var(--lift)}
+#rdLive .mx-care #rdVoiceSlot .rd-voice-title{text-transform:uppercase}
+@media(max-height:760px){
+  #rdLive .mx-care .mx-guide{padding-block:0}
+  #rdLive .mx-care .mx-guide>svg{max-height:6.35em}
+  #rdLive .mx-care .mx-hz-meter{width:min(80%,10.7vh)}
+  #rdLive .mx-care .mx-hz-meter b{font-size:1.35em}
+  #rdLive .mx-care .mx-hz-meter small{font-size:.74em}
+  #rdLive .mx-care .mx-engine .rd-tile{gap:.76em}
+  #rdLive .mx-care #rdVoiceSlot{gap:6px}
+}
+@media(max-height:630px){
+  #rdLive .mx-care .mx-hz-meter,#rdLive .mx-care .mx-guide{display:none}
+  #rdLive .mx-care .mx-feed{flex:1 0 auto}
+}
+@container mx (max-width:805px){
+  #rdLive .mx-care .rd-rig #rdPostures button svg{display:none}
+  #rdLive .mx-care .mx-guide{padding-inline:0}
+  #rdLive .mx-care .mx-guide small{font-size:.89em}
+  #rdLive .mx-care .mx-controls svg,#rdLive .mx-care .mx-path{display:none}
+  #rdLive .mx-care .mx-next{grid-template-columns:1fr auto}
+  #rdLive .mx-care .mx-readings>div{padding:.64em}
+  #rdLive .mx-care .mx-readings b{font-size:1.08em}
+  #rdLive .mx-care .mx-help{grid-template-columns:minmax(15em,.83fr) 1.4fr}
+}
+@container mx (max-width:605px){
+  #rdLive .mx-care .mx-engine,#rdLive .mx-care .mx-help,#rdLive .mx-care .mx-settings{grid-template-columns:1fr}
+  #rdLive .mx-care .mx-readings{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #rdLive .mx-care .mx-readings div:nth-child(n+4){border-top:1px solid var(--edge)}
+  #rdLive .mx-care .mx-readings div:nth-child(4){border-left:0}
+  #rdLive .mx-care .mx-send{display:flex;align-items:stretch}
+  #rdLive .mx-care .mx-problems{display:grid;grid-template-columns:1fr 1fr}
+  #rdLive .mx-care .mx-problems h2{grid-column:1/-1}
+  #rdLive .mx-care .mx-problems button{padding:.5em}
+}
+@media(max-width:580px){
+  #rdLive .mx-care{flex:none;overflow:visible}
+  #rdLive .mx-care [data-care-page]{min-height:0}
+}
+@container mx (max-width:410px){
+  #rdLive .mx-care .mx-next{display:flex;flex-direction:column;align-items:stretch;gap:.56em}
+  #rdLive .mx-care .mx-feed>svg{display:none}
+  #rdLive .mx-care .mx-problems{grid-template-columns:1fr}
+}
+
+@media(min-width:900px) and (max-height:820px) {
+ #rdLive .mx-care .mx-problems{gap:.32em}
+ #rdLive .mx-care .mx-problems button{min-height:2.5em;padding-block:.38em}
+}
+
+#rdLive .mx-care #rdAutoRecordNote{display:block;margin-top:4px;font-weight:600;font-size:max(12px,.84em);color:#c4c7da}
+
+/* Reserve a stable readout above the gesture reference so status changes never
+   move the troubleshooting buttons as one hand leaves the frame. */
+#rdLive .mx-care .mx-moves[hidden],#rdLive .mx-care .mx-trace[hidden]{display:none}
+#rdLive .mx-care .mx-advice[data-moves=true]{padding:clamp(12px,1.6cqw,24px);gap:.55em}
+#rdLive .mx-care .mx-advice[data-moves=true] p{min-height:3.2em;line-height:1.35;margin:0}
+#rdLive .mx-care .mx-moves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.44em 1.45em;margin-top:.42em}
+#rdLive .mx-care .mx-moves div{border-top:1px solid #ffffff21;padding:.52em 0 .18em;line-height:1.32}
+#rdLive .mx-care .mx-moves b{display:block;color:var(--gold,#ffcb7c);font:700 .98em/1.25 RDLabel,'Segoe UI',sans-serif;margin-bottom:.24em}
+#rdLive .mx-care .mx-moves span{display:block;color:#dddce6;font-size:.97em}
+@media(max-width:1040px){#rdLive .mx-care .mx-moves{grid-template-columns:1fr}}
+
+/* The original Sound on button follows Review and private troubleshooting.
+   Keep the visible words even when other utilities collapse to icons. */
+#rdLive .rd-main #rdSoundOn{display:inline-flex;align-items:center;gap:.44em;flex:none;padding-inline:.68em;border-color:#ab7944;color:#ffdaa7;background:linear-gradient(#443024,#291e1d)}
+#rdLive .rd-main #rdSoundOn span{display:inline}
+#rdLive .rd-main #rdSoundOn small{display:none}
+#rdLive .rd-main #rdSoundOn[data-on=true]{color:#a1f8e7;border-color:#439b8c;background:linear-gradient(#153934,#112524)}
+#rdLive .rd-main #rdSoundOn:hover{filter:brightness(1.18)}
+@media(max-width:1460px){
+ #rdLive .rd-main:has(>#rdSoundOn) .rd-word div{display:none}
+ #rdLive .rd-main:has(>#rdSoundOn) [data-do=mirror] span{display:none}
+}
+@media(max-width:1280px){
+ #rdLive .rd-main:has(>#rdSoundOn) [data-do=advanced] span{display:none}
+}
+
+#rdLive .mx-care .mx-switches button{min-height:36px}

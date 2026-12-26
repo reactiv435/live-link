@@ -303,7 +303,6 @@
       return 1 - sstep(0, 1, since / ANIM.holdEaseMs);
     }
     setHero(hero) { if (hero !== this.hero) { this.hero = hero; if (this.preset) this.setPreset(this.preset); } if (this.v5) this.v5.setHero(hero); }
-    /** A perf message's face (or null when the tracker sees none). `at` = its capture time, `now` = this page's clock. */
     /** the face with a long look down no longer counted as a blink (see LOOKDOWN); the same object when there is none */
     _lookDown(face, now) {
       this.downOn = false;
@@ -320,10 +319,20 @@
       for (const k in face) if (k !== 'blink') f[k] = face[k];
       return f;
     }
-    pushPerf(face, at, now) {
+    _interpolate(now) {
+      const u = clamp((now - this.tArrive) / this.dur, 0, 1);
+      for (const k of NAMES) this.target[k] = lerp(this.from[k], this.to[k], u);
+      // A blink is over in five frames. A rapidly closing lid goes straight to the newest sample.
+      for (const k of LIDS) if (this.to[k] < this.from[k] - 0.4) this.target[k] = this.to[k];
+    }
+    // at is the sender's capture stamp, used only for intervals. Native
+    // now is capture in page time; arrived is receipt in the same domain.
+    // Legacy and manual feeds supply a single page timestamp as before.
+    pushPerf(face, at, now, arrived) {
       face = this._lookDown(face, now);
       if (this.v5) this.v5.push(face || null, now);
       if (!face) { this.hasFace = false; return; }
+      if (arrived != null && this.hasFace && arrived - this.lastPerf <= ANIM.staleMs) this._interpolate(arrived);
       for (const k of NAMES) this.from[k] = this.target[k];
       mapFace(face, this.hero, this.to);
       for (const k of NAMES) this.to[k] = Number.isFinite(this.to[k]) ? clamp(this.to[k], LIMIT[k][0], LIMIT[k][1]) : REST[k];
@@ -338,7 +347,7 @@
       }
       const gap = this.lastAt == null || !Number.isFinite(at) ? ANIM.interpDefaultMs : at - this.lastAt;
       this.dur = this.hasFace && gap > 0 ? clamp(gap, ANIM.interpMinMs, ANIM.interpMaxMs) : ANIM.interpDefaultMs;
-      this.lastAt = Number.isFinite(at) ? at : null; this.tArrive = now; this.lastPerf = now; this.hasFace = true;
+      this.lastAt = Number.isFinite(at) ? at : null; this.tArrive = arrived ?? now; this.lastPerf = now; this.hasFace = true;
     }
     pushMic(level, now, bands) { this.micTarget = clamp(Number(level) || 0, 0, 1); this.micAt = now; if (this.v5) this.v5.mic(this.micTarget, bands, now); }
     /** name: one of PRESETS[hero] (a held face that overrides tracking) or null. */
@@ -368,12 +377,7 @@
       const tracked = this.hasFace && now - this.lastPerf <= ANIM.staleMs;
       this.tracked = tracked;
       const T = this.target;
-      if (tracked) {
-        const u = clamp((now - this.tArrive) / this.dur, 0, 1);
-        for (const k of NAMES) T[k] = lerp(this.from[k], this.to[k], u);
-        // a blink is over in five frames: a lid that is closing fast goes straight to the newest sample
-        for (const k of LIDS) if (this.to[k] < this.from[k] - 0.4) T[k] = this.to[k];
-      }
+      if (tracked) this._interpolate(now);
       // what to aim at this frame
       const aim = this._aim || (this._aim = params());
       if (this.presetParams) {

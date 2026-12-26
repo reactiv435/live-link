@@ -22,7 +22,7 @@
   // one program for everything that is a picture on a quad; vQ.w says what it is
   const FS = `#version 300 es
   precision highp float; in vec2 vU; in vec4 vC, vQ; out vec4 o;
-  uniform sampler2D uCube, uGlyph; uniform vec2 uCubeGrid, uCubeInset, uGlyphGrid; uniform vec3 uColA, uColB; uniform float uTime, uHasCube, uHasGlyph;
+  uniform sampler2D uCube, uGlyph; uniform vec2 uCubeGrid, uCubeInset, uGlyphGrid; uniform vec3 uColA, uColB; uniform float uTime, uHasCube, uHasGlyph; uniform float uFlip;
   float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
   float mxSq(float x) { return x * x; }
   vec3 tile(float f, vec2 q) { float c = mod(f, uCubeGrid.x), r = floor(f / uCubeGrid.x + 1e-3); return texture(uCube, (vec2(c, r) + clamp(q, uCubeInset, 1.0 - uCubeInset)) / uCubeGrid).rgb; }
@@ -37,7 +37,7 @@
       col = deep * (s.r * vC.r * 1.9) + mix(uColA, hot, 0.45) * (s.g * vC.g * 2.2) + hot * (s.b * vC.b * 2.4) + uColB * (s.r * s.r * vC.r * 0.9);
     } else if (kind == 1) {
       // a sign of the code
-      float g = texture(uGlyph, (vec2(mod(vQ.x, uGlyphGrid.x), floor(vQ.x / uGlyphGrid.x + 1e-3)) + vec2(vU.x, 1.0 - vU.y) * 0.92 + 0.04) / uGlyphGrid).r;
+      float g = texture(uGlyph, (vec2(mod(vQ.x, uGlyphGrid.x), floor(vQ.x / uGlyphGrid.x + 1e-3)) + vec2(mix(vU.x, 1.0 - vU.x, uFlip), 1.0 - vU.y) * 0.92 + 0.04) / uGlyphGrid).r;
       if (uHasGlyph < 0.5) { vec2 q = abs(vU - 0.5) * 2.0; g = step(max(q.x, q.y * 0.8), 0.6); }
       col = vC.rgb * g;
     } else if (kind == 2) {
@@ -210,7 +210,7 @@
         quad(0, L.node.x, L.node.y, L.node.r * 3.4, L.node.r * 0.16, 0, 3, WHITE, bright * L.node.k * 0.9, 1.0);      // (a streak along the link)
       }
       // ---- the panels of code (teal-white), their lines typed out and wiped
-      const pc = mixc(cb, WHITE, 0.45);
+      const pc = mixc(cb, WHITE, 0.45), flip = !!root.VTMaskPage?.flipped?.();      // (Mirror: the lines start on the reader's left, the signs are turned in the shader)
       L.panels.forEach((P, pi) => {
         const a = bright * P.k; if (!(a > 0.01)) return;
         quad(0, P.x, P.y, P.w, P.h, P.tilt, 2, pc, a * 0.95, P.w / P.h);
@@ -218,7 +218,7 @@
         for (let r = 0; r < P.rows; r++) {
           const shown = Math.floor((((o.flow * 2.4 + r * 1.7 + pi * 3.1) % (P.cols + 5)) + P.cols + 5) % (P.cols + 5)), epoch = Math.floor((o.flow * 2.4 + r * 1.7 + pi * 3.1) / (P.cols + 5));
           for (let c = 0; c < P.cols && c <= shown; c++) {
-            const lx = -P.w + gw * (c + 1.15), ly = P.rows === 1 ? -P.h * 0.10 : P.h * 0.74 - gh * (r + 0.6), h = hsh(pi * 7 + r, c, epoch);
+            const lx = (flip ? -1 : 1) * (-P.w + gw * (c + 1.15)), ly = P.rows === 1 ? -P.h * 0.10 : P.h * 0.74 - gh * (r + 0.6), h = hsh(pi * 7 + r, c, epoch);
             const gi = c === 0 && P.rows > 1 ? 10 + ((r + epoch) % 2) : Math.floor(h * 48), cursor = c === shown ? 1 : 0;
             quad(0, P.x + lx * cs - ly * sn, P.y + lx * sn + ly * cs, gw * 0.46, gh * 0.46, P.tilt, 1, cursor ? WHITE : pc, a * (cursor ? 1.5 : 0.62 + 0.3 * h), gi);
           }
@@ -270,7 +270,7 @@
       const g = init(); if (!g) return;
       const cube = ML ? ML.texture(G, 'cube') : null, glyph = ML ? ML.texture(G, 'glyphs') : null, cm = ML && ML.files.meta && ML.files.meta.cube ? ML.files.meta.cube : { cols: 6, rows: 6, w: 256, h: 256 };
       gl.blendFunc(gl.ONE, gl.ONE);
-      g.p.use().u('uS', X.sU).ui('uCube', 0).ui('uGlyph', 1).u('uCubeGrid', [cm.cols, cm.rows]).u('uCubeInset', [1.5 / cm.w, 1.5 / cm.h]).u('uGlyphGrid', ML ? ML.grid() : [8, 6]).u('uColA', cur.ca).u('uColB', cur.cb).u('uTime', tNow).u('uHasCube', cube ? 1 : 0).u('uHasGlyph', glyph ? 1 : 0);
+      g.p.use().u('uS', X.sU).ui('uCube', 0).ui('uGlyph', 1).u('uCubeGrid', [cm.cols, cm.rows]).u('uCubeInset', [1.5 / cm.w, 1.5 / cm.h]).u('uGlyphGrid', ML ? ML.grid() : [8, 6]).u('uColA', cur.ca).u('uColB', cur.cb).u('uTime', tNow).u('uHasCube', cube ? 1 : 0).u('uHasGlyph', glyph ? 1 : 0).u('uFlip', root.VTMaskPage?.flipped?.() ? 1 : 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, glyph); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cube);
       gl.bindVertexArray(g.vao); gl.bindBuffer(gl.ARRAY_BUFFER, g.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, buf[layer].subarray(0, nq[layer] * 6 * FL)); gl.drawArrays(gl.TRIANGLES, 0, nq[layer] * 6);
       gl.bindVertexArray(null);

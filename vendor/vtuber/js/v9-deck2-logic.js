@@ -16,7 +16,7 @@
     Object.freeze({ id: 'live', label: 'Live', sub: 'the show, one click' }),
     Object.freeze({ id: 'looks', label: 'Looks', sub: 'face · world · colour' }),
     Object.freeze({ id: 'visuals', label: 'Visuals', sub: 'visualizer · galaxy · camera' }),
-    Object.freeze({ id: 'boss', label: 'Boss', sub: 'fight setup · puppet show' }),
+    Object.freeze({ id: 'boss', label: 'Boss', sub: 'fight setup · mask tricks' }),
     Object.freeze({ id: 'chat', label: 'Chat', sub: 'votes · roll call · chat moves' }),
     Object.freeze({ id: 'settings', label: 'Settings', sub: 'set once' }),
   ]);
@@ -55,14 +55,14 @@
     P('live', 'quick', 'dkOverlayHide', 'self', [19], 'Live overlay: show / hide'),
     P('live', 'fight', 'dkFight', 'blk', [44, 45, 55], 'Boss fight + the two bars'),
     P('live', 'fight', 'dkAtk', 'blk', [46, 47, 48, 49, 50], 'Boss moves (Hyper beam = hold to charge)'),
-    P('live', 'fight', 'dkFightMoves', 'blk', [], 'Face moves in a fight (Goo, Fire head)'),
+    P('live', 'fight', 'dkFightMoves', 'blk', [], 'Moves with your face in a fight (Goo, Fire head)'),
     P('live', 'now', 'dkMon', 'self', [56], 'The stream, small'),
     P('live', 'open', 'dkCdStart', 'blk', [6, 7, 8], 'Countdown'),
     P('live', 'open', 'dkTransform', 'blk', [12, 13], 'Transform'),
     // LOOKS: the picker
     P('looks', 'faces', 'dkFaces', 'group', [57, 58, 59, 60, 61, 62, 120], 'Face style (picture tiles)'),
     P('looks', 'worlds', 'dkBgs', 'group', [63, 64, 65], 'World / background (picture tiles)'),
-    P('looks', 'colour', 'dkThemes', 'group', [113, 121, 122], 'Colour theme + Colour beat / Gradient shift'),
+    P('looks', 'colour', 'dkThemes', 'group', [113, 121, 122], 'Effect lighting + Colour beat / Gradient shift'),
     P('looks', 'colour', 'dkCols', 'group', [66, 67], 'Mask colour'),
     P('looks', 'colour', 'dkHypeLook', 'blk', [43], 'Hype look'),
     // VISUALS
@@ -77,14 +77,14 @@
     // BOSS
     P('boss', 'fightsw', 'dkFightSong', 'blk', [51, 52, 118], 'Fight switches'),
     P('boss', 'bars', 'dkBarsPick', 'blk', [53, 54], 'Where the bars sit'),
-    P('boss', 'puppet', 'dkV8On', 'self', [36], 'Puppet show'),
+    P('boss', 'puppet', 'dkV8On', 'self', [36], 'Mask tricks'),
     P('boss', 'puppet', 'dkV8Hands', 'self', [38], 'Hand puppets'),
     P('boss', 'puppet', 'dkV8Orbit', 'self', [39], 'Gifters orbit'),
     // CHAT
-    P('chat', 'vote', 'dkVote', 'col', [24, 25, 26, 28], 'Vote now · which vote · random votes'),
+    P('chat', 'vote', 'dkVote', 'col', [24, 25, 26, 28], 'Vote now · which vote · surprise votes'),
     P('chat', 'vote', 'dkOwnBox', 'self', [27], 'Your own question'),
     P('chat', 'chatsw', 'dkV8Chat', 'self', [37], 'Chat triggers moves'),
-    P('chat', 'chatsw', 'dkRcOn', 'self', [112], 'Roll call on stream'),
+    P('chat', 'chatsw', 'dkRcOn', 'self', [112], 'Name cards'),
     // SETTINGS: the deck's drawer, whole (its ten panes and Classic controls), shown as the tab
     P('settings', 'drawer', 'dkDrawer', 'self', [68, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 116, 117], 'Mic, tracking, framing, keys, OBS link, colours, show sign, live overlay, gifts, try the effects, Classic controls'),
   ]);
@@ -101,7 +101,7 @@
     live: Object.freeze([['show', 'Show'], ['quick', 'On the picture'], ['fight', 'Boss fight'], ['now', 'On stream now'], ['open', 'Show opening']]),
     looks: Object.freeze([['faces', 'Face'], ['worlds', 'World'], ['colour', 'Colour']]),
     visuals: Object.freeze([['viz', 'Visualizer style'], ['cam', 'Camera'], ['layers', 'Picture layers'], ['shuffle', 'Shuffle'], ['hands', 'Hands'], ['music', 'Countdown music'], ['galaxy', 'Galaxy']]),
-    boss: Object.freeze([['fightsw', 'Fight switches'], ['bars', 'Where the bars sit'], ['puppet', 'Puppet show']]),
+    boss: Object.freeze([['fightsw', 'Fight switches'], ['bars', 'Where the bars sit'], ['puppet', 'Mask tricks']]),
     chat: Object.freeze([['vote', 'Votes'], ['chatsw', 'Chat and roll call']]),
     settings: Object.freeze([['drawer', '']]),
   });
@@ -110,7 +110,7 @@
   // assets/ui/thumbs/<kind>-<id>.webp, cut by tools/v9-deck2-thumbs.py from this repo's own review frames (the pretend
   // face only). A world or look that is not listed keeps the window's own swatch (never a blank tile).
   const THUMBS = Object.freeze({
-    bg: Object.freeze(['black', 'summer', 'ice', 'forge', 'nebula', 'studio', 'street', 'storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne', 'abyss-club', 'leviathan-sea', 'helix-tunnel', 'code-hallway', 'helix3d', 'fractal3d', 'subway3d', 'drive3d']),
+    bg: Object.freeze(['black', 'summer', 'ice', 'forge', 'nebula', 'studio', 'street', 'storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne', 'abyss-club', 'leviathan-sea', 'helix-tunnel', 'code-hallway', 'helix3d', 'fractal3d', 'subway3d', 'drive3d', 'foundry3d', 'willow3d', 'echo3d']),
     style: Object.freeze(['classic', 'core', 'quantum', 'matrix', 'ethereal', 'scarecrow', 'neoncat', 'toxiccat', 'conjure', 'hatter']),
   });
   const thumbFor = (kind, id) => (THUMBS[kind] && THUMBS[kind].includes(String(id)) ? 'assets/ui/thumbs/' + kind + '-' + id + '.webp' : '');
@@ -148,8 +148,8 @@
     const show = (o.actions || Object.keys(ACTION_SAYS)).filter((a) => ACTION_SAYS[a]).map((a) => [ACTION_SAYS[a], keys[a] || 'no key set']);
     const win = [
       ['Avatar on / off', 'Space'], ['Show sign: show / hide', o.sign || 'S'], ['Live overlay: show / hide', o.overlay || 'H'], ['Smart camera on / off (Mask)', o.smart || 'K'],
-      ['Strobe on / off', th.strobe], ['Colour theme: next', th.next], ['Colour theme: the one before', th.prev],
-      ['Hero faces (Ryo / Melanie)', 'Q W E R T Y'], ['Hero face: back to Auto', '0'],
+      ['Strobe on / off', th.strobe], ['Effect lighting · next', th.next], ['Effect lighting · previous', th.prev],
+      ['Hero faces (Ryo / Melanie)', 'I W E R T Y'], ['Hero face: back to Auto', '0'],
       ...TABS.map((t) => ['Tab: ' + t.label, tabKeyLabel(t.id)]),
       ['This key sheet', '?'], ['Close the key sheet / leave Settings', 'Esc'],
     ];
@@ -167,8 +167,8 @@
   /** the show default, in plain words (the confirm step lists them) */
   const SHOW_DEFAULT = Object.freeze([
     ['face', 'The Mask\'s face shows (Visualizer off)'], ['galaxy', 'Galaxy sent away'], ['journey', 'Journey off'], ['melt', 'Melt ended'],
-    ['camMode', 'Camera mode off'], ['strobe', 'Strobe off'], ['theme', 'Colour theme: Crimson'], ['sign', 'Show sign showing (if it is switched on)'],
-    ['overlay', 'Live overlay showing (if it is switched on)'], ['puppet', 'Puppet show on'], ['rollcall', 'Roll call on'],
+    ['camMode', 'Camera mode off'], ['strobe', 'Strobe off'], ['theme', 'Effect lighting · Crimson'], ['sign', 'Show sign showing (if it is switched on)'],
+    ['overlay', 'Live overlay showing (if it is switched on)'], ['puppet', 'Mask tricks on'], ['rollcall', 'Name cards on'],
   ]);
   /** what the reset must press, from what is on now. s: { mask, viz, galaxyOut, journeyOn, melting, camMode, strobe,
    *  intensity, theme, signOn, signShown, overlayOn, overlayShown, puppet, rollcall, fight }. Nothing that is already at the
@@ -209,7 +209,7 @@
     ['Galaxy: call / send away', 1, 1], ['Strobe on / off', 1, 1], ['Strobe intensity', 1, 1], ['Show sign: show / hide', 1, 1],
     ['Live overlay: show / hide', 1, 1], ['Mask face / Visualizer', 1, 1], ['Countdown start', 1, 1], ['Transform', 1, 1],
     ['Pick a face style (in view)', 1, 2], ['Pick a world (in view: the first 5 of 23)', 1, 2], ['Pick a world (out of view: slide the strip, then click)', 3, 2],
-    ['Colour theme', 1, 2], ['Mask colour', 1, 2], ['Vote now', 1, 2], ['Visualizer style', 1, 2], ['Camera mode', 1, 2], ['Smart camera', 1, 2],
+    ['Effect lighting', 1, 2], ['Mask colour', 1, 2], ['Vote now', 1, 2], ['Visualizer style', 1, 2], ['Camera mode', 1, 2], ['Smart camera', 1, 2],
     ['Fight switches (Fights during music, Boss music, Hand moves)', 1, 2], ['Roll call on stream (the off switch)', 3, 2],
     ['Galaxy: black hole / supernova buttons', 4, 2], ['Galaxy: colours, the Mask while it is out, chat', 4, 2],
     ['See what is on now (look, world, music, strobe, overlay, sign)', 0, 0], ['Key sheet (every key)', 3, 1], ['Reset to the show default', 0, 2],

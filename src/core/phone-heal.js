@@ -41,13 +41,29 @@ function createPhoneHeal(opts = {}) {
     busy = true;
     try {
       stats.asks++;
-      const r = await get(port, '/api/vt/phone');
-      if (!r || !r.relay) return 'no-answer';                     // an older VTuber, or one still starting: next time
-      if (r.by === 'vtuber') return 'ok';                          // (never: LIVE Link switches the VTuber's own link off)
-      const st = phone.getState();
-      const missing = !r.relay.hello || (st.video === 'open' && !!st.videoConfig && !r.relay.videoReady);
-      if (!missing) return 'ok';
-      if (phone.replay()) { stats.replays++; if (stats.replays <= 3 || stats.replays % 30 === 0) log('info', 'Phone: handed the phone\'s start messages to the VTuber again (' + stats.replays + ')'); return 'replayed'; }
+      // The isolated portrait denies anonymous HTTP requests. Its parent
+      // receives two flags over the existing child channel. An older child
+      // or a suspended pairing has no answer. Never retry against HTTP.
+      const privateFit = typeof opts.privateRelay === 'function';
+      let sent = false;
+      if (privateFit) {
+        const relay = opts.privateRelay(port);
+        if (typeof relay?.hello !== 'boolean') return 'no-answer';
+        if (relay.hello && relay.needsVideo !== true) return 'ok';
+        if (!relay.hello) sent = phone.replay(true);
+        // Resending HELLO would briefly clear the phone's last face time.
+        // An open private monitor with missing headers just needs the codec.
+        if (relay.needsVideo === true) sent = phone.replayVideoHeaders() || sent;
+      } else {
+        const r = await get(port, '/api/vt/phone');
+        if (!r || !r.relay) return 'no-answer';
+        if (r.by === 'vtuber') return 'ok';
+        const st = phone.getState();
+        const missing = !r.relay.hello || (st.video === 'open' && !!st.videoConfig && !r.relay.videoReady);
+        if (!missing) return 'ok';
+        sent = phone.replay();
+      }
+      if (sent) { stats.replays++; if (stats.replays <= 3 || stats.replays % 30 === 0) log('info', 'Phone: handed the phone\'s start messages to the VTuber again (' + stats.replays + ')'); return 'replayed'; }
       return 'idle';
     } finally { busy = false; }
   }

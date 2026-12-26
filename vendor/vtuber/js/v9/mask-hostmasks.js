@@ -15,7 +15,7 @@
 // MUSIC: the level, bass, highs and kicks drive the neon, the glitter, the grid glitch, the lightning, the pixel rain.
 // HOW IT IS SWITCHED: loaded AFTER js/v9/mask-scarecrow.js, it takes window.VTMaskV9's place with three more styles.
 // Every other style goes through untouched; nothing here is made until one of the three is picked. A throw while it
-// draws skips its part of that frame; three throws and the look steps aside for the session (said once).
+// draws skips its part of that frame; three throws in a row and the look steps aside until it is picked again (said once).
 //   VTHostMasks.setLook(name)         the board: pick one of the three ('neoncat' | 'toxiccat' | 'conjure'), or 'classic'
 //   VTHostMasks.setVariation(n|name)  the Conjure Man's variation (0..15 or its name); .next(+1|-1); .variation()
 (function (root) {
@@ -23,8 +23,7 @@
   const Prev = root.VTMaskV9;
   if (!Prev || typeof Prev.create !== 'function') return;
   const NAMES = ['neoncat', 'toxiccat', 'conjure', 'hatter'], LOOK_ID = { neoncat: 0, toxiccat: 1, conjure: 2, hatter: 3 };
-  // DEC 11 (the Hatter's rig): the rig needs his neutral points (head space). mask-core.js is left as it is: its create() is wrapped here to keep them
-  { const C = root.VTMaskCore; if (C && typeof C.create === 'function' && !C.__nKeep) { const c0 = C.create; try { C.create = function (o) { const k = c0.apply(this, arguments); if (k && o && o.neutral && o.neutral.lm) k.neutral = Float64Array.from(o.neutral.lm); return k; }; C.__nKeep = true; } catch (e) { /* frozen: the rig falls back to the live points */ } } }
+  // mask-core exposes the accepted capture and unamplified local measurements.
   const HERE = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) ? document.currentScript.src.replace(/js\/v9\/[^/]*$/, 'mask/v9/') : 'mask/v9/';
   const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
   const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -557,11 +556,12 @@
     }
     function setCore(core) {
       st.core = core; st.iris = [null, null];
-      // DEC 11 (the Hatter's rig): the rig reads the 52 face scores of the frame; the core is left as it is, its process() is wrapped here to keep them
-      if (core && typeof core.process === 'function' && !core.__bsKeep) { const p = core.process; core.process = function (lm, bs, ...a) { core.bs = bs; core.bsN = (core.bsN || 0) + 1; return p.call(this, lm, bs, ...a); }; core.__bsKeep = true; }
+      // Capture state changes only after a valid fit, in mask-core.js.
     }
     function setStyle(name) {
-      if (name !== 'classic' && !NAMES.includes(name)) return false;
+      if (name !== 'classic' && (!NAMES.includes(name) || !root.RVCast?.allows(name))) return false;
+      // Dec 25: picked again after stepping aside = tried again. It used to stay out for the whole evening, for all four looks.
+      if (st.broken && name !== st.want && NAMES.includes(name)) { st.broken = false; st.run = 0; st.failed = ''; }
       st.want = name; if (NAMES.includes(name)) { st.look = st.look && st.k > 0 ? st.look : name; if (!st.broken) { try { programs(); if (name === 'hatter') { if (root.VTSkinMask && !st.skin && !root.__noSkin) st.skin = root.VTSkinMask.create(G, { base, name: 'hatter' }); if (!st.skin || /^failed/.test(st.skin.state())) rtOf(name); } else { gearOf(name); if (root.VTHostSkin && root.VTHostSkin.NAMES.includes(name) && !root.__noSkin) { st.skins = st.skins || {}; if (!st.skins[name]) st.skins[name] = root.VTHostSkin.create(G, { base, name }); } } } catch (e) { st.failed = String(e && e.message || e); } } }
       return true;
     }
@@ -589,9 +589,30 @@
     }
 
     /** once per frame. null = none of the three is on (and none on its way out). */
+    // Only take the procedural classic Mask off screen once the skinned
+    // Hatter or his rigid backup can actually draw. A null backup failed.
+    // A readiness check must never start a fetch on its own.
+    function hatterReady() {
+      return st.skin?.state() === 'ready' || !!st.rt?.hatter;
+    }
+    function waitForHatter() {
+      if (st.want !== 'hatter' || st.broken || hatterReady()) return false;
+      if (!st.rtAsk?.hatter && st.rt?.hatter !== null &&
+          (!st.skin || /^failed/.test(st.skin.state()))) rtOf('hatter');
+      // snap() or a returning look might already have set full opacity.
+      if (st.look === 'hatter') { st.k = st.e = 0; st.lastT = null; }
+      return true;
+    }
     function pre(t, dt, { palette, fx, v8u, audio }) {
       st.preN = (st.preN || 0) + 1;
-      const target = NAMES.includes(st.want) && !st.broken && st.core ? 1 : 0;
+      // An outgoing procedural look can still be resident after the pack
+      // is no longer served. Do not let a crossfade reuse it on the GPU.
+      if (NAMES.includes(st.want) && !root.RVCast?.allows(st.want)) st.want = 'classic';
+      if (st.look && !root.RVCast?.allows(st.look)) { st.k = st.e = 0; st.look = null; }
+      // After the permission checks. Preserve the requested look as the
+      // outgoing one fades, without changing the host's saved selection.
+      const waiting = waitForHatter();
+      const target = !waiting && NAMES.includes(st.want) && !st.broken && st.core ? 1 : 0;
       // a pick from one host look to another: the old one goes out first, then the new one comes in
       if (target && st.look !== st.want) { if (st.k <= 0.02) { st.look = st.want; st.k = 0; } }
       const goal = target && st.look === st.want ? 1 : 0;
@@ -613,24 +634,37 @@
     }
     function guarded(ctx, e, t) {
       st.gN = (st.gN || 0) + 1;
-      try { render(ctx, e, t); }
+      const before = st.drew;
+      try {
+        render(ctx, e, t);
+        // A requested look may be loading, absent or stepping aside.
+        // Count only its completed draw, including the alternate model.
+        st.run = 0;
+        if (st.drew > before) { st.paintedLook = st.look; st.paintedAt = t; }
+      }
       catch (err) {
-        st.throws++; st.err = String((err && err.message) || err).slice(0, 200);
+        st.throws++; st.run = (st.run || 0) + 1; st.err = String((err && err.message) || err).slice(0, 200);
         try { gl.bindVertexArray(null); gl.colorMask(true, true, true, true); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.POLYGON_OFFSET_FILL); if (typeof G.bindScene === 'function') G.bindScene(); } catch (e2) { /* a lost context */ }
-        if (st.throws >= 3 && !st.broken) { st.broken = true; st.failed = 'drawing threw: ' + st.err; if (root.console) console.warn('V9 HOST MASKS: drawing threw three times, the look steps aside (the classic Mask shows): ' + st.err); }
+        if (st.run >= 3 && !st.broken) { st.broken = true; st.failed = 'drawing threw: ' + st.err; if (root.console) console.warn('V9 HOST MASKS: drawing threw three times, the look steps aside (the classic Mask shows): ' + st.err); }
         else if (st.throws === 1 && root.console) console.warn('V9 HOST MASKS: drawing threw (that frame is drawn without it): ' + st.err);
       }
     }
 
     function render(ctx, e, t) {
       const core = st.core; if (!core || e <= 0 || !st.look) return;
+      // A level left over from a previous face cannot trigger a tongue
+      // when the phone has supplied only the compact expression stream.
+      const levels = core.displayOnly || core.compact && !core.compact.frozen || core.rig?.expired
+        ? {} : root.VTSkinMask?.levels || {};
       if (st.look === 'hatter') {
         // DEC 11: the Hatter's Perfect-Sync rig (js/v9/mask-skin.js): the 52 face scores pose his bones; the rigid model is the fallback
-        if (st.skin && st.skin.state() === 'ready') { st.skin.draw({ vp: ctx.vp, model: ctx.model, cam: ctx.cam, core: st.core, e, t, audio: ctx.audio || {}, gain: ctx.palette && ctx.palette.gain !== undefined ? ctx.palette.gain : 1, levels: root.VTSkinMask.levels || {} }); st.drew++; return; }
-        rtDraw(ctx, e, t, ctx.audio || {}); return;
+        if (st.skin && st.skin.state() === 'ready') { st.skin.draw({ vp: ctx.vp, model: ctx.model, cam: ctx.cam, core: st.core, e, t, audio: ctx.audio || {}, gain: ctx.palette && ctx.palette.gain !== undefined ? ctx.palette.gain : 1, levels }); st.drew++; return; }
+        // Loading the skinned rig is normal. Only request the older file if the rig fails.
+        if (!st.skin || /^failed/.test(st.skin.state())) rtDraw(ctx, e, t, ctx.audio || {});
+        return;
       }
       // DEC 11 host-skin: the host masks' Perfect-Sync rigs (js/v9/mask-hostskin.js: real eyes + lids, a cut mouth, teeth, a tongue); the procedural look is the fallback
-      { const sk = st.skins && st.skins[st.look]; if (sk && sk.state() === 'ready') { sk.draw({ vp: ctx.vp, model: ctx.model, cam: ctx.cam, core: st.core, e, t, audio: ctx.audio || {}, gain: ctx.palette && ctx.palette.gain !== undefined ? ctx.palette.gain : 1, levels: (root.VTSkinMask && root.VTSkinMask.levels) || {} }); st.drew++; return; } }
+      { const sk = st.skins && st.skins[st.look]; if (sk && sk.state() === 'ready') { sk.draw({ vp: ctx.vp, model: ctx.model, cam: ctx.cam, core: st.core, e, t, audio: ctx.audio || {}, gain: ctx.palette && ctx.palette.gain !== undefined ? ctx.palette.gain : 1, levels }); st.drew++; return; } }
       const P = programs(), F = face(), { vp, model, cam, sc, audio: A, fx: FX, palette: PAL } = ctx, LK = st.look, lid = LOOK_ID[LK];
       const dt = st.lastT === null ? 1 / 30 : Math.max(0, Math.min(0.1, t - st.lastT)); st.lastT = t;
       const gain = (PAL && PAL.gain !== undefined ? PAL.gain : 1) * (FX ? 1 - 0.42 * FX.brace : 1), form = sstep(0.05, 1.0, e);
@@ -746,9 +780,212 @@
       gl.bindVertexArray(null);
       st.drew++;
     }
-    function snap() { const to = NAMES.includes(st.want) && !st.broken ? 1 : 0; if (to) st.look = st.want; st.k = to; }
+    function snap() { const to = NAMES.includes(st.want) && !st.broken && (st.want !== 'hatter' || hatterReady()) ? 1 : 0; if (to) st.look = st.want; st.k = to; }
     return { setCore, setStyle, pre, snap, load: () => Promise.resolve(), has: (n) => NAMES.includes(n),
-      stats: () => ({ style: st.want, look: st.look, shown: st.e || 0, ready: !!st.core && !(st.skins && st.skins[st.want] && st.skins[st.want].state() === 'loading') && (st.want !== 'hatter' || (st.skin && st.skin.state() === 'ready') || !!(st.rt && st.rt.hatter) || (st.rt && st.rt.hatter === null)), skin: st.look && st.skins && st.skins[st.look] ? st.skins[st.look].stats() : st.skin ? st.skin.stats() : null, failed: st.failed, drew: st.drew, throws: st.throws, gear: st.look ? (st.gear[st.look] ? st.gear[st.look].n / 3 : st.gear[st.look] === null ? 'none' : 'loading') : null, eyes: st.eyeDbg || null, variation: VAR.i, variationName: VARIATIONS[VAR.i][0], option: st.look ? OPT[st.look] : null, optionName: st.look ? OPTIONS[st.look][OPT[st.look]] : null, effect: st.look ? LOOKS[st.look].effect : null, arcs: st.arcs.length, calls: [st.preN || 0, st.gN || 0], rt: st.rtDbg || (st.rt && st.look in st.rt ? (st.rt[st.look] ? 'ready' : 'none') : st.rtAsk && st.rtAsk[st.look] ? 'loading ' + (st.rtStage || 0) + '/3' : null) }) };
+      painted: (name, t) => st.paintedLook === name && st.paintedAt === t,
+      stats: () => ({ style: st.want, look: st.look, shown: st.e || 0, ready: !!st.core && !st.broken && !(st.skins && st.skins[st.want] && st.skins[st.want].state() === 'loading') && (st.want !== 'hatter' || hatterReady()), busy: !!(st.skins && st.skins[st.want] && st.skins[st.want].state() === 'loading' || st.want === 'hatter' && st.skin && st.skin.state() === 'loading'), skin: st.look && st.skins && st.skins[st.look] ? st.skins[st.look].stats() : st.skin ? st.skin.stats() : null, failed: st.failed, drew: st.drew, throws: st.throws, gear: st.look ? (st.gear[st.look] ? st.gear[st.look].n / 3 : st.gear[st.look] === null ? 'none' : 'loading') : null, eyes: st.eyeDbg || null, variation: VAR.i, variationName: VARIATIONS[VAR.i][0], option: st.look ? OPT[st.look] : null, optionName: st.look ? OPTIONS[st.look][OPT[st.look]] : null, effect: st.look ? LOOKS[st.look].effect : null, arcs: st.arcs.length, calls: [st.preN || 0, st.gN || 0], rt: st.rtDbg || (st.rt && st.look in st.rt ? (st.rt[st.look] ? 'ready' : 'none') : st.rtAsk && st.rtAsk[st.look] ? 'loading ' + (st.rtStage || 0) + '/3' : null) }) };
+  }
+
+  // The four older bone rigs share one signal path. Keep each rig's
+  // authored curves, neutral pose, accessories and pose limits separate.
+  const bounded = x => Number.isFinite(x) ? clamp01(x) : 0;
+  const signed = x => Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0;
+  // One bad number (a broken face sample) stays in a spring for good and takes ears or whiskers off the picture.
+  function heal(o) {
+    for (const k in o || {}) {
+      const v = o[k];
+      if (Array.isArray(v) || ArrayBuffer.isView(v)) { if (typeof v[0] === 'object') heal(v); else if (!v.every(Number.isFinite)) v.fill(0); }
+      else if (v && typeof v === 'object') heal(v);
+    }
+  }
+  function rigStart(st, core, names, filter, t) {
+    const packet = core.compact && !core.compact.frozen ? core.compact : core.rig;
+    const record = packet?.source === 'phone' && packet.stamp
+      ? root.RVHostRest?.get?.(packet.slot, 'phone') : null;
+    const profile = record && (!record.family || record.family === 'phone') ? record : null;
+    const reset = st.boundCore !== core || st.calibration !== profile ||
+      st.names !== core.bsNames || packet?.run !== st.run || t - st.lastDraw > .35;
+    st.lastDraw = t;
+    st.run = packet?.run;
+    if (!reset) return;
+    st.boundCore = core;
+    st.calibration = profile;
+    st.fit = null;
+    st.ear.prevF = null;
+    for (const o of [st.ear, st.dang, st.whs, st.chs]) heal(o);
+    st.held = st.tongue = st.stale = 0;
+    st.lastCapture = st.evidenceAt = st.tongueRise = null;
+    st.aim = null;
+    st.names = core.bsNames;
+    st.indices = names.map((name, i) => st.names?.length ? st.names.indexOf(name) : i);
+    st.neutralMetrics = profile?.mesh || root.VTFaceFidelity?.meshMetrics?.(core.neutral, 1, 1);
+    st.blink = [10, 9].map(i => ({ base: packet === core.compact && packet ? 0 : Math.min(.64, profile?.rest[i-1] ?? .35), c: 0 }));
+    for (const n of names) st.f[n] = filter(/^brow/.test(n) ? 3 : 2, n === 'jawOpen' ? 4 : 2.5);
+  }
+
+  function rigScores(st, core, names, dt) {
+    // Named scores already passed face-signal calibration. Never subtract
+    // a raw neutral again, or infer a tongue or a wink from an old mesh.
+    const compact = core.compact?.frozen ? null : core.compact, packet = compact || core.rig;
+    const out = {}, B = compact?.bs || core.bs || [], p = st.calibration;
+    const capture = compact?.at ?? core.bsN;
+    const fresh = capture == null || capture !== st.lastCapture;
+    st.lastCapture = capture;
+    // rigStart resets filters after a long draw gap. The previous capture
+    // still has its original local arrival time, even if the renderer stalled.
+    // Use the same clock as maskFrame, never the camera's remote timestamp.
+    const age = Number.isFinite(packet?.received) && typeof performance !== 'undefined'
+      ? (performance.now() - packet.received) / 1000 : 0;
+    st.stale = packet?.expired ? 1 : Math.max(age, fresh ? 0 : st.stale + dt);
+    // The breathing idle starts after half a second. Relax any last
+    // grimace into it, including if the show pack is absent.
+    const confidence = 1 - sstep(.19, compact ? .34 : .52, st.stale);
+    const live = !compact && !packet?.idle && !(packet?.blend > 0) && !packet?.chewing;
+    const sens = Math.max(.5, Math.min(2, packet?.sensitivity || 1));
+    out._neutral = 0;
+    let sensorJaw;
+    for (let i = 1; i < names.length; i++) {
+      const name = names[i], v = bounded(B[st.indices[i]]);
+      if (name === 'jawOpen') sensorJaw = B[st.indices[i]];
+      if (i === 9 || i === 10) { out[name] = v * confidence; continue; }
+      // RV Tracker reports _neutral at zero, saved channel 0 is browDownLeft.
+      // Soft noise knee removes resting tension without changing the maximum.
+      let n = v;
+      if (p && live) {
+        const rest = Math.min(.66, p.rest[i - 1]), d = Math.max(0, v - rest);
+        const floor = Math.min(.065, p.sigma[i - 1] * 1.5);
+        n = d * d * d / ((d * d + floor * floor) * (1 - rest));
+      }
+      if (live && !name.startsWith('eyeLook')) n += n * (1 - n) * (sens - 1) * .42;
+      out[name] = bounded(n) * confidence;
+    }
+
+    // The host masks have their own response curves. Measuring on the
+    // already amplified particle mesh made a small turn inflate the muzzle.
+    const Q = core.measured, N = core.neutral, base = st.neutralMetrics;
+    const facing = sstep(.67, .91, core.pose?.R?.[8] ?? 1);
+    if (Q && N && live && facing > 0 && confidence > 0) {
+      const mesh = base && root.VTFaceFidelity?.meshMetrics?.(Q, 1, 1);
+      const strength = facing * confidence;
+      const separation = Q[40] - Q[43], gap = separation - (N[40] - N[43]);
+      st.dbgGap = +gap.toFixed(3);
+      const seal = 1 - sstep(.022, .10, separation);
+      const round = Math.max(out.mouthFunnel, out.mouthPucker);
+      if (mesh) {
+        const cheeks = sstep(.018, .14, mesh.puff - base.puff);
+        const closed = seal * (1 - sstep(.04, .19, out.jawOpen));
+        const smile = Math.max(out.mouthSmileLeft, out.mouthSmileRight);
+        out.cheekPuff = Math.max(out.cheekPuff, strength * cheeks * closed * (1 - .86 * smile));
+        const nose = strength * (1 - .7 * round);
+        out.noseSneerLeft = Math.max(out.noseSneerLeft, nose * sstep(.015, .09, base.sneerL - mesh.sneerL));
+        out.noseSneerRight = Math.max(out.noseSneerRight, nose * sstep(.015, .09, base.sneerR - mesh.sneerR));
+      }
+      // The phone has no tongue channel. Require multiple actual samples
+      // with lips parted, lower lip rolled forward and a shallow jaw.
+      // Never turn a transport pause or a held packet into a tongue pose.
+      const evert = (Q[53] - Q[44]) - (N[53] - N[44]);
+      const cue = facing > .72 && gap > .135 && evert > .011 &&
+        out.jawOpen < .42 * gap && round < .14 && out.mouthClose < .19;
+      if (fresh) {
+        const ms = st.evidenceAt == null ? 0 : core.at - st.evidenceAt;
+        const adjacent = ms > 0 && ms <= 115;
+        if (!adjacent) st.tongueRise = null;
+        st.held = cue && adjacent ? Math.min(.20, st.held + Math.min(.055, ms / 1000)) : 0;
+        st.evidenceAt = core.at;
+
+        // A quick protrusion rolls the lip forward BEFORE the jaw opens.
+        // Compare the measured aperture to the raw jaw, independent of the
+        // host's sensitivity. A vowel or a fixed grin alone isn't evidence.
+        const clear = facing > .8 && round < .14 && out.mouthClose < .12 &&
+          Number.isFinite(sensorJaw) && sensorJaw >= 0;
+        const lead = clear && gap > .085 && evert > .012 && sensorJaw < .72 * gap;
+        const spread = clear && gap - .45 * sensorJaw > .175 && evert > .006 &&
+          out.mouthLowerDownLeft + out.mouthLowerDownRight > .40 &&
+          out.mouthUpperUpLeft + out.mouthUpperUpRight > .65;
+        let rise = st.tongueRise;
+        if (rise && (core.at - rise.start > 210 || gap < rise.last - .015)) rise = null;
+        // Count at least two shallow-jaw samples and a third, wider one.
+        // Later frames may follow the jaw for the rest of this brief rise.
+        if (rise && rise.count >= 2 && spread && core.at - rise.start >= 58 &&
+            gap - rise.first > .075) st.held = .155;
+        else if (!lead) rise = null;
+        if (lead) {
+          if (!rise) rise = { start: core.at, first: gap, count: 0 };
+          rise.count++;
+        }
+        if (rise) rise.last = gap;
+        st.tongueRise = rise;
+      }
+      if (st.stale > .115) { st.held = 0; st.tongueRise = null; }
+      out.tongueOut = Math.max(out.tongueOut, strength * sstep(.07, .155, st.held));
+    } else { st.held = 0; st.evidenceAt = st.tongueRise = null; }
+
+    // Hold a wink for as long as the eye is closed. Closed samples must
+    // never teach the resting baseline that shut is the new open.
+    for (const [i, side] of [[0, 'Right'], [1, 'Left']]) {
+      const lid = st.blink[i], key = 'eyeBlink' + side, b = out[key];
+      if (!p && fresh && live && b < lid.base + .12)
+        lid.base += (b - lid.base) * (1 - Math.exp(-dt / (b < lid.base ? .8 : 5)));
+      const start = Math.min(.8, lid.base + .13), end = Math.min(.96, lid.base + .32);
+      const x = sstep(start, end, b);
+      lid.c += (x - lid.c) * (1 - Math.exp(-dt / (x > lid.c ? .016 : .039)));
+      out[key] = lid.c;
+    }
+    return out;
+  }
+
+  function rigGaze(st, core, pose, blink, dt) {
+    const eyes = core.eyes;
+    if (!eyes?.length) return pose;
+    // Right and left are anatomical. Only the finished canvas is flipped.
+    // A single iris temporarily hidden by a lid cannot pull both eyes apart.
+    const aim = st.aim || (st.aim = [[0, 0], [0, 0]]);
+    for (let j = 0; j < 2; j++) {
+      const amount = 1 - Math.exp(-dt * 32), locked = core.eyeLock && (!!core.compact || !core.rig?.idle);
+      const target = i => {
+        if (core.compact) {
+          if (locked && core.compact.rot)
+            return signed(-core.compact.rot[j] / (j ? 19 : 25));
+          return signed(core.compact.gaze?.[j] ?? pose[i][j]);
+        }
+        const e = eyes[i], q = e?.gaze;
+        if (locked && q?.[2] > 0) return signed(q[j] / q[2] / (j ? .34 : .45));
+        const fromScore = signed(pose[i][j]);
+        if (core.rig?.idle || !e?.live) return fromScore;
+        return .55 * fromScore + .45 * signed(e.live[j] / .45);
+      };
+      const right = target(0), left = target(1);
+      const rw = 1 - sstep(.28, .76, blink[0]), lw = 1 - sstep(.28, .76, blink[1]);
+      const centre = rw + lw > .08 ? (rw * right + lw * left) / (rw + lw) : 0;
+      const split = Math.max(-.055, Math.min(.055, (right - left) * .5)) * rw * lw;
+      const trust = (1 - sstep(.20, .52, st.stale)) * (locked ? 1 : Math.min(1, rw + lw));
+      for (let i = 0; i < 2; i++) {
+        const value = signed(centre + (i ? -split : split)) * trust;
+        aim[i][j] += (value - aim[i][j]) * amount;
+      }
+    }
+    return aim;
+  }
+
+  function restrain(w) {
+    // Prevent opposed muscle groups from fighting over the same vertices
+    // during speech. A lone expression keeps its full original travel.
+    const pair = (x, y) => {
+      const a = w[x], b = w[y];
+      w[x] = a * (1 - b * .8);
+      w[y] = b * (1 - a * .8);
+    };
+    pair('mouthLeft', 'mouthRight');
+    pair('jawLeft', 'jawRight');
+    for (const s of ['Left', 'Right']) {
+      pair('mouthSmile' + s, 'mouthFrown' + s);
+      pair('browOuterUp' + s, 'browDown' + s);
+      w['mouthStretch' + s] *= 1 - .65 * Math.max(w.mouthPucker, w.mouthFunnel);
+      w['eyeWide' + s] *= 1 - w['eyeBlink' + s];
+    }
+    const total = w.mouthPucker + w.mouthFunnel;
+    if (total > 1) { w.mouthPucker /= total; w.mouthFunnel /= total; }
+    w.jawOpen *= 1 - .72 * w.mouthClose;
   }
 
   const INST = [];
@@ -759,7 +996,7 @@
     const api = Object.assign({}, inner, {
       setCore(c) { inner.setCore(c); hm.setCore(c); },
       setStyle(name) {
-        if (NAMES.includes(name)) { inner.setStyle('classic'); mine = true; return hm.setStyle(name); }
+        if (NAMES.includes(name)) { if (!root.RVCast?.allows(name)) return false; inner.setStyle('classic'); mine = true; return hm.setStyle(name); }
         const ok = inner.setStyle(name); if (ok) { hm.setStyle('classic'); mine = false; } return ok;
       },
       pre(t, dt, env) {
@@ -777,6 +1014,7 @@
   const STYLES = Prev.STYLES.concat(NAMES);
   root.VTMaskV9 = Object.assign({}, Prev, { create, STYLES, prev: Prev });
   root.VTHostMasks = {
+    rigStart, rigScores, rigGaze, restrain,
     NAMES, LOOKS, HATTER, VARIATIONS: VARIATIONS.map((v, i) => ({ i, name: v[0], element: v[3] })),
     /** the board: one of the three looks (or 'classic'); the Mask's own setStyle when a page has one (VTHostMasks.mask = it) */
     setLook(name) { const m = root.VTHostMasks.mask; if (m && typeof m.setStyle === 'function') { m.setStyle(name); if (typeof m.handsFx === 'function' && LOOKS[name] && LOOKS[name].effect) m.handsFx(true, { effect: LOOKS[name].effect }); return true; } let ok = false; for (const s of INST) ok = s.setStyle(name) || ok; return ok; },

@@ -143,7 +143,16 @@
   }
 
   // ------------------------------------------------------------------ a sign file as a picture source
-  const fileUrl = (name) => '/api/signs/' + encodeURIComponent(name);
+  // A host can remove and replace a sign under the same name. Chromium may
+  // reuse its decoded image in this document without asking the server.
+  // Each new source gets a fresh URL. A playing video keeps one URL.
+  let sourceNumber = 0;
+  function fileUrl(name) {
+    const path = '/api/signs/' + encodeURIComponent(name);
+    if (root.location?.host !== '127.0.0.1:8797') return path;
+    const nonce = root.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + (++sourceNumber).toString(36);
+    return path + '?media=' + nonce;
+  }
   /** plain words for a video the browser cannot play (the card shows them) */
   function videoProblem(v) {
     const code = v && v.error ? v.error.code : 0;
@@ -238,13 +247,15 @@
   const KILL = new URLSearchParams(root.location.search).get('sign') === '0';      // avatar.html?sign=0: none of it
   const G = {
     a: null, sign: null, overlay: null, raf: 0, n: 0, tr: null, raw: null, gate: VS.createTriggerGate(), lastT: 0, lost: 0, retryAt: 0, goodAt: 0, namesTop: '',
-    slotS: VS.createTopSlot(), slotH: VS.createTopSlot(),
+    slotS: VS.createTopSlot(), slotH: VS.createTopSlot(), stageWhy: '', overlayBusy: false,
     st: { sign: { state: 'off', why: '', error: '' }, overlay: { state: 'off', why: '' } }, ms: 0, msLog: null, accent: '',
   };
-  const scale = () => (root.innerWidth || VS.FRAME.w) / VS.FRAME.w;
+  const viewport = () => VS.viewport(root.innerWidth,root.innerHeight);
+  const scale = () => viewport().k;
   const hudEl = () => doc.getElementById('maskhud');
   const put = (el) => { const h = hudEl(); if (h && h.parentNode) h.parentNode.insertBefore(el, h); else doc.body.appendChild(el); };
-  const wantSign = () => (!KILL && G.a && G.a.on && G.a.mask && G.a.sign ? G.a.sign : null);
+  // A sign is the host’s saved upload. Keep one source when changing performers.
+  const wantSign = () => (!KILL && G.a?.on && G.a.sign ? G.a.sign : null);
   const wantOverlay = () => (!KILL && G.a && G.a.on && G.a.mask && G.a.overlay && VS.overlayUrl(G.a.overlay.url, root.location.host) ? G.a.overlay : null);
 
   /**
@@ -254,10 +265,11 @@
    * so this layer lets go of them (its place and its glide) until camera mode ends.
    */
   function moveNames(r) {
+    if(root.RVStage?.nameRow)return;
     const el = G.namesEl || (G.namesEl = doc.getElementById('maskNames')); if (!el) return;
     if (G.a && G.a.camMode === true) { if (G.namesTop !== null) { if (G.namesTop && el.style.top === G.namesTop) el.style.top = ''; el.style.transition = ''; G.namesTop = null; } return; }
     if (G.namesTop === null) G.namesTop = '';
-    const y = r ? VS.namesTop(r) : null, v = y === null ? '' : Math.round(y * scale()) + 'px';
+    const y = r ? VS.namesTop(r) : null, v = y === null ? '' : Math.round(viewport().top + y * scale()) + 'px';
     if (!v) { if (G.namesTop) { if (el.style.top === G.namesTop) el.style.top = ''; G.namesTop = ''; } return; }
     if (el.style.top !== v) { el.style.transition = 'top .3s ease'; el.style.top = v; }
     G.namesTop = v;
@@ -275,24 +287,25 @@
     el.id = 'signc';
     el.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;display:none;pointer-events:none;z-index:3;will-change:transform,opacity;transform-origin:50% 0';
     put(el);
-    const s = G.sign = { file: cfg.file, el, key: null, src: null, ready: false, error: '', rectKey: '', shownK: -1, drawn: false, paused: false };
+    const s = G.sign = { file: cfg.file, el, key: null, src: null, ready: false, error: '', rectKey: '', shownK: -1, drawn: false, paused: false, lastMedia:root.performance.now(), retryMedia:0, failedMedia:false };
     try { s.key = createKeyer(el); } catch (e) {
       if (G.lost) { dropSign(); G.lost++; G.retryAt = root.performance.now() + 1500; return; }       // (while being made again: one more try used)
       s.error = 'This PC could not start the graphics for the sign.';
     }
     s.src = openSource(cfg.file, {
       ready: () => { s.ready = true; s.rectKey = ''; },
-      error: (text) => { s.error = text; },
+      error: (text) => { s.error = text; s.failedMedia = true; },
     });
   }
   /** the sign's place and size on the page (only when something changed) */
   function placeSign(s, cfg) {
     const c = cfg.crop || [0, 0, 1, 1], aspect = (s.src.w * (c[2] - c[0])) / Math.max(1, s.src.h * (c[3] - c[1]));
-    const k = scale(), key = [cfg.x, cfg.y, cfg.size, c.join(','), s.src.w, s.src.h, k].join('|');
+    const host = G.a?.character || '';
+    const {k,left,top}=viewport(),key=[cfg.frame,cfg.x,cfg.y,cfg.size,c.join(','),s.src.w,s.src.h,k,left,top,root.devicePixelRatio,host].join('|');
     if (key === s.rectKey) return;
     s.rectKey = key;
-    const r = VS.signRect(cfg, aspect), dpr = Math.min(2, root.devicePixelRatio || 1);
-    s.el.style.left = (r.x * k) + 'px'; s.el.style.top = (r.y * k) + 'px'; s.el.style.width = (r.w * k) + 'px'; s.el.style.height = (r.h * k) + 'px';
+    const r = VS.signRect(cfg, aspect, host), dpr = Math.min(2, root.devicePixelRatio || 1);
+    s.el.style.left = (left+r.x*k)+'px'; s.el.style.top = (top+r.y*k)+'px'; s.el.style.width = (r.w * k) + 'px'; s.el.style.height = (r.h * k) + 'px';
     const w = Math.max(2, Math.round(r.w * k * dpr)), h = Math.max(2, Math.round(r.h * k * dpr));
     if (s.el.width !== w || s.el.height !== h) { s.el.width = w; s.el.height = h; s.src.again(); }
     s.rect = r; s.drawn = false;
@@ -318,24 +331,33 @@
     box.appendChild(f); put(box);
     f.src = cfg.url;
   }
-  /** DEC 9: where the show sign is on screen right now (picture px), or null: the overlay's strip goes just under it */
-  function signShown() { const s = G.sign; return s && s.rect && s.drawn && s.shownK > 0.5 ? s.rect : null; }
-  function placeOverlay(h, cfg) {
-    const sr = signShown(), k = scale(), key = [cfg.x, cfg.y, cfg.w, cfg.h, cfg.zoom, k, sr ? sr.x + ',' + sr.y + ',' + sr.w + ',' + sr.h : ''].join('|');
-    if (key === h.rectKey) return;
-    h.box.style.transition = h.rectKey ? 'top 0.35s ease' : '';      // (the sign came or went: the strip glides to its place, it never jumps)
-    h.rectKey = key;
-    const r = VS.overlayRect(cfg, signShown());
-    h.box.style.left = (r.x * k) + 'px'; h.box.style.top = (r.y * k) + 'px'; h.box.style.width = (r.w * k) + 'px'; h.box.style.height = (r.h * k) + 'px';
+  // Hosts place these layers independently. Slot visibility must never
+  // change the saved position or make the other layer glide under a drag.
+  function placeOverlay(h,cfg){
+    const {k,left,top}=viewport();
+    const key=[cfg.frame,cfg.whole,cfg.x,cfg.y,cfg.w,cfg.h,cfg.zoom,k,left,top].join('|');
+    if(key===h.rectKey)return;
+    h.rectKey=key;
+    const r=VS.overlayRect(cfg);
+    h.box.style.left=(left+r.x*k)+'px';h.box.style.top=(top+r.y*k)+'px';
+    h.box.style.width=(r.w*k)+'px';h.box.style.height=(r.h*k)+'px';
     h.f.style.width = r.pw + 'px'; h.f.style.height = r.ph + 'px'; h.f.style.transform = 'scale(' + (r.zoom * k) + ')';
-    h.rect = r;
+    h.rect = r; h.visibleRect = VS.overlayVisible(cfg,r);
   }
 
   /** the newest `avatar` state: make, change or remove the two layers */
   function apply() {
     const sg = wantSign(), hy = wantOverlay();
+    G.tr = null;
+    const revision=root.location?.host==='127.0.0.1:8797' ? sg?.mediaRevision||'' : '';
+    if(G.mediaFile!==(sg?.file||'') || (G.mediaRevision||'')!==revision){
+      if(G.sign && G.sign.file===sg?.file)dropSign();
+      G.mediaRevision=revision;
+      G.mediaFile=sg?.file||'';G.mediaFailures=0;G.lost=0;G.goodAt=0;
+    }
     if (!sg) { dropSign(); G.lost = 0; G.goodAt = 0; } else if ((!G.sign && !G.lost) || (G.sign && G.sign.file !== sg.file)) makeSign(sg);
     if (!hy) dropOverlay(); else if (!G.overlay || G.overlay.url !== hy.url) makeOverlay(hy);
+    if(!sg&&!hy)root.RVStage?.occupy?.('sign',false);
     if (!sg) { G.st.sign = { state: 'off', why: '', error: '' }; G.slotS.reset(); }
     if (!hy) { G.st.overlay = { state: 'off', why: '' }; G.slotH.reset(); }
     if ((sg || hy) && !G.raf) { G.lastT = 0; G.raf = root.requestAnimationFrame(tick); }
@@ -343,9 +365,18 @@
   /** what needs the top right now (looked at about 20 times a second) */
   function look() {
     let V = null, show = null;
-    try { const P = root.VTMaskPage; V = P && typeof P.hud === 'function' ? P.hud() : null; } catch (e) { V = null; }
-    try { const P = root.VTShowPage; show = P && typeof P.status === 'function' ? P.status() : null; } catch (e) { show = null; }
-    G.raw = VS.triggers(V, show); G.tr = G.gate.pass(G.raw);
+    // Face Cam freezes the old Mask HUD. Its live boss, polls and review
+    // cards come from the stage, including during the camera handover.
+    try { const P = G.a?.mask && !G.a.camMode && root.VTMaskPage; V = P && typeof P.hud === 'function' ? P.hud() : null; } catch (e) { V = null; }
+    try { const P = G.a?.mask && root.VTShowPage; show = P && typeof P.status === 'function' ? P.status() : null; } catch (e) { show = null; }
+    G.raw = VS.triggers(V, show);
+    // The Mask page suppresses its own rank graphic when the song bar draws it.
+    if (G.raw.rank && root.RVSongHype?.native?.()) G.raw.rank = false;
+    G.tr = G.gate.pass(G.raw);
+    // Only filter the frozen HUD. A stage reservation is live and independent
+    // of it. The web overlay keeps its existing top-row exclusion.
+    G.stageWhy = G.sign && root.RVStage?.signReason?.(G.sign.rect) || '';
+    G.overlayBusy = !!(G.overlay && root.RVStage?.reserve?.());
   }
   function tick(tms) {
     G.raf = 0;
@@ -356,8 +387,22 @@
     if (sg && !G.sign && G.lost && G.lost <= 5 && b > G.retryAt) makeSign(sg);
     else if (sg && !G.sign && G.lost > 5) G.st.sign = { state: 'error', why: '', error: 'The graphics card dropped the sign. Switch the sign off and on again.' };
     else if (sg && !G.sign) G.st.sign = { state: 'loading', why: '', error: '' };      // (made again in a moment: not an error yet)
+    // Same file after a connection hiccup. Browser playback errors do
+    // not emit a new avatar command, and the GPU retry cannot see them.
+    if(sg&&G.sign){
+      const m=G.sign;
+      if(!sg.show||m.paused||m.ready&&m.shownK<=0.002)m.lastMedia=b;
+      if(!m.error&&b-m.lastMedia>12000&&(!m.ready||m.src?.video)){
+        m.failedMedia=true;
+        m.error='The sign stopped playing. Switch Show sign off and on to retry.';
+      }
+      if(sg.show&&m.failedMedia&&G.mediaFailures<3){
+        if(!m.retryMedia)m.retryMedia=b+2000*2**G.mediaFailures;
+        if(b>=m.retryMedia){ G.mediaFailures++;makeSign(sg); }
+      }
+    }
     if (sg && G.sign) {
-      const s = G.sign, r = G.slotS.step(t, { want: sg.show && !s.error && s.ready, busy: VS.anyOf(G.tr) });
+      const s = G.sign, r = G.slotS.step(t, { want: sg.show && !s.error && s.ready, busy: VS.anyOf(G.tr) || G.stageWhy });
       G.st.sign = { state: s.error ? 'error' : !s.ready ? 'loading' : r.state, why: r.why, error: s.error };
       if (s.ready && s.key && !s.error && !s.key.fits(s.src.w, s.src.h)) s.error = VS.pixelProblem(s.src.w, s.src.h, s.key.maxTex) || 'This sign is too big for the graphics card of this PC.';
       if (s.ready && s.key && !s.error) {
@@ -366,6 +411,11 @@
         if (k > 0.002) {
           if (s.paused) { s.paused = false; s.src.play(); }
           const frame = s.src.take(), ck = sg.key + '|' + sg.strength + '|' + sg.soft + '|' + sg.spill + '|' + (sg.crop ? sg.crop.join(',') : '') + '|' + G.accent;
+          if(frame&&s.src.video&&s.mediaTime!==frame.currentTime){
+            s.mediaTime=frame.currentTime;s.lastMedia=b;
+            if(!s.playStarted)s.playStarted=b;
+            if(b-s.playStarted>30000)G.mediaFailures=0;
+          }
           if (s.key.setAccent) s.key.setAccent(G.accent);
           if (ck !== s.cfgKey) { s.cfgKey = ck; s.drawn = false; }                    // a slider moved: a still picture is keyed again too
           if (frame || !s.drawn) {
@@ -388,11 +438,19 @@
       // DEC 9: an overlay whose strip is in the top part of the picture (the standard place now) is in the lane of the chat
       // vote, the boss fight's bars, album eating and the rank banner: it steps aside for them as the sign does (the boss's bar
       // takes the hype bar's place); put lower by hand it only hides for the countdown, as before
-      const h = G.overlay, topLane = !h.rect || h.rect.y + h.rect.h < 760, r = G.slotH.step(t, { want: hy.show, busy: topLane ? VS.anyOf(G.tr) : VS.anyOf(G.tr, ['countdown']) });
+      const h=G.overlay,strip=VS.overlayVisible(hy);
+      const topLane=strip.y<760&&strip.y+strip.h>200;
+      const r=G.slotH.step(t,{want:hy.show,busy:topLane?VS.anyOf(G.tr)||(G.overlayBusy?'stage':''):VS.anyOf(G.tr,['countdown'])});
       G.st.overlay = { state: !h.loaded ? 'loading' : r.state, why: r.why };
       placeOverlay(h, hy);
       if (r.k !== h.shownK) { h.shownK = r.k; h.box.style.display = r.k > 0.002 ? 'block' : 'none'; h.box.style.opacity = String(Math.round(r.k * 1000) / 1000); }
     }
+    const signRect=sg?.show&&G.sign?.drawn&&G.sign.shownK>.002&&!G.sign.error?G.sign.rect:null;
+    const overlayRect=hy?.show&&G.overlay?.loaded&&G.overlay.shownK>.002?G.overlay.visibleRect:null;
+    const requested=sg?.show&&G.sign?.ready&&G.sign.key&&!G.sign.error?G.sign.rect:null;
+    root.RVStage?.occupy?.('sign',signRect,overlayRect,requested);
+    faceWarning('sign',signRect,b);
+    faceWarning('overlay',overlayRect,b);
     const ms = root.performance.now() - b;
     G.ms += (ms - G.ms) * 0.05; if (G.msLog) G.msLog.push(ms);
     G.raf = root.requestAnimationFrame(tick);
@@ -407,6 +465,15 @@
   };
   root.addEventListener('resize', () => { if (G.sign) G.sign.rectKey = ''; if (G.overlay) G.overlay.rectKey = ''; });
   /** what the avatar page tells the VTuber window about the two (inside its answer, once a second); null = neither is on */
+  // Ignore passing movement. Only send a flag with the private status,
+  // never coordinates or camera pixels. The host keeps both placements.
+  const covered={sign:null,overlay:null};
+  function faceWarning(key,rect,ms){
+    const near=rect&&root.RVStage?.coversFace?.(rect);
+    if(!near){covered[key]=null;return}
+    covered[key]??=ms;
+    if(ms-covered[key]>=840&&G.st[key])G.st[key].faceRisk=true;
+  }
   api.status = () => (G.sign || G.overlay || (G.lost && wantSign()) ? { sign: G.st.sign, overlay: G.st.overlay, ms: Math.round(G.ms * 1000) / 1000 } : null);
   /**
    * clearTriggers(): let go of what the Mask's 2D layer says needs the top RIGHT NOW (vote, boss, album eating, rank;

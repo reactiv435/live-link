@@ -11,3 +11,11 @@ vendor/vtuber/tracking/vendor/tasks-vision/wasm/*.wasm -text export-ignore
 vendor/adb/** -text
 vendor/adb/**/*.exe export-ignore
 vendor/adb/**/*.dll export-ignore
+
+# 3.1.0: the picture and film files of the worlds and masks are brand art, not source code (docs/licenses/VTUBER.md)
+vendor/vtuber/mask/v9/**/*.mp4 -text export-ignore
+vendor/vtuber/mask/v9/**/*.webp -text export-ignore
+vendor/vtuber/mask/v9/**/*.glb -text export-ignore
+vendor/vtuber/mask/v9/**/*.png -text export-ignore
+vendor/vtuber/mask/v9/**/*.jpg -text export-ignore
+vendor/vtuber/mask/v9/**/*.hdr -text export-ignore

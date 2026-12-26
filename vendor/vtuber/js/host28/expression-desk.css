@@ -1,0 +1,35 @@
+
+#rdLive .rd-frame { flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px; padding:3px;border:1px solid #32343f;border-radius:6px;background:#08090d; }
+#rdLive .rd-frame button{font:700 .94em RDLabel;padding:.48em .2em;min-height:30px;color:#c6c9d8;background:linear-gradient(#292b36,#171820);border-color:#343642;border-radius:3px}
+#rdLive .rd-frame button[aria-pressed=true]{border-color:var(--red);color:white;box-shadow:inset 0 -3px var(--red),inset 0 0 20px #ff305717;background:linear-gradient(170deg,#5e2131,#2a111e)}
+#rdLive .rd-stats>div[data-signal=idle]{color:#c6cade}#rdLive .rd-stats>div[data-signal=idle] span:before{background:#818698}
+#rdExpressionFit{width:min(1120px,96vw);height:min(780px,96vh);max-width:none;max-height:none;background:#14151d;outline:0;color:#fdf9fa;border:1px solid #414354;box-shadow:0 22px 120px #000c;border-radius:10px;padding:0;font:inherit;margin:auto}
+#rdExpressionFit[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#rdExpressionFit::backdrop{background:#050507d4}
+#rdExpressionFit .rx-top,#rdExpressionFit .rx-foot{display:flex;align-items:center;gap:16px;padding:1.05em 1.35em;background:linear-gradient(160deg,#1d1d27,#111118)}
+#rdExpressionFit .rx-top{border-bottom:1px solid #353646}#rdExpressionFit .rx-top>div:first-child{flex:1}
+#rdExpressionFit .rx-top small{font:700 .78em RDLabel;letter-spacing:.18em;color:var(--red)}
+#rdExpressionFit h3{font:700 1.55em RDHead;letter-spacing:-.02em}
+#rdExpressionFit .rx-row{display:grid;grid-template-columns:1fr 1fr minmax(256px,.97fr);gap:1em;padding:1.2em}
+#rdExpressionFit .rx-row section{display:grid;grid-template-rows:auto minmax(0,1fr);gap:9px}
+#rdExpressionFit .rx-caption,#rdExpressionFit h4 {display:flex;align-items:center;justify-content:space-between;font:700 1.12em RDLabel;margin:0}
+#rdExpressionFit .rx-caption label,#rdExpressionFit .rx-caption small{display:flex;align-items:center;gap:.42em;color:#ccd0e0;font:600 .83em "Segoe UI"}
+#rdExpressionFit input{width:1.2em;height:1.2em;margin:0;accent-color:var(--red)}
+#rdExpressionFit .rx-picture{display:grid;background:#08090d;border:1px solid #343643;place-items:center;border-radius:5px;overflow:hidden}
+#rdExpressionFit canvas{width:100%;height:100%;object-fit:contain}
+#rdExpressionFit .rx-picture p {text-align:center;padding:1.8em;color:#cccede}
+#rdExpressionFit .rx-row aside{overflow:auto;padding:0 .35em}
+#rdExpressionFit .rd-frame{margin:.58em 0}
+#rdExpressionFit .rd-frame.rx-eyes{grid-template-columns:1fr 1fr;margin-bottom:1.05em}
+#rdExpressionFit .rx-row aside p{font:500 .95em/1.4 "Segoe UI";color:#b6bacd;margin:.5em .05em 1.05em}
+#rdExpressionFit .rx-soft{display:flex;align-items:center;gap:.42em;color:#ccd0e0;font:600 .9em "Segoe UI";margin:-.45em .05em 1em}
+#rdExpressionFit .rx-read{display:grid;gap:.53em;margin:.8em 0}
+#rdExpressionFit .rx-read label{display:grid;align-items:center;grid-template-columns:4.2em 1fr;gap:.5em;font:600 .95em "Segoe UI"}
+#rdExpressionFit meter{width:100%;height:.75em;background:#09090e;mask:repeating-linear-gradient(90deg,#000 0 4%,transparent 4.4% 5%);appearance:none}
+#rdExpressionFit meter::-webkit-meter-bar{background:#363749;border:none;border-radius:0}
+#rdExpressionFit meter::-webkit-meter-optimum-value{background:linear-gradient(90deg,#65ccdc,#7bf9c6)}
+#rdExpressionFit .rx-foot{border-top:1px solid #363642;justify-content:space-between;color:#cdd0dc}
+#rdExpressionFit .rx-foot strong{color:white}#rdExpressionFit .rx-foot small{max-width:260px}
+@media(max-height:700px){#rdExpressionFit{font-size:12px}#rdExpressionFit .rx-top,#rdExpressionFit .rx-foot{padding:.65em 1em}#rdExpressionFit .rx-row{padding:.7em}#rdExpressionFit .rx-read{gap:.27em}}
+@media(max-width:850px){#rdExpressionFit .rx-row{grid-template-columns:1fr 1fr;grid-template-rows:minmax(175px,1fr) auto;overflow:auto}#rdExpressionFit .rx-row aside{grid-column:span 2;display:grid;grid-template-columns:1fr 1.6fr;align-items:center;gap:.25em .7em}#rdExpressionFit .rx-row aside p{display:none}#rdExpressionFit .rx-read{grid-template-columns:1fr 1fr}#rdExpressionFit .rx-foot small{max-width:36%}}
+

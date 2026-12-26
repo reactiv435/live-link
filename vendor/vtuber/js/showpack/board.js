@@ -134,7 +134,12 @@
       const T1 = $('spT1'), T2 = $('spT2'), song = $('spSong'), sender = $('spSender'), score = $('spScore');
       T1.value = typeof pref.t1 === 'string' ? pref.t1 : Seq.COPY.title[0]; T2.value = typeof pref.t2 === 'string' ? pref.t2 : Seq.COPY.title[1];
       for (const [el, k] of [[T1, 't1'], [T2, 't2']]) el.addEventListener('change', () => { pref[k] = el.value; save(); });
-      let songTyped = false; song.addEventListener('input', () => { songTyped = song.value !== ''; });
+      // A manual field belongs only to the song context in which the host typed it.
+      const draftFor = new Map();
+      let draftEpoch = 0;
+      for (const field of [song, sender, score]) field.addEventListener('input', () => {
+        if (field.value) draftFor.set(field, draftEpoch); else draftFor.delete(field);
+      });
       const sayEl = $('spSay'); let sayUntil = 0, warn = '';
       const paintSay = () => { const w = warn && performance.now() > sayUntil; if (w) sayEl.textContent = warn; sayEl.classList.toggle('sp-warn', !!w); };
       const say = (t) => { sayEl.textContent = t; sayEl.classList.remove('sp-warn'); sayUntil = performance.now() + 3500; setTimeout(() => { if (performance.now() >= sayUntil) { if (!warn) sayEl.textContent = 'One press each. H = the keys.'; paintSay(); } }, 3600); };
@@ -151,11 +156,34 @@
       let wTry = 0; const wTimer = setInterval(() => { if (worldOnce() || ++wTry > 40) clearInterval(wTimer); }, 500);
 
       // the relay
-      let sock = null, retry = null, n = Date.now() % 1000000, onAirSong = '';
+      let sock = null, retry = null, n = Date.now() % 1000000, onAirSong = '', expireSong = null;
+      let linkedTitle = '', validUntil = 0;
+      function clearLinkedSong() {
+        clearTimeout(expireSong);
+        if (!onAirSong) return;
+        onAirSong = ''; ++draftEpoch;
+        linkedTitle = ''; validUntil = 0;
+        if (!draftFor.has(song)) song.value = '';
+      }
       function onMsg(text) {
         let m; try { m = JSON.parse(text); } catch (e) { return; }
         if (!m || typeof m !== 'object') return;
-        if (m.t === 'v8-show' && m.s && m.s.song && typeof m.s.song.title === 'string') { const t = Seq.text(m.s.song.title, 60); if (t && t !== onAirSong) { onAirSong = t; if (!songTyped || doc.activeElement !== song) { song.value = t; songTyped = false; sender.value = ''; score.value = ''; } } }
+        if (m.t === 'v8-show') {
+          if (!m.s) { clearLinkedSong(); return; }
+          const s=m.s, age=Date.now()-m.rx;
+          if (!Number.isSafeInteger(m.rx) || age < -1500 || age >= 15000 ||
+              (s.context && s.context.state !== 'ready') || s.onAir !== true || !s.song?.id) {
+            clearLinkedSong(); return;
+          }
+          const key=(s.context?.serial||0)+'/'+s.song.id;
+          if (key !== onAirSong) { clearLinkedSong(); onAirSong=key; ++draftEpoch; }
+          // Public artist credit is not a sender. A grade is always the host’s own decision.
+          linkedTitle=Seq.text(s.song.title||'',60);
+          validUntil=Math.min(m.rx,Date.now())+15000;
+          if (!draftFor.has(song) && doc.activeElement !== song) song.value=linkedTitle;
+          clearTimeout(expireSong);
+          expireSong=setTimeout(clearLinkedSong,15000-Math.max(0,age));
+        }
         else if (m.t === Seq.ACK) {
           warn = m.idle ? 'TRACKING LOST: the idle face is on air' : m.held ? 'OUTRO: the stream is black. Esc lifts it.' : '';
           for (const b of BUTTONS) btn[b.id].classList.toggle('sp-on', m.main === b.id);
@@ -165,7 +193,7 @@
       function connect() {
         retry = null;
         try { sock = new root.WebSocket('ws://' + root.location.host + '/ws'); } catch (e) { sock = null; retry = setTimeout(connect, 2000); return; }
-        sock.onclose = () => { sock = null; if (!retry) retry = setTimeout(connect, 1500); };
+        sock.onclose = () => { clearLinkedSong(); sock = null; if (!retry) retry = setTimeout(connect, 1500); };
         sock.onerror = () => { try { sock && sock.close(); } catch (e) { /* closing */ } };
         sock.onmessage = (e) => { if (typeof e.data === 'string') onMsg(e.data); };
       }
@@ -175,8 +203,21 @@
       function press(id) {
         if (id === 'sheet') { sheet.hidden = !sheet.hidden; return true; }
         if (id === 'clear') { if (!sheet.hidden) { sheet.hidden = true; return true; } const ok = send({ t: Seq.MSG, do: 'clear', n: ++n }); if (ok) say('Everything off.'); return ok; }
+        const vs = root.__vt && root.__vt.settings;
+        if (id === 'opener' && root.RVOpening && vs && (!vs.mask || vs.camMode)) { say('This 12 second title plays on a mask only. Use Opening for the countdown.'); return false; }
+        if (id === 'next' || id === 'score') {
+          if (onAirSong && Date.now() >= validUntil) clearLinkedSong();
+          for (const field of id === 'next' ? [song, sender] : [score]) {
+            if (draftFor.has(field) && draftFor.get(field) !== draftEpoch) {
+              const label = field === song ? 'Song' : field === sender ? 'Sent by' : 'Score';
+              say('Track changed. Edit or clear ' + label + ' before sending.');
+              return false;
+            }
+          }
+          if (id === 'next' && !draftFor.has(song)) song.value=linkedTitle;
+        }
         const r = messageFor(id, { title1: T1.value, title2: T2.value, song: song.value, sender: sender.value, score: score.value, vol: volNow() }, Seq, ++n);
-        if (!r.msg) { say(r.why); const el = id === 'score' ? score : song; el.classList.add('sp-need'); el.focus(); setTimeout(() => el.classList.remove('sp-need'), 2500); return false; }
+        if (!r.msg) { say(r.why); const el = id === 'score' ? score : song; el.classList.add('sp-need'); setTimeout(() => el.classList.remove('sp-need'), 2500); return false; }
         if (!send(r.msg)) { say('Not sent: the window is not linked to the avatar page yet.'); return false; }
         if (id === 'clip') send({ t: 'host-req', req: 'clip-that' });
         const b = btn[id]; if (b) { b.classList.add('sp-hit'); setTimeout(() => b.classList.remove('sp-hit'), 160); }
@@ -194,6 +235,7 @@
         if (!id) return;
         if (id === 'clear') { if (!sheet.hidden || !doc.querySelector('[role="dialog"]:not([hidden]):not(#spSheet)')) press('clear'); return; }      // Esc stays everyone's (the board stops its sounds on it too); with a picker open it only closes that
         e.preventDefault(); e.stopImmediatePropagation();
+        if (id === 'opener' && root.RVOpening) { root.RVOpening.press(); return; }      // one meaning for Opening everywhere: the countdown (js/host28/opening.js)
         press(id);
       }, true);
       // a show key of his own on one of ours: the button says so

@@ -1,0 +1,16 @@
+{
+ "points": 43166,
+ "indices": 177780,
+ "posScale": 16000,
+ "halves": [
+  [
+   0,
+   89040
+  ],
+  [
+   89040,
+   88740
+  ]
+ ],
+ "rows": "x y z nx ny nz gold fold, int16; then uint16 triangles"
+}

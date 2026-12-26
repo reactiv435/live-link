@@ -1,0 +1,72 @@
+REACTIVVIBE LIVE LINK 3.1: HOST GUIDE
+Install it, set it up once, run your show. Read parts 1 to 4 before your first show.
+
+1. INSTALL (10 minutes, once)
+1. On reactivvibeai.com open your host dashboard, then the LIVE Link tab. Download LIVE Link for Windows and run the file.
+2. Windows may say "Windows protected your PC". Press More info, then Run anyway.
+3. In LIVE Link you see Connect this computer. On the dashboard press Get a pair code, type the code into LIVE Link, press Connect. Then press Approve on the dashboard.
+4. Press Sign in to TikTok and use the account you go LIVE on.
+Already on 2.6? Press Restart to update when LIVE Link offers it, or run the new file over the old one. Your pairing stays.
+You need: Windows 10 or 11 (64-bit), a real graphics card, 16 GB memory, OBS, and a webcam or an Android phone with RV Tracker.
+
+2. SET UP YOUR PICTURE (15 minutes, once)
+1. Open OBS. In OBS: Tools > WebSocket Server Settings > tick Enable WebSocket server > OK.
+2. In LIVE Link press Open VTuber. Two windows open: the DESK (only you see it) and the PICTURE (what viewers see).
+3. On the desk open Setup.
+   - Camera: choose your webcam and press Use a camera, or connect your Android phone by USB with RV Tracker open.
+   - Press Start portrait. Your character or your camera shows.
+   - Calibrate: relaxed face, mouth closed, then show both palms.
+   - Microphone: pick yours so the character's mouth moves.
+4. With every OBS output off, press Connect OBS. LIVE Link adds one scene called "LIVE Link · Show 3.1". It changes nothing else.
+5. In OBS pick that scene, then press Start Virtual Camera.
+6. In TikTok LIVE Studio choose OBS Virtual Camera as your camera. Choose your microphone there too and talk: its level must move.
+From 2.6 your OBS may still hold a source called "VTuber Avatar". Hide it (the eye) or delete it.
+
+3. MAKE A BACKUP (3 minutes, once)
+In OBS add a scene called Backup camera with only your webcam or a still picture. If anything goes wrong live, click it and keep talking. Never close OBS while you are live.
+
+4. EVERY SHOW
+1. Restart the PC. Close games, browsers and Discord. Keep the ReactivVibe console closed in your browser, or a song can play twice.
+2. Open OBS, then LIVE Link, then Open VTuber. Press Start portrait.
+3. Press each look you will use once. The first time can pause for up to a second.
+4. Check your microphone in TikTok LIVE Studio.
+5. Go LIVE on TikTok. LIVE Link finds your LIVE by itself. Recording starts by itself if Record my LIVEs is on.
+6. On the desk press Opening. Viewers see a countdown with music, then your entrance. To change the song or switch it off: Review > What viewers see > Countdown song.
+7. When you are done press Outro, end your LIVE, and wait until LIVE Link says your clips are sent before you close it.
+
+5. REVIEW A SONG (Review tab)
+1. Pick a song in the queue.
+2. Press Bring it live. Its card shows. Nothing plays yet, so introduce it.
+3. Press Play track when you are ready.
+4. Set the six grades: beat, lyrics, mix, authenticity, vocals, appeal.
+5. Approve it with your badge, or pass. Songs can go to AI Radio, films to AIflix. A Golden Buzzer comes before that decision and asks you to confirm.
+6. The finished song leaves by itself and the next one is ready. Keep it holds it.
+If the desk says the website has no answer for a step, do that step in the ReactivVibe console (it opens inside the app when you press Bring it live; sign in there once): press Play on its player, set the grades, Award badge or Pass, Confirm, Done.
+Plays, grades, badges and Golden Buzzers on the real site are real. Never press Replay to fix something, and never start the next song before Done.
+
+6. YOUR LOOK AND YOUR POWERS (Performance tab)
+- Looks: Ryo, Melanie, the masks, and Face Cam (your real face with effects). Some looks belong to one host and only show if ReactivVibe gave them to your account.
+- Hand effects: one switch. Open the Spellbook to learn each spell and practise it. Hold your finger still until it glows, draw in one go, then open your palm.
+- Spells last a minute. End stops one. Space lasts until you end it. Vanish: both palms up to the camera, side by side; hands together to come back. Save one picture of your empty room first.
+- Colors, your sign and timers are in Settings.
+
+7. MOCHIS
+A linked viewer gets a Mochi and XP when they join. Anyone else gets one with their first comment. They sit in your picture. You can pick one up: open your hand over it until the ring fills, or pinch. Flick to throw, bring it to your mouth to bite.
+Viewers link their TikTok at reactivvibeai.com/link-tiktok.
+
+8. RECORDINGS AND CLIPS
+LIVE Link can record your LIVE and cut a clip of each review. Clips are sent to the artist by themselves. Tell your viewers and guests that you record. To stop it: main window > Settings > Record my LIVEs > off. Recordings are in Videos > LIVE Link Recordings.
+
+9. WHEN SOMETHING IS WRONG
+Click Backup camera in OBS first if you are live. Then open Troubleshoot on the desk and pick what you see. It finds the problem and restarts only that part.
+- OBS is black: Troubleshoot > OBS is black > Restart picture or Restore picture.
+- Face looks frozen: check the phone or webcam, then press Reload tracker view. Then calibrate again.
+- Right hand moves left: Troubleshoot > swap sides.
+- Choppy picture: Safe mode. Turn on Auto if choppy too.
+- No Mochis: check that LIVE Link found your LIVE. Someone has to join or comment.
+- No voice on TikTok: pick your microphone again in TikTok LIVE Studio, then check OBS and Windows mute.
+- A key is grey: press it. It says why.
+- Nothing helps: close LIVE Link from its tray icon and open it again. Your scene in OBS stays.
+Asking for help: send a screenshot, your version (Settings), which camera you use and what you pressed last. Never send a password, stream key or pair code.
+
+Use an AI helper? In the main window: Settings > Guide for AI assistants. On the desk: How it works > For AI assistants.

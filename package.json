@@ -1,7 +1,7 @@
 {
   "name": "reactivvibe-live-link",
   "productName": "ReactivVibe LIVE Link",
-  "version": "2.6.0",
+  "version": "3.1.0",
   "description": "Sends your TikTok LIVE taps to the ReactivVibe hype bar, records your LIVEs, turns every review into a clip, and puts a VTuber on your stream.",
   "main": "src/main.js",
   "license": "AGPL-3.0-only",
@@ -122,6 +122,7 @@
       ],
       "x64ArchFiles": "Contents/Resources/ffmpeg/**",
       "extendInfo": {
+        "NSCameraUsageDescription": "LIVE Link shows your camera on your own show picture and puts your mask on your face. It starts only when you press Use a camera.",
         "NSMicrophoneUsageDescription": "LIVE Link uses your microphone to move your VTuber's mouth when you talk, and for the sound of your show when it records your stream window."
       }
     },

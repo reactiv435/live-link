@@ -19,9 +19,11 @@
   const hex = (c, a = 1) => 'rgba(' + c.map((v) => Math.round(255 * clamp(v))).join(',') + ',' + a + ')';
   const srgb = (lin) => { const m = Math.max(lin[0], lin[1], lin[2], 1e-3); return lin.map((v) => Math.pow(clamp(v / Math.max(1, m)), 1 / 2.2)); };
   const mix = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
-  const SAFE = Object.freeze({ x0: 60, x1: 930, y0: 200, y1: 1436, cx: 495 });
+  const live=root.RV27Review?.LIVE;
+  const SAFE = Object.freeze({x0:60,x1:930,y0:live?Math.round(live.top*1.5):200,
+    y1:live?Math.round(live.bottom*1.5):1436,cx:495});
   /** the bars' top edge for a place 0 (top) .. 1 (bottom) */
-  const barsTop = (v) => Math.round(lerp(256, 1192, clamp(Number(v) || 0)));
+  const barsTop = (v) => Math.round(lerp(SAFE.y0+56, SAFE.y1-244, clamp(Number(v) || 0)));
   const CRIMSON = [0.91, 0.07, 0.13], CHROME = [0.93, 0.91, 0.88], GOLDC = [1.0, 0.80, 0.42], INK = [0.045, 0.028, 0.022], TOXICC = [0.55, 1.0, 0.25];
 
   /** where CHAT's bar is (1080-wide units, the same scale for x and y): the 2D layer draws it there, the Mask's stage aims its
@@ -82,7 +84,7 @@
   const rgb = (c, a = 1) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
   const phCache = new Map();
   function placeholder(name) {
-    const key = String(name || '?'); if (phCache.has(key)) return phCache.get(key);
+    const key = String(name || '?'); if (phCache.has(key)) { const c = phCache.get(key); phCache.delete(key); phCache.set(key, c); return c; }   // seen now: the last to go
     const doc = root.document; if (!doc) return null;
     const c = doc.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
     let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
@@ -96,7 +98,7 @@
     x.font = '800 66px ' + FONT; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
     x.lineWidth = 7; x.strokeStyle = 'rgba(10,5,4,0.85)'; x.strokeText(L, 64, 70);
     x.fillStyle = cg; x.fillText(L, 64, 70);
-    phCache.set(key, c); return c;
+    phCache.set(key, c); if (phCache.size > 64) phCache.delete(phCache.keys().next().value); return c;
   }
 
   function create(canvas, { layout = 'stack' } = {}) {
@@ -223,7 +225,7 @@
       if (lay === 'versus') {
         text('THE MASK', 64, y0 - 14, { size: 34, a, stroke: 5 }); text(pct(boss.shown), 452, y0 - 14, { size: 36, align: 'right', a, stroke: 5 });
         text('CHAT', XR - 4, y0 - 14, { size: 34, align: 'right', a: a * chatA, stroke: 5 }); text(pct(chat.shown), 538, y0 - 14, { size: 36, a: a * chatA, stroke: 5 });
-        bar(60, y0, 396, 46, boss.shown, Math.max(boss.shown, boss.hp), bossCol, { from: 'right', hit: boss.hit || 0, heal: boss.heal || 0, marks: [0.5, 0.2], a });
+        bar(60, y0, 396, 46, boss.shown, Math.max(boss.shown, boss.hp), bossCol, { from: 'right', hit: boss.hit || 0, heal: boss.heal || 0, marks: [0.66, 0.33], a });
         { const R = chatBar(st.barsY, 'versus'); drawChat(R.x, R.y, R.w, R.h, 'left'); }
         x.save(); x.globalAlpha = a; x.translate(SAFE.cx * k, (y0 + 23) * k); x.rotate(Math.PI / 4); x.fillStyle = 'rgba(12,7,6,0.92)'; x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 2.5 * k; x.fillRect(-27 * k, -27 * k, 54 * k, 54 * k); x.strokeRect(-27 * k, -27 * k, 54 * k, 54 * k); x.restore();
         text('VS', SAFE.cx, y0 + 35, { size: 30, align: 'center', a });
@@ -232,7 +234,7 @@
         text('BOSS', 64, y0 - 14, { size: 24, col: hex(mix(bossCol, [1, 1, 1], 0.35)), track: 6, a, stroke: 4 }); text('THE MASK', 168, y0 - 14, { size: 36, a, stroke: 5 });
         if (stage !== 'whole') text(stage === 'demon' ? 'DEMON MODE' : 'CRACKED', 400, y0 - 15, { size: 26, col: stage === 'demon' ? '#ff5a2a' : '#ffc46b', track: 3, a, stroke: 4, glow: stage === 'demon' ? '#ff2a00' : null });
         text(pct(boss.shown), XR - 4, y0 - 12, { size: 42, align: 'right', a, stroke: 5 });
-        bar(60, y0, BW - 16, 48, boss.shown, Math.max(boss.shown, boss.hp), bossCol, { hit: boss.hit || 0, heal: boss.heal || 0, marks: [0.5, 0.2], a });
+        bar(60, y0, BW - 16, 48, boss.shown, Math.max(boss.shown, boss.hp), bossCol, { hit: boss.hit || 0, heal: boss.heal || 0, marks: [0.66, 0.33], a });
         const y1 = y0 + 48 + 52;
         text('CHAT', 64, y1 - 12, { size: 24, col: hex(GOLDC), track: 6, a: a * chatA, stroke: 4 }); text('THE RAID', 168, y1 - 12, { size: 30, a: a * chatA, stroke: 5 });
         if (chat.tappers) text(chat.tappers + ' tapping', 330, y1 - 13, { w: '600', size: 24, col: 'rgba(255,240,225,0.75)', a: a * chatA, stroke: 4 });
@@ -243,14 +245,20 @@
       // the live top 3: small pictures under CHAT's bar
       if (B.top && B.top.length && B.phase === 'fight') { let px = XR - 4; for (let i = Math.min(3, B.top.length) - 1; i >= 0; i--) { const v = B.top[i].viewer; disc(avatarOf(v), (px - 22) * k, (yb + 40) * k, 20 * k, i === 0 ? '#ffd27a' : i === 1 ? '#e8e4e0' : '#c98a55', 3, a); px -= 52; } text('TOP', px - 6, yb + 49, { w: '600', size: 22, col: 'rgba(255,240,225,0.7)', align: 'right', track: 4, a, stroke: 4 }); }
       // the one call to action (the engine's): a slow pulse, never a flash
-if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), nudge = 5 * Math.sin(t * 2 * Math.PI * 0.8); text('\u00BB', 62 + nudge, yb + 52, { size: 44, a: a * p, stroke: 6, col: hex(GOLDC) }); text(String(B.prompt).toUpperCase(), 104, yb + 52, { size: 40, track: 3, a: a * p, stroke: 7, col: '#fff' }); }
+if (B.prompt && !E) {
+        let film = false; try { film = !!root.RVWatchParty?.stage?.film?.(); } catch (e) { /* no film */ }      // this board is small beside a film: its one call stays large
+        const p = (0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8)) * (B.phase === 'intro' ? ss(0, 0.35, 0.35 - (B.introLeft || 0)) : 1),      // the words BOSS FIGHT stand here first
+          nudge = 5 * Math.sin(t * 2 * Math.PI * 0.8); text('\u00BB', 62 + nudge, yb + (film ? 72 : 52), { size: film ? 70 : 44, a: a * p, stroke: 6, col: hex(GOLDC) }); text(String(B.prompt).toUpperCase(), film ? 118 : 104, yb + (film ? 72 : 52), { size: film ? 64 : 40, track: 3, a: a * p, stroke: 7, col: '#fff' }); }
       if (B.phase === 'intro') { const q = ss(0, 0.5, B.phaseT) * (1 - ss(0.0, 0.6, 0.6 - (B.introLeft || 0))), iy = y0 > 900 ? 620 : y0 > 400 ? 470 : 600; text('BOSS FIGHT', SAFE.cx, iy, { size: 104, align: 'center', track: 6, a: q, stroke: 10, glow: hex(bossCol), fit: 780 }); text('THE RAID GATHERS  ' + Math.ceil(B.introLeft || 0), SAFE.cx, iy + 70, { w: '600', size: 38, align: 'center', track: 5, a: q, stroke: 6, col: hex(GOLDC) }); }
     }
 
     function credits(B, V) {
+      // The live top five owns the band during credits. Avoid a second
+      // podium in comments. Keep the original podium when no five exist.
+      if(root.RVStage?.scoresUp?.())return;
       const E = B.ending, k = K(); if (!E || !E.top3 || !E.top3.length) return;
       const a = E.stage === 'credits' ? ss(0, 0.12, E.k) : E.stage === 'reform' ? 1 - ss(0, 0.35, E.k) : 0; if (a <= 0.01) return;
-      const y = 1248, slots = [[SAFE.cx, 76, '#ffd27a'], [SAFE.cx - 262, 58, '#e8e4e0'], [SAFE.cx + 262, 58, '#c98a55']];
+      const y = live?SAFE.y0+156:1248, slots = [[SAFE.cx, 76, '#ffd27a'], [SAFE.cx - 262, 58, '#e8e4e0'], [SAFE.cx + 262, 58, '#c98a55']];
       text('TOP RAIDERS', SAFE.cx, y - 118, { size: 30, align: 'center', track: 8, col: hex(GOLDC), a, stroke: 5 });
       E.top3.slice(0, 3).forEach((r, i) => {
         const [cx, rad, ring] = slots[i], rise = (1 - ss(0, 1, clamp((E.stage === 'credits' ? E.k : 1) * 6 - i * 0.6))) * 60;
@@ -274,7 +282,7 @@ if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), n
     function vote(v, V) {
       const k = K(), R = v.result, n = v.options.length, bc = V.colour ? srgb(V.colour) : CRIMSON;
       const a = R ? 1 - ss(5.2, 6, R.age || 0) : 1; if (a <= 0.01) return;
-      const X0 = SAFE.x0, Wd = SAFE.x1 - SAFE.x0, Y0 = 204, rowH = 78, lines = wrap(v.question, Wd - 64, 46), headH = 76 + lines.length * 54, Ht = headH + n * rowH + 54;
+      const X0 = SAFE.x0, Wd = SAFE.x1 - SAFE.x0, Y0 = SAFE.y0+4, rowH = 78, lines = wrap(v.question, Wd - 64, 46), headH = 76 + lines.length * 54, Ht = headH + n * rowH + 54;
       x.save(); x.globalAlpha = a;
       rr(X0 * k, Y0 * k, Wd * k, Ht * k, 26 * k); x.fillStyle = 'rgba(12,7,6,0.86)'; x.shadowColor = 'rgba(0,0,0,0.7)'; x.shadowBlur = 30 * k; x.fill(); x.shadowBlur = 0;
       const gb = x.createLinearGradient(0, Y0 * k, 0, (Y0 + Ht) * k); gb.addColorStop(0, 'rgba(255,255,255,0.8)'); gb.addColorStop(0.3, 'rgba(160,150,145,0.45)'); gb.addColorStop(1, 'rgba(90,80,76,0.4)'); x.lineWidth = 2 * k; x.strokeStyle = gb; x.stroke();
@@ -358,7 +366,7 @@ if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), n
         if (a < 0.01) continue;
         mark(); const heavy = m.kind === 'heavy', ring = heavy ? '#ffb347' : m.kind === 'swarm' ? '#fff3dc' : '#ffd27a';
         disc(avatarOf(m.viewer), mx(m.x), m.y, m.r, ring, heavy ? 7 : 4, a);
-        if (heavy && m.viewer) text('@' + m.viewer.name, clamp(mx(m.x) / k, SAFE.x0 + 110, SAFE.x1 - 110), (m.y + m.r) / k + 34, { size: 26, align: 'center', a, stroke: 5, fit: 220 });
+        if (heavy && m.viewer && (!live||(m.y+m.r)/k+34<=SAFE.y1)) text('@' + m.viewer.name, clamp(mx(m.x) / k, SAFE.x0 + 110, SAFE.x1 - 110), (m.y + m.r) / k + 34, { size: 26, align: 'center', a, stroke: 5, fit: 220 });
       }
       for (const s of V.strikes || []) { mark(); const sx = clamp(mx(s.x) / k + (st.mirror ? -120 : 120), SAFE.x0 + 70, SAFE.x1 - 70) * k; disc(avatarOf(s.viewer), sx, s.y - 120 * k, 34 * k, '#ffb347', 5, 0.6 + 0.4 * s.k); text('INCOMING', sx / k, (s.y - 120 * k) / k + 68, { size: 24, align: 'center', track: 4, col: '#ffb347', stroke: 5, a: 0.6 + 0.4 * Math.sin(V.t * 12) * s.k }); }
       if (V.boss) { mark(); bars(V.boss, V); if (V.bolt) bolt(V.bolt, V.boss); credits(V.boss, V); }
@@ -367,7 +375,7 @@ if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), n
       for (const p of V.pops || []) {
         const u = V.t - p.t; if (u < 0 || u > 1.4) continue; mark();
         const a = ss(0, 0.08, u) * (1 - ss(0.9, 1.4, u)), A = V.anchors || {};
-        if (p.kind === 'ate') { const m = A.mouth || [W / 2, H / 2]; text(p.text, clamp(mx(m[0]) / k, SAFE.x0 + 260, SAFE.x1 - 260), m[1] / k + 150 + u * -30, { size: 50, align: 'center', a, stroke: 8, col: '#fff', glow: hex(bc), fit: 520 }); }
+        if (p.kind === 'ate') { const m = A.mouth || [W / 2, H / 2]; text(p.text, clamp(mx(m[0]) / k, SAFE.x0 + 260, SAFE.x1 - 260), live?SAFE.y0+258:m[1] / k + 150 + u * -30, { size: 50, align: 'center', a, stroke: 8, col: '#fff', glow: hex(bc), fit: 520 }); }
         else if (p.kind === 'stage') {
           // the HYPER BEAM's name keeps off the face (look round 3): with the bars at the middle it sits above them (as every stage word); otherwise IN the
           // fire under the mouth (above the bars when they are at the bottom), white with a heavier edge so it reads on the bright fire
@@ -382,30 +390,30 @@ if (B.prompt && !E) { const p = 0.84 + 0.16 * Math.sin(t * 2 * Math.PI * 0.8), n
       if (V.score) {
         const s = V.score, u = s.u, shownN = Math.round(s.n * ss(0, 1.1, u)), a = ss(0, 0.2, u) * (1 - ss(4.0, 4.6, u)), punch = 1 + 0.22 * Math.exp(-Math.max(0, u - 1.1) * 9) * (u > 1.1 ? 1 : 0); mark();
         const col = u < 1.1 ? '#fff' : s.kind === 'fire' ? '#ffd27a' : s.kind === 'goo' ? hex(TOXICC) : '#fff', glow = u < 1.1 ? null : s.kind === 'fire' ? '#ff7a1a' : s.kind === 'goo' ? '#3cff1a' : null;
-        text('SCORE', SAFE.cx, 244, { size: 30, align: 'center', track: 10, a, stroke: 5, col: 'rgba(255,240,225,0.85)' });
-        x.save(); x.translate(SAFE.cx * k, 356 * k); x.scale(punch, punch); x.translate(-SAFE.cx * k, -356 * k); text(String(shownN), SAFE.cx, 378, { size: 150, align: 'center', a, stroke: 12, col, glow }); x.restore();
+        text('SCORE', SAFE.cx, SAFE.y0+44, { size: 30, align: 'center', track: 10, a, stroke: 5, col: 'rgba(255,240,225,0.85)' });
+        x.save(); x.translate(SAFE.cx * k, (SAFE.y0+156)*k); x.scale(punch, punch); x.translate(-SAFE.cx * k, -(SAFE.y0+156)*k); text(String(shownN), SAFE.cx, SAFE.y0+178, { size: 150, align: 'center', a, stroke: 12, col, glow }); x.restore();
       }
       // V9 HYPE: a gifter's name, for a moment, under their picture in the orbit
-      for (const g of V.gifters || []) { if (!(g.a > 0.02) || !g.front) continue; mark(); text('@' + g.name.replace(/^@/, ''), mx(g.x) / k, (g.y + g.r * 1.25) / k + 30, { size: g.tier >= 2 ? 30 : 26, align: 'center', a: g.a, stroke: 6, col: g.tier >= 2 ? '#ffd27a' : '#ffffff', fit: 300 }); }
+      for (const g of V.gifters || []) { if (!(g.a > 0.02) || !g.front) continue; if(live&&((g.y+g.r*1.25)/k+30>SAFE.y1||(g.y+g.r*1.25)/k<SAFE.y0))continue; mark(); text('@' + g.name.replace(/^@/, ''), mx(g.x) / k, (g.y + g.r * 1.25) / k + 30, { size: g.tier >= 2 ? 30 : 26, align: 'center', a: g.a, stroke: 6, col: g.tier >= 2 ? '#ffd27a' : '#ffffff', fit: 300 }); }
       // the rank banner (only when the rank changes) and the "+1 MYTHIC" pop
       if (V.hype && !V.boss && !V.vote && !V.score && !V.verdict) {
         const h = V.hype;
         // (phase 2) the rank's name sits on a dark plate with a chrome hairline: readable over the brightest flames
-        if (h.upAge < 2.8) { const a = ss(0, 0.2, h.upAge) * (1 - ss(2.2, 2.8, h.upAge)), size = h.rank >= 4 ? 80 : 66; mark(); plate(h.label, SAFE.cx, 300, size, 8, a, h.rank >= 4 ? '#ffd27a' : '#ffffff', h.rank >= 2 ? '#ff5a1a' : null); }
-        else if (h.plusAge < 1.6) { const a = ss(0, 0.1, h.plusAge) * (1 - ss(1.0, 1.6, h.plusAge)); mark(); plate('+1 MYTHIC', SAFE.cx, 300, 70, 8, a, '#ffd27a', '#ff9a2a'); }
+        if (h.upAge < 2.8) { const a = ss(0, 0.2, h.upAge) * (1 - ss(2.2, 2.8, h.upAge)), size = h.rank >= 4 ? 80 : 66; mark(); plate(h.label, SAFE.cx, SAFE.y0+100, size, 8, a, h.rank >= 4 ? '#ffd27a' : '#ffffff', h.rank >= 2 ? '#ff5a1a' : null); }
+        else if (h.plusAge < 1.6) { const a = ss(0, 0.1, h.plusAge) * (1 - ss(1.0, 1.6, h.plusAge)); mark(); plate('+1 MYTHIC', SAFE.cx, SAFE.y0+100, 70, 8, a, '#ffd27a', '#ff9a2a'); }
       }
       // release A: the song's name while the Mask eats it ...
-      if (V.eating && V.eating.title && V.eating.a > 0.01 && !V.score && !(V.hype && V.hype.upAge < 2.8) && !V.boss && !V.vote) { const a = V.eating.a; mark(); text('NOW EATING', SAFE.cx, 244, { size: 26, align: 'center', track: 8, a, stroke: 5, col: hex(GOLDC) }); text(V.eating.title, SAFE.cx, 298, { size: 46, align: 'center', a, stroke: 7, fit: 800 }); }
+      if (V.eating && V.eating.title && V.eating.a > 0.01 && !V.score && !(V.hype && V.hype.upAge < 2.8) && !V.boss && !V.vote) { const a = V.eating.a; mark(); text('NOW EATING', SAFE.cx, SAFE.y0+44, { size: 26, align: 'center', track: 8, a, stroke: 5, col: hex(GOLDC) }); text(V.eating.title, SAFE.cx, SAFE.y0+98, { size: 46, align: 'center', a, stroke: 7, fit: 800 }); }
       // (fix round V-6) while it chews and waits for his verdict: a small caption under the Mask, three dots that count
       if (V.chewing && V.chewing.a > 0.01 && !V.boss && !V.vote) {
         const A = V.anchors || {}, m = A.mouth || [W / 2, H * 0.55], un = A.unit || 300 * k, a = V.chewing.a * (0.78 + 0.22 * Math.sin(V.chewing.u * 3.2)), n = 1 + Math.floor(V.chewing.u * 2.2) % 3; mark();
-        const py = clamp(m[1] / k + 0 * un + 410, SAFE.y0 + 300, SAFE.y1 - 30), px = clamp(mx(m[0]) / k - 215, SAFE.x0 + 10, SAFE.x1 - 470);
+        const py = live?SAFE.y0+100:clamp(m[1] / k + 0 * un + 410, SAFE.y0 + 300, SAFE.y1 - 30), px = clamp(mx(m[0]) / k - 215, SAFE.x0 + 10, SAFE.x1 - 470);
         void px; plate('CHEWING ON IT' + '...'.slice(0, n) + '   '.slice(n), SAFE.cx, py, 34, 7, a, hex(GOLDC), null);      // (on a dark plate: his chin often reaches the safe zone's lower edge, so it cannot always sit clear of it)
       }
       // ... and his verdict: the WORD itself is the Mask's own fire (mask-v8.js); here only what frames it, crisp: a small
       // "THE VERDICT" under it between two hairlines (flames stand on top of it), then the song's name. No "SCORE", no number.
       if (V.verdict && V.verdict.a > 0.01 && !V.boss && !V.vote) {
-        const v = V.verdict, a = v.a, top = clamp((v.top === null || v.top === undefined ? 0.172 * H : v.top) / k, SAFE.y0 + 70, 900), bot = clamp((v.bottom === null || v.bottom === undefined ? 0.318 * H : v.bottom) / k, top + 60, SAFE.y1 - 120); mark();
+        const v = V.verdict, a = v.a, top = clamp((v.top === null || v.top === undefined ? 0.172 * H : v.top) / k, SAFE.y0 + 70, Math.min(900,SAFE.y1-190)), bot = clamp((v.bottom === null || v.bottom === undefined ? 0.318 * H : v.bottom) / k, top + 60, SAFE.y1 - 120); mark();
         const cy = bot + 58; text('THE VERDICT', SAFE.cx, cy, { size: 30, align: 'center', track: 12, a, stroke: 5, col: 'rgba(255,240,225,0.95)' });
         x.globalAlpha = a * 0.8; x.fillStyle = hex(GOLDC); for (const sd of [-1, 1]) x.fillRect((SAFE.cx + sd * 170 - (sd < 0 ? 150 : 0)) * k, (cy - 12) * k, 150 * k, Math.max(1, 2 * k)); x.globalAlpha = 1;
         if (v.title) text(v.title, SAFE.cx, bot + 110, { size: 38, align: 'center', a: a * 0.95, stroke: 6, fit: 760, col: 'rgba(255,246,236,0.98)' });

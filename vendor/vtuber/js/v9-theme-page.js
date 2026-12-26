@@ -36,7 +36,9 @@
   const run = T.createRunner(), strobe = T.createStrobe({ maxPerSec: T.STROBE_MAX });
   const G = { built: false, wash: null, hit: null, lamp: null, beams: null, streak: null, blind: null, anims: [], flashes: 0, beats: 0, last: null, mask: null, got: false, calm: false };
   try { const mq = root.matchMedia ? root.matchMedia('(prefers-reduced-motion: reduce)') : null; if (mq) { G.calm = !!mq.matches; if (mq.addEventListener) mq.addEventListener('change', (e) => { G.calm = !!e.matches; }); } } catch (e) { G.calm = false; }
-  const sign = () => (root.VTSignLayer && root.VTSignLayer.setAccent ? root.VTSignLayer : null);
+  // The host colour desk samples original artwork. Keep its sign out of
+  // the legacy lighting crossfade, including a replayed lighting command.
+  const sign = () => (!root.RVColours && root.VTSignLayer?.setAccent ? root.VTSignLayer : null);
   const targets = (mask) => ({ mask: mask || null, sign: sign() });
   // V9 FIX, Dec 4 (final review I-1): the page's one flash ledger (js/v9/flash-ledger.js) counts the strobe with every other
   // full-frame flash on the page: the strobe is a routine flash (it never takes the place kept for a big event, and yields to

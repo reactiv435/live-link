@@ -167,7 +167,8 @@
     // ------------------------------------------------------------------ state
     const Gest = root.VTHandGestures;
     if (!Gest) throw new Error('mask-hands: js/v9/hand-gestures.js must be loaded first');
-    const gest = Gest.create(), ctl = Gest.control();
+    const gest = Gest.create();
+    let ctl = Gest.control(), suspended=false, revision;
     const S = { on: false, name: 'particle-play', fx: null, fxName: '', last: null, lastAt: -9, stepAt: -9, evQ: [], gain: 0.80, room: 0, roomOn: true, face: null, faceGiven: null, k: 0, drawMs: 0, kickSeen: 0, hitSeen: 0, kick: 0, hit: 0, out: null, mapped: [], seed: 0x51f15e };
     function rnd() { S.seed |= 0; S.seed = (S.seed + 0x6d2b79f5) | 0; let t = Math.imul(S.seed ^ (S.seed >>> 15), 1 | S.seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
     const hs = new Map();          // a hand's points in the frame, by the reader's id
@@ -208,11 +209,35 @@
     }
     const hostWants = () => { const H = S.host; if (!H) return false; try { return !!H.wants(); } catch (e) { trip('host', e); return false; } };
 
-    function setOn(on) { S.on = !!on; if (S.on) S.off = null; if (!S.on) { gest.reset(); S.last = null; } }
+    function resetInteraction(park=false) {
+      gest.reset();ctl=Gest.control();hs.clear();S.evQ.length=0;
+      S.last=S.sEv=S.snap=S.out=S.core=S.clk=null;S.mapped=[];
+      S.lastAt=S.stepAt=-9;S.k=0;
+      if(park){S.faceGiven=S.face=S.faceNow=null;ns=0;}
+      if(S.fxName==='hand-powers')S.base?.resetTracking?.(park);
+    }
+    function pauseInteraction(){
+      const nextRev=root.RVStageHands?.revision?.();
+      if(revision!==nextRev){
+        if(revision!==undefined&&S.name==='hand-powers')resetInteraction(true);
+        revision=nextRev;
+      }
+      const next=S.name==='hand-powers'&&!!root.RVStageHands?.exclusive?.();
+      if(suspended!==next){suspended=next;if(next)resetInteraction();}
+      return suspended;
+    }
+    function setOn(on) {
+      if(!on&&S.on&&S.name==='hand-powers')resetInteraction(true);
+      S.on = !!on; if (S.on) S.off = null; if (!S.on) { gest.reset(); S.last = null; }
+    }
     /** V9 GALAXY: the galaxy's host (js/v9/galaxy.js) or null. While the host wants his hands they are read even with this
      *  layer's own effect off; while its galaxy is out (or fading) the galaxy is what is drawn, over the layer's own effect. */
     function setHost(h) { S.host = h && typeof h.frame === 'function' && typeof h.wants === 'function' ? h : null; warned.delete('galaxy'); warned.delete('host'); S.gxErr = null; return !!S.host; }
-    function setEffect(name) { if (!EFFECTS[name]) return false; S.name = name; return true; }
+    function setEffect(name) {
+      if(!EFFECTS[name])return false;
+      if(S.name!==name&&S.name==='hand-powers')resetInteraction(true);
+      S.name=name;return true;
+    }
     function setRoom(on) { S.roomOn = !!on; }
     /** his face in the camera picture: lm = the face model's points (x, y, z per point); size = the picture */
     function face(lm, size) {
@@ -220,24 +245,38 @@
       const asp = size && size.width && size.height ? size.width / size.height : 0.5625;
       // cheek to cheek (234, 454), brow middle to chin (10, 152)
       const x = (lm[234 * 3] + lm[454 * 3]) / 2, y = (lm[10 * 3 + 1] + lm[152 * 3 + 1]) / 2, w = Math.hypot((lm[454 * 3] - lm[234 * 3]) * asp, lm[454 * 3 + 1] - lm[234 * 3 + 1]);
-      if (!(w > 0.01)) return;
+      if (!(w > 0.01)||!Number.isFinite(x+y+w)) return;
+      // Stable face-relative scale for a mask, immediate protection for real eyes.
+      const height=Math.abs(lm[10*3+1]-lm[152*3+1]);
+      S.faceNow={x,y,w,asp,height:Number.isFinite(height)?height:0};
       if (!S.face) S.face = { x, y, w, asp }; else { const f = S.face, a = 0.06; f.x += (x - f.x) * a; f.y += (y - f.y) * a; f.w += (w - f.w) * a; f.asp = asp; }
     }
     function input(hands, o, t) {
       if (!S.on && !hostWants()) return;
-      const opt = o || {}; if (opt.face) S.faceGiven = opt.face;
+      if(pauseInteraction())return;
+      const opt = o || {};
+      if(Number.isFinite(opt.face?.x)&&Number.isFinite(opt.face?.y)&&opt.face.w>0)S.faceGiven=opt.face;
       // DEC 9 (tracking c): the sample's own time (opt.at = when its picture was taken, the tracker's clock) instead of the time
       // its message arrived; never before a step this layer already made (the reader's clock never runs backwards)
       if (opt.at !== undefined && Gest.captureClock) { if (!S.clk) S.clk = Gest.captureClock(); t = Math.max(S.clk.at(Number(opt.at), t), (S.stepAt || -1e9) + 1e-4); }
       try { S.last = gest.step(t, hands, { aspect: opt.aspect || 0.5625 }); } catch (e) { trip('layer', e); gest.reset(); S.last = null; return; }
+      // Attach only after gesture recognition. The next empty fill frame
+      // automatically drops it and the control snapshot never contains it.
+      if(opt.flowPose)S.last.flowPose=opt.flowPose;
       S.lastAt = t; S.stepAt = t; S.quiet = S.last.quiet;
+      // At 5 Hz the cadence estimate needs three real gaps to settle. A
+      // synthetic loss every 120 ms used to erase nearly the whole first
+      // second. Only delay the loss simulation for a not-yet-visible hand.
+      // Never keep an active hand, grip or power alive using this allowance.
+      if(S.name==='hand-powers'&&hands?.length&&!S.last.hands.length)
+        S.quiet=Math.max(S.quiet||0,.255);
       for (const e of S.last.events) S.evQ.push(e);
     }
 
     // where a picture point is in the frame: a hand keeps its place RELATIVE TO HIS FACE (so a hand held in front of his
     // face is in front of the Mask's face, wherever he sits in the camera picture), scaled by `gain`
     let MAP = { fx: 0.5, fy: 0.4, fw: 0.2, asp: 0.5625, mx: 0, my: 0.2, mw: 0.5, s: 1 };
-    const mapX = (xTrue) => MAP.mx + (xTrue - MAP.fx * MAP.asp) * MAP.s, mapY = (y) => MAP.my - (y - MAP.fy) * MAP.s;
+    const mapX = (xTrue) => MAP.mx + (xTrue - MAP.fx * MAP.asp) * MAP.s * (MAP.sx??1), mapY = (y) => MAP.my - (y - MAP.fy) * MAP.s;
 
     function pre(t, dt, env) {
       S.who = 'layer';
@@ -246,6 +285,7 @@
     function pre0(t, dt, env) {
       const hw = hostWants(), H = S.host;
       if (!S.on && !hw) { S.k = 0; S.room = 0; return null; }
+      pauseInteraction();
       // (from one cable look to another: the old look's effect stays until that look has gone, then the next look's comes; the cables say which: VTCableLink.next)
       const LK = root.VTCableLink, picked = S.name, hold = !!(S.on && S.base && S.fxName !== S.name && LK && LK.on > 0.001 && LK.next === S.name && LK.look && LK.look.effect === S.fxName); if (hold) S.name = S.fxName;
       // (an effect is made once per name and used again when it is picked again: its programs and pictures are not made twice)
@@ -270,7 +310,7 @@
       const u = ctl.step(t, dt, { aspect: snap.aspect, hands: snap.hands, events: evs }, AU);
       S.k = u.k; S.out = u; S.snap = snap; S.au = AU;
       const anyK = Math.max(u.k, ...snap.hands.map((h) => h.k), 0);
-      S.sEv = { aspect: snap.aspect, hands: snap.hands, events: evs };
+      S.sEv = { t: snap.t, aspect: snap.aspect, hands: snap.hands, events: evs };
       S.who = 'host';
       S.galaxy = hw ? H.frame(t, dt, S.sEv, u, AU) : (env && env.galaxy) || null;
       // V9 GALAXY: the host's galaxy is out (or still fading): the galaxy is drawn (the layer's own galaxy when that is its effect)
@@ -294,6 +334,22 @@
     /** (galaxy fix 1, I4) AHEAD OF HIS GALAXY KEY: while his Galaxy card is on, everything his key needs is made on the graphics
      *  card in small steps, one per call, BETWEEN frames (the page calls this while idle), so the frame of his key press
      *  compiles nothing and makes no buffer. Card off, or no host: nothing is made. -> true = done (or nothing to do) */
+    // Keep the warmed instance in the same cache pre0() uses on a mode
+    // change. No effect is selected, no camera input requested and no gesture
+    // state is advanced in standby.
+    function preparePowers(){
+      const name='hand-powers';
+      if(!EFFECTS[name]||dead.has(name)||G.alpha||gl.isContextLost?.())return true;
+      try {
+        const cache=S.fxs||(S.fxs={});
+        if(!cache[name]){
+          cache[name]=makeFx(name);
+          return false;
+        }
+        return cache[name].prepare?.()!==false;
+      }catch(e){trip(name,e);return true;}
+      finally {heal();}
+    }
     function warm() {
       try {
         // (V9 SPECTRAL SCARECROW, fix round 1) its hand effect is picked: the layer's own programs and buffers are made now, between
@@ -338,16 +394,22 @@
       // a lost graphics context: nothing is drawn (the effect is still asked, so it knows), and everything is made anew when it is back
       if (gl.isContextLost && gl.isContextLost()) { progs = null; if (S.fx.drawAfterHands) S.fx.drawAfterHands(gl, [1 / A, G.H * 0.5], { t, dt, hands: [], lost: true }); return; }
       // ---- the Mask's own face in the frame (through its camera and its place)
-      const f = S.faceGiven || S.face || { x: 0.5, y: 0.38, w: 0.2, asp: snap.aspect };
-      if (X.direct) {      // (DEC 9 HANDS V3, camera mode) no Mask: the camera picture IS the frame (its height fills the frame, centred); hands are where they are in it
-        const z = Number.isFinite(X.direct.zoom) ? X.direct.zoom : 1;
-        MAP = { fx: 0.5, fy: 0.5, fw: f.w, asp: snap.aspect, mx: 0, my: 0, mw: f.w * 2 * z, s: 2 * z };
+      const f = (X.direct&&S.faceNow) || S.faceGiven || S.face || { x: 0.5, y: 0.38, w: 0.2, asp: snap.aspect };
+      if (X.direct) {
+        // Pose recognition and the mouth stay in the same raw camera space.
+        // Apply the current Align transform once, at projection time.
+        const d=X.direct,s=2*(d.zoom>0?d.zoom:1);
+        const sx=d.spanX?d.spanX/(s*snap.aspect):d.mirror?-1:1;
+        MAP={fx:.5,fy:.5,fw:f.w,asp:snap.aspect,mx:d.x||0,my:d.y||0,mw:f.w*s*Math.abs(sx),s,sx};
       } else {
         const vp = X.vp, sc = X.sc, prj = (x, y, z) => { const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]; return [(vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * A, (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w]; };
         const c0 = prj(X.hx, X.hy - 0.42 * sc, 0.2 * sc), c1 = prj(X.hx + 0.98 * sc, X.hy - 0.42 * sc, 0.2 * sc);
         MAP = { fx: f.x, fy: f.y, fw: f.w, asp: snap.aspect, mx: c0[0], my: c0[1], mw: 2 * Math.abs(c1[0] - c0[0]), s: 2 * Math.abs(c1[0] - c0[0]) / f.w * S.gain };
       }
-      const asp = snap.aspect, sL = MAP.s;
+      const asp = snap.aspect, sL = MAP.s, sx=MAP.sx??1;
+      // Reuse calibrated head-to-world scale for the same wrist's pinch.
+      if(!X.direct && globalThis.RVStageHands && (globalThis.RVMochiLive?.active?.()||globalThis.RVHandSpells?.enabled?.()))
+        globalThis.RVStageHands.projection?.(MAP,A);
       // ---- his hands in the frame
       const H = [];
       for (const id of hs.keys()) if (!snap.hands.some((h) => h.id === id)) hs.delete(id);
@@ -360,13 +422,15 @@
         if (h.z) for (let j = 0; j < 21; j++) { const zf = -h.z[j] * sL; if (Number.isFinite(zf)) slot.z[j] += (zf - slot.z[j]) * kf; }
         slot.has = true;
         const dl = Math.hypot(P[16] - P[10], P[17] - P[11]) || 1e-6;
-        H.push({ id: h.id, side: h.side, k: h.k, on: h.on, held: !!h.held, moving: !!h.moving, x: (P[0] + P[10] + P[18] + P[34]) / 4, y: (P[1] + P[11] + P[19] + P[35]) / 4, size: h.size * sL, L: Math.hypot(P[18] - P[0], P[19] - P[1]), pose: h.pose, poseFor: h.poseFor, facing: h.facing, vx: h.vx * asp * sL, vy: -h.vy * sL, pts: P, z: slot.z, tip: [P[16], P[17]], dir: [(P[16] - P[10]) / dl, (P[17] - P[11]) / dl] });
+        H.push({ id: h.id, wrist: h.wrist && [mapX(h.wrist[0]),mapY(h.wrist[1])], side: h.side, k: h.k, on: h.on, held: !!h.held, moving: !!h.moving, x: (P[0] + P[10] + P[18] + P[34]) / 4, y: (P[1] + P[11] + P[19] + P[35]) / 4, size: h.size * sL, L: Math.hypot(P[18] - P[0], P[19] - P[1]), pose: h.pose, poseFor: h.poseFor, facing: h.facing, vx: h.vx * asp * sL * sx, vy: -h.vy * sL, pts: P, z: slot.z, tip: [P[16], P[17]], dir: [(P[16] - P[10]) / dl, (P[17] - P[11]) / dl] });
       });
       const Hon = H.filter((h) => h.on);
-      const C = { x: mapX(u.x * asp), y: mapY(u.y), r: u.r * sL, mode: u.mode, charge: u.charge, charging: u.charging, heat: u.heat, grab: u.grab, grabbing: u.grabbing, flying: u.flying, vx: u.vx * asp * sL, vy: -u.vy * sL, magnet: u.magnet, dir: u.dir, beam: u.beam.on ? Hon.find((h) => h.id === u.beam.id) || null : null, beamK: u.beamK, blast: u.blast, blastAge: u.blastAge };
+      const C = { x: mapX(u.x * asp), y: mapY(u.y), r: u.r * sL, mode: u.mode, charge: u.charge, charging: u.charging, heat: u.heat, grab: u.grab, grabbing: u.grabbing, flying: u.flying, vx: u.vx * asp * sL * sx, vy: -u.vy * sL, magnet: u.magnet, dir: u.dir, beam: u.beam.on ? Hon.find((h) => h.id === u.beam.id) || null : null, beamK: u.beamK, blast: u.blast, blastAge: u.blastAge };
       S.mapped = H; S.core = C;
       np = 0; nv = 0;
-      const F = { t, dt, A, k: u.k, c: C, hands: Hon, allHands: H, au: S.au, ev: u.events, point, ribbon, spark, rnd, face: { x: MAP.mx, y: MAP.my, w: MAP.mw }, galaxy: S.galaxy, snap: S.sEv, ctl: u, map: { x: mapX, y: mapY, s: sL, asp } };
+      const F = { directCamera:!!X.direct, t, dt, A, k: u.k, c: C, hands: Hon, allHands: H, au: S.au, ev: u.events, point, ribbon, spark, rnd, face: { x: X.direct?mapX(f.x*asp):MAP.mx, y: X.direct?mapY(f.y):MAP.my, w: MAP.mw }, galaxy: S.galaxy, snap: S.sEv, ctl: u, map: { x: mapX, y: mapY, s: sL, asp, sign:Math.sign(sx) } };
+      if(snap.flowPose)F.flowPose=snap.flowPose;
+      if(X.direct&&f.height>0)F.face.height=f.height*sL;
       const pal = S.fx.frame(F) || S.fx.palette;
       sparks(dt, 1);
       // ---- draw: the hands (dark, with their hot edge), then everything that glows on top
@@ -407,7 +471,7 @@
     }
     function fxStats() { try { return S.fx && S.fx.stats ? S.fx.stats() : null; } catch (e) { return null; } }
     return {
-      setOn, setEffect, setRoom, input, face, pre, place, state, setHost, warm,
+      setOn, setEffect, setRoom, input, face, pre, place, state, setHost, warm, preparePowers, resetInteraction,
       setGain: (g) => { S.gain = clamp(Number(g) || 0.8, 0.3, 2); },
       stats: () => ({ fx: fxStats(), err: S.err || null, galaxyErr: S.gxErr || null, dead: Array.from(dead.keys()), on: S.on, effect: S.name, host: !!S.host, k: S.k, room: S.room, points: np, ribbonVerts: nv, sparks: ns, drawMs: S.drawMs, mode: S.out ? S.out.mode : 'none', charge: S.out ? S.out.charge : 0, dir: S.out ? S.out.dir : 1, poses: S.last ? S.last.hands.map((h) => h.pose) : [] }),
       effects: () => Object.keys(EFFECTS),

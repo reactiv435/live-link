@@ -1,0 +1,6 @@
+HeadAudio 1.1.0 · Mika Suominen (MIT)
+https://github.com/met4citizen/HeadAudio/tree/9f7654914559cf3beaf731117d2efa91958ef640
+Source modules for the local processor and dist/model-en-mixed.bin.
+Module extensions changed to .js for the local server. No CDN requests.
+The local mouth input and host controls are separate from these files.
+Model source blob b152a45ae696a6674171e22686fc3473956157fc.

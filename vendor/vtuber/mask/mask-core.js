@@ -289,7 +289,9 @@
     const P = new Float64Array(NL * 3), acc = new Float64Array(NL * 3);
     const local0 = [];
     for (const f of pick) {
-      toPixels(f.lm, size.width, size.height, P);
+      // A camera can change resolution during a guided capture. Each z is
+      // relative to that frame's width, even when the sensor is portrait.
+      toPixels(f.lm, f.w > 0 ? f.w : size.width, f.h > 0 ? f.h : size.height, P);
       const m = f.mat, sc = Math.hypot(m[0], m[1], m[2]) || 1;
       const R = [m[0] / sc, m[4] / sc, m[8] / sc, m[1] / sc, m[5] / sc, m[9] / sc, m[2] / sc, m[6] / sc, m[10] / sc];   // row-major, model -> camera
       const er = eyeMid(P, 33, 133), el = eyeMid(P, 263, 362), c = [(er[0] + el[0]) / 2, (er[1] + el[1]) / 2, (er[2] + el[2]) / 2];
@@ -356,7 +358,9 @@
     RIGID.forEach((i, j) => { for (let k = 0; k < 3; k++) Qr[j * 3 + k] = N[i * 3 + k] - cq[k]; });
     const Pr = new Float64Array(nR * 3), px = new Float64Array(NL * 3), local = new Float32Array(NL * 3);
     const filt = new OneEuro(NL * 3, 2.2, 5.0), poseF = new OneEuro(7, 1.6, 3.0);
-    const names = bsNames || [];
+    // Keep the caller's order intact. Clearing the input array before
+    // copying it erased the blink indices on the very first calibration.
+    let names = [];
     const bi = (nm) => names.indexOf(nm);
     let BL = -1, BR = -1;
     const actC = new Float32Array(M.nCoarse), dlt = new Float32Array(NL * 3);
@@ -369,20 +373,29 @@
       eyes: [{ c: eyeN[0].c, r: 0.27, gaze: [0, 0, 1], open: 1 }, { c: eyeN[1].c, r: 0.27, gaze: [0, 0, 1], open: 1 }],
       mouth: { ring: new Float32Array(LIP_IN.length * 3), open: 0 },
       found: false, q: null, boost,
-      setNames(n) { names.length = 0; names.push(...n); BL = bi('eyeBlinkLeft'); BR = bi('eyeBlinkRight'); },
+      neutral: N, measured: null, rig: null, bs: null, bsN: 0,
+      get bsNames() { return names; },
+      setNames(n) { names = Array.from(n || []); BL = bi('eyeBlinkLeft'); BR = bi('eyeBlinkRight'); },
       reset() { filt.reset(); poseF.reset(); st.q = null; },
       process, rebuild,
     };
-    if (names.length) st.setNames(names);
+    if (bsNames) st.setNames(bsNames);
 
     function process(lm, bs, mat, size, tMs) {
       if (!lm || lm.length < NL * 3) { st.found = false; return false; }
       const W = size.width, H = size.height;
+      if (!(W > 0 && H > 0) || !Number.isFinite(tMs)) return false;
+      if (size.rig) {
+        for (let i = 0; i < NL * 3; i++) if (!Number.isFinite(lm[i])) return false;
+        if (size.rig.cut || (st.rig?.idle && !size.rig.idle && tMs <= st.at)) st.reset();
+        else if (!size.rig.idle && st.rig && tMs <= st.at) return false;
+      }
       toPixels(lm, W, H, px);
       const cp = [0, 0, 0];
       for (const i of RIGID) for (let k = 0; k < 3; k++) cp[k] += px[i * 3 + k] / nR;
       RIGID.forEach((i, j) => { for (let k = 0; k < 3; k++) Pr[j * 3 + k] = px[i * 3 + k] - cp[k]; });
       const { R, s, q } = fit(Pr, Qr, nR, st.q);
+      if (!Number.isFinite(s) || !(s > 1e-6)) return false;
       st.q = q;
       // head space: R transposed, 1 / s
       for (let i = 0; i < NL; i++) {
@@ -390,6 +403,13 @@
         local[i * 3] = R[0] * x + R[3] * y + R[6] * z + cq[0]; local[i * 3 + 1] = R[1] * x + R[4] * y + R[7] * z + cq[1]; local[i * 3 + 2] = R[2] * x + R[5] * y + R[8] * z + cq[2];
       }
       const L = filt.run(local, tMs, 0.6);
+      // Bone-driven masks need unamplified measurements. The display
+      // mesh below already exaggerates expression for particle looks.
+      st.measured = L;
+      st.at = tMs;
+      st.rig = size.rig || null;
+      st.bs = bs;
+      st.bsN++;
       // the pose, steadied: quaternion (sign kept), place and size
       const origin = [cp[0] - s * (R[0] * cq[0] + R[1] * cq[1] + R[2] * cq[2]), cp[1] - s * (R[3] * cq[0] + R[4] * cq[1] + R[5] * cq[2])];   // where head-space 0 lands
       const pf = poseF.run([q[0], q[1], q[2], q[3], origin[0] / (H / 2), origin[1] / (H / 2), s / H], tMs);
@@ -430,7 +450,7 @@
       for (const i of BROW_R) coarse[i * 3 + 2] += 0.014;
       for (const i of BROW_L) coarse[i * 3 + 2] += 0.014;
       // lids: close for real on a blink (person's left = MediaPipe "Left" = picture right = eyes[1])
-      const blink = [BR >= 0 ? bs[BR] : 0, BL >= 0 ? bs[BL] : 0];
+      const blink = [BR >= 0 && bs ? bs[BR] || 0 : 0, BL >= 0 && bs ? bs[BL] || 0 : 0];
       [LID_PAIRS_R, LID_PAIRS_L].forEach((pairs, e) => {
         const c = sstep(0.38, 0.72, blink[e]);
         let gap = 0;

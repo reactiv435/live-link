@@ -17,6 +17,14 @@
   const NB = 48, B = { head: 0, jaw: 1, cornerR: 2, cornerL: 3, upLip: 4, loLip: 5, cheekR: 6, cheekL: 7, nose: 8, browR: 9, browL: 10,
     eyeR: 11, eyeL: 12, lidUR: 13, lidUL: 14, lidLR: 15, lidLL: 16, t0: 17, t1: 18, t2: 19, t3: 20, earR: 21, earL: 22, hat: 23, dangR: 24, dangL: 25, whR: 26, whL: 27 };   // (M2: whisker springs; 28..47 = spring-chain bones c0..c19, meta.chains)   // (Neon: dangles = spring bones)
 
+  /** the outermost points of a head, one per direction from its middle: enough for its outline from every side (picked once, while it loads) */
+  function rimOf(p, n, step) {
+    const c = [0, 0, 0]; for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) c[k] += p[i * step + k] / n;
+    const far = new Map();
+    for (let i = 0; i < n; i++) { const x = p[i * step] - c[0], y = p[i * step + 1] - c[1], z = p[i * step + 2] - c[2], r = Math.hypot(x, y, z); if (!(r > 0)) continue; const key = Math.round(Math.acos(y / r) / Math.PI * 18) * 64 + Math.round((Math.atan2(z, x) / 6.2831853 + 0.5) * 36), q = far.get(key); if (!q || r > q[0]) far.set(key, [r, i]); }
+    const out = new Float32Array(far.size * 3); let o = 0; for (const [, i] of far.values()) { out.set([p[i * step], p[i * step + 1], p[i * step + 2]], o); o += 3; } return out;
+  }
+
   const VS = `#version 300 es
   precision highp float;
   layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in vec2 aUV;
@@ -52,6 +60,9 @@
     float wl = max((nlr + wrap) / (1.0 + wrap), 0.0);
     return ((1.0 - metal) * base * wl + spec) * C;
   }`;
+  const GLASS = `// Dec 24 evening (84, 85): cut-glass fibres, light that turns inside the iris with the music, a dark edge round it
+      { float an = atan(d.y, d.x), fb = 0.5 + 0.5 * sin(an * 26.0 + 4.0 * sin(r * 6.0)), tn = pow(0.5 + 0.5 * sin(an * 3.0 + r * 7.0 - uTime * 2.2), 7.0) + 0.6 * pow(0.5 + 0.5 * sin(an * 5.0 - r * 5.0 + uTime * 1.6), 10.0);
+        irisC = irisC * (0.72 + 0.62 * fb) + mix(uIris, vec3(1.0), 0.35) * tn * (0.30 + 0.55 * uBeat); irisC *= 1.0 - 0.72 * smoothstep(0.80, 0.97, r); }`;
   const FS = `#version 300 es
   precision highp float; precision highp sampler2D;
   in vec3 vW, vN, vM, vP, vDbg; in vec2 vUV; flat in float vPart, vSide; in float vAux, vAux2; out vec4 o;
@@ -200,6 +211,7 @@
       pk *= uPupilK;
       float iris = (1.0 - smoothstep(0.92, 1.0, r)) * front, pupil = (1.0 - smoothstep(0.85, 1.0, pk)) * front;
       vec3 irisC = mix(uIris2, uIris, smoothstep(0.0, 0.9, 1.0 - r)) * (0.75 + 0.5 * exp(-pow((r - 0.62) / 0.12, 2.0)));
+      ` + GLASS + `
       if (uEmber > 0.5) {   // EMBER EYES (M2, Conjure): a white-hot core that follows the gaze inside an orange glow; no pupil, no wet highlight
         float h = exp(-pow(length(d.xy) / 0.42, 2.0)) * front; vec3 c = mix(uIris2, uIris, smoothstep(0.0, 0.7, h)); c = mix(c, vec3(1.0, 0.97, 0.86), smoothstep(0.55, 1.0, h));
         float openK = vSide < 0.5 ? uEyeOpenR : uEyeOpenL;
@@ -320,27 +332,31 @@
   const SHAPE_V = Object.fromEntries(Object.entries(SHAPES).map(([n, o]) => { const v = new Float32Array(PRM.length); for (const k in o) v[PI_[k]] = o[k]; return [n, v]; }));
   const PUPIL = { round: 0, slit: 1, square: 2, x: 3 };
 
+  /** the program. If a card refuses the new eyes, the look keeps the ones it had */
+  function program(G) {
+    try { return G.program(VS, FS); } catch (e) { if (typeof console !== 'undefined') console.warn('host mask: the eyes as they were (' + String(e && e.message || e).slice(0, 120) + ')'); return G.program(VS, FS.split(GLASS).join('')); }
+  }
   function create(G, { base = 'mask/v9/', name = 'conjure' } = {}) {
     const gl = G.gl;
     const st = { state: 'loading', meta: null, prog: null, vao: null, n: 0, tex: {}, fit: null, t0: null, bones: new Float32Array(16 * NB),
       blink: [{ base: 0.35, c: 0 }, { base: 0.35, c: 0 }], ear: { L: [0, 0], R: [0, 0], vL: [0, 0], vR: [0, 0], prevF: null }, dang: { L: [0, 0], R: [0, 0], vL: [0, 0], vR: [0, 0] }, whs: { R: { a: [0, 0], v: [0, 0] }, L: { a: [0, 0], v: [0, 0] } }, chs: null, dbg: {}, tongue: 0, held: 0, f: {}, w: {} };
     for (const n of ARKIT) st.f[n] = OneEuro(/^brow/.test(n) ? 3.0 : 2.0, n === 'jawOpen' ? 4.0 : 2.5);
-    st.P = new Float32Array(PRM.length);
+    st.P = new Float32Array(PRM.length); st.talk = name === 'conjure' || name === 'toxiccat' ? { peak: .17, low: 0, near: 0, move: 0, out: 0 } : null; st.feel = name === 'toxiccat';   // speak(), feel()
     const tq = { ext: gl.getExtension('EXT_disjoint_timer_query_webgl2'), q: [], avg: null };
-    const url = (f) => base + f;
-    const img = (f) => fetch(url(f)).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(f + ' ' + r.status)))).then((bl) => createImageBitmap(bl, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-    fetch(url(`hostmask-${name}-rig.json`)).then((r) => (r.ok ? r.json() : Promise.reject(new Error('no rig json'))))
-      .then((meta) => { if (meta.v !== 3) throw new Error('rig v' + meta.v + ' (host skins need v3)'); return Promise.all([meta, fetch(url(`hostmask-${name}-rig.bin`)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('no rig bin')))), img(meta.textures.base), img(meta.textures.orm), meta.textures.nrm ? img(meta.textures.nrm) : null]); })
+    const url = (f) => base + f, slow = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(20000) } : undefined);      // a file that never answers = the plain look, never 'loading' for ever
+    const img = (f) => fetch(url(f), slow()).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(f + ' ' + r.status)))).then((bl) => createImageBitmap(bl, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+    fetch(url(`hostmask-${name}-rig.json`), slow()).then((r) => (r.ok ? r.json() : Promise.reject(new Error('no rig json'))))
+      .then((meta) => { if (meta.v !== 3) throw new Error('rig v' + meta.v + ' (host skins need v3)'); return Promise.all([meta, fetch(url(`hostmask-${name}-rig.bin`), slow()).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('no rig bin')))), img(meta.textures.base), img(meta.textures.orm), meta.textures.nrm ? img(meta.textures.nrm) : null]); })
       .then(([meta, bin, iB, iO, iN]) => { setup(meta, bin, iB, iO, iN); st.state = 'ready'; })
       .catch((e) => { st.state = 'failed: ' + String(e && e.message || e); });
 
     function setup(meta, bin, iB, iO, iN) {
       st.meta = meta; const nV = meta.points; st.S = meta.scale || 1;
-      st.prog = G.program(VS, FS);
+      st.prog = program(G);
       const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
       let off = 0;
       const vb = (bytes, setupFn) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bin, off, bytes), gl.STATIC_DRAW); setupFn(); off += bytes; };
-      st.p0 = new Float32Array(bin.slice(0, nV * 32)); st.moRef = null;
+      st.p0 = new Float32Array(bin.slice(0, nV * 32)); st.moRef = null; st.rim = rimOf(st.p0, nV, 8);
       st.vb0 = new Uint8Array(bin.slice(nV * 32, nV * 36)); st.vw0 = new Uint8Array(bin.slice(nV * 36, nV * 40)); st.vf0 = new Uint8Array(bin.slice(nV * 40, nV * 44));   // (DEC 11: for snap(): the tubes' sockets onto the head's own skin)
       vb(nV * 32, () => { st.pvb = gl.getParameter(gl.ARRAY_BUFFER_BINDING); for (const [loc, n, o] of [[0, 3, 0], [1, 3, 12], [2, 2, 24]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 32, o); } });
       vb(nV * 4, () => { gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, false, 4, 0); });
@@ -363,46 +379,46 @@
 
     /** tracker -> the 52 scores; puff / sneer / tongue (0 on his phone) are measured on his points and fill in only a 0 */
     function scores(core, dt) {
-      const bs = core.bs || [], co = core.coarse, N = core.neutral || core.coarse, out = {};
-      const nm = core.bsNames && core.bsNames.length ? core.bsNames : null;
-      if (nm && (st.nmLen !== nm.length || st.nm0 !== nm[0])) { st.idx = ARKIT.map((n) => nm.indexOf(n)); st.nmLen = nm.length; st.nm0 = nm[0]; }
-      for (let i = 1; i < ARKIT.length; i++) { const j = nm ? st.idx[i] : i; out[ARKIT[i]] = j >= 0 ? +bs[j] || 0 : 0; }
-      const y = (j) => co[j * 3 + 1], x = (j) => co[j * 3], ny = (j) => N[j * 3 + 1], nx = (j) => N[j * 3];
-      const gap = (y(13) - y(14)) - (ny(13) - ny(14)), lipsShut = 1 - sstep(0.03, 0.08, gap);
-      const wid = (x(454) - x(234)) - (nx(454) - nx(234));
-      const wingL = (y(327) - y(0)) - (ny(327) - ny(0)), wingR = (y(98) - y(0)) - (ny(98) - ny(0));
-      // TONGUE (his phone scores it 0): measured on his recording (Dec 11) the tongue pushes the lips apart BEFORE the jaw drops
-      // (lip gap .33 at jawOpen .10; a plain open or an O has jawOpen >= gap/2), and then the tracker LOSES his face for the whole
-      // time the tongue is out (1.5 s of no frames). So: the lips-before-jaw signature, held, is a tongue; and a freeze of the
-      // input that starts within 0.5 s of that signature keeps the tongue out until his face comes back.
-      st.clock = (st.clock || 0) + dt;
-      const sig = gap > 0.26 && out.jawOpen < gap * 0.45;
-      if (sig) st.sigAt = st.clock;
-      const key = y(14) + y(152) * 7 + x(61) * 3 + (out.jawOpen || 0) * 11;
-      st.frozen = key === st.key ? (st.frozen || 0) + dt : 0; st.key = key;
-      if (st.frozen > 0.1 && st.clock - st.frozen - (st.sigAt == null ? -1e9 : st.sigAt) < 0.5) st.latch = 1;
-      if (st.frozen === 0) st.latch = 0;
-      st.held = sig ? st.held + dt : Math.max(0, st.held - dt * 2);
-      let tongue = st.latch || 0;   // (the held signature alone fired on fast talk: the latch only)
-      if (out.cheekPuff < 0.02) out.cheekPuff = sstep(0.015, 0.06, wid) * lipsShut;
-      if (out.noseSneerLeft < 0.02) out.noseSneerLeft = sstep(0.012, 0.045, -wingL);
-      if (out.noseSneerRight < 0.02) out.noseSneerRight = sstep(0.012, 0.045, -wingR);
-      if (out.tongueOut < 0.02) out.tongueOut = tongue;
-      const lid = lids([out.eyeBlinkRight, out.eyeBlinkLeft], [out.eyeSquintRight, out.eyeSquintLeft], dt); out.eyeBlinkRight = lid[0]; out.eyeBlinkLeft = lid[1];
-      st.dbgGap = +gap.toFixed(3);
-      return out;
-    }
-    function lids(bl, sq, dt) {
-      const out = [];
-      for (let e = 0; e < 2; e++) {
-        const L = st.blink[e], b = bl[e] || 0, s = sq[e] || 0;
-        L.base += (b - L.base) * (b < L.base ? Math.min(1, dt / 0.8) : Math.min(1, dt / 5.0));
-        const lo = Math.min(0.86, L.base + 0.13), hi = Math.min(0.97, L.base + 0.30);
-        const c = Math.max(sstep(lo, hi, b), 0.38 * sstep(0.25, 0.75, s - 0.15));
-        L.c += (c - L.c) * (c > L.c ? Math.min(1, dt / 0.03) : Math.min(1, dt / 0.07));
-        out.push(L.c);
+      const api = root.VTHostMasks;
+      if (api?.rigScores) {
+        if (st.boundCore !== core) api.rigStart(st, core, ARKIT, OneEuro, st.t0 || 0);
+        return api.rigScores(st, core, ARKIT, dt);
       }
-      return out;
+      // Direct artwork calls may load a single rig outside the show.
+      const raw = {};
+      ARKIT.forEach((name, i) => {
+        const k = core.bsNames?.length ? core.bsNames.indexOf(name) : i;
+        raw[name] = clamp01(+core.bs?.[k] || 0);
+      });
+      return raw;
+    }
+    // DEC 23: THE CONJURE MAN SPEAKS. The tracker reports ordinary talk as a jaw of only .05 to .3, the same scale on which a
+    // shout is .9, and the general smoothing took a third of that away again: behind his beard nothing seemed to move. Here
+    // the mouth is read from the jaw and the lips together, sized to how far THIS host opens when he talks, and moved with a
+    // quick attack. The rig's own limit on the jaw still holds, so a shout cannot tear the face.
+    function speak(w, sc, dt) {
+      const Q = st.talk, smile = Math.min(sc.mouthSmileLeft, sc.mouthSmileRight);
+      const lips = (sc.mouthLowerDownLeft + sc.mouthLowerDownRight) * .5 * (1 - .85 * smile) * (1 - .8 * sc.mouthClose);
+      const jaw = sc.jawOpen * (1 - .72 * sc.mouthClose), open = Math.max(jaw, Math.min(jaw * 1.35 + .02, lips * .8));
+      // where his mouth rests between words: some people never quite close it, and a mouth that stands still is not talking
+      Q.near += (open - Q.near) * (1 - Math.exp(-dt / .25)); Q.move += (Math.abs(open - Q.near) - Q.move) * (1 - Math.exp(-dt / .4));
+      Q.low += (open - Q.low) * (1 - Math.exp(-dt / (open < Q.low ? .10 : Q.move < .013 ? 1.1 : 9)));
+      const lo = Math.max(.022, Math.min(.20, Q.low + .010));
+      // the size of his own talk: learned in about a second, forgotten over a quarter minute, never from a closed mouth.
+      // A very quiet talker opens to .07 at most, so the size may go down to that.
+      Q.peak += (Math.max(.08, lo + .05, Math.min(.5, open)) - Q.peak) * (1 - Math.exp(-dt / (open > Q.peak ? .30 : open > lo + .010 ? 2 : 14)));
+      const x = clamp01((open - lo) / (Q.peak * 1.02 - lo)), want = Math.max(open * 1.05, Math.pow(x, .9) * (.80 + .20 * sstep(.35, .8, open))) * sstep(lo, lo + .024, open);
+      Q.out += (want - Q.out) * (1 - Math.exp(-dt / (want > Q.out ? .020 : .030)));
+      const o = clamp01(Q.out), lip = o * (1 - .7 * Math.max(w.mouthPucker, w.mouthFunnel));
+      w.jawOpen = o;
+      for (const sd of ['Left', 'Right']) { w['mouthLowerDown' + sd] = Math.max(w['mouthLowerDown' + sd], .62 * lip); w['mouthUpperUp' + sd] = Math.max(w['mouthUpperUp' + sd], .42 * lip * (1 - .6 * smile)); }
+    }
+    /** DEC 24 evening (84, 98): the Toxic Cat shows what their person feels. Smile, frown, brows and wide eyes are read stronger,
+     *  and a word lifts the brows a little; a wide-open mouth stays what the rig allows. */
+    function feel(w) {
+      const up = (n, k) => { for (const sd of ['Left', 'Right']) w[n + sd] = clamp01((w[n + sd] || 0) * k); }, o = w.jawOpen || 0;
+      up('mouthSmile', 1.35); up('mouthFrown', 1.5); up('browDown', 1.4); up('browOuterUp', 1.4); up('eyeWide', 1.4); up('noseSneer', 1.3); up('mouthStretch', 1.3);
+      w.browInnerUp = clamp01((w.browInnerUp || 0) * 1.4 + .14 * o); w.mouthPucker = clamp01((w.mouthPucker || 0) * 1.2); w.mouthFunnel = clamp01((w.mouthFunnel || 0) * 1.2);
     }
     /** the 52 weights -> clamped pose parameters -> bone matrices */
     function pose(w) {
@@ -503,6 +519,7 @@
       if (st.state !== 'ready') return false;
       const { vp, model, cam, core, e, t } = ctx, A = root.VTHostSkin.audioOver ? Object.assign({}, ctx.audio, root.VTHostSkin.audioOver) : (ctx.audio || {}), M = st.meta, LK = M.look || {};
       const dt = st.t0 === null ? 1 / 30 : Math.max(1e-3, Math.min(0.1, t - st.t0)); st.t0 = t;
+      root.VTHostMasks?.rigStart?.(st, core, ARKIT, OneEuro, t);
       if (!st.fit) {   // the two eyeballs onto his two (neutral) eyes, fixed: the expression is in the rig, never in the fit
         const N = core.neutral || core.coarse, eye = (a, b) => [(N[a * 3] + N[b * 3]) / 2, (N[a * 3 + 1] + N[b * 3 + 1]) / 2, (N[a * 3 + 2] + N[b * 3 + 2]) / 2];
         const eL = eye(33, 133), eR = eye(263, 362), lL = [M.eyes.at.R[0], M.eyes.at.R[1], M.eyes.R.surfZ], lR = [M.eyes.at.L[0], M.eyes.at.L[1], M.eyes.L.surfZ];
@@ -513,18 +530,28 @@
       }
       const ov = root.VTHostSkin.override || (root.VTSkinMask && root.VTSkinMask.override) || null, w = st.w;
       if (ov) { for (const n of ARKIT) w[n] = Math.max(0, Math.min(1, ov[n] || 0)); }
-      else { const sc = scores(core, dt); for (const n of ARKIT) w[n] = curve(st.f[n](sc[n], dt), CURVE(n)); w.eyeBlinkLeft = sc.eyeBlinkLeft; w.eyeBlinkRight = sc.eyeBlinkRight; }
+      else {
+        const sc = scores(core, dt);
+        for (const n of ARKIT) w[n] = curve(st.f[n](sc[n], dt), CURVE(n));
+        w.eyeBlinkLeft = sc.eyeBlinkLeft; w.eyeBlinkRight = sc.eyeBlinkRight;
+        if (st.feel) feel(w);
+        root.VTHostMasks?.restrain?.(w);
+        if (st.talk) speak(w, sc, dt);
+      }
       const WK = root.VTHostSkin.wake && typeof root.VTHostSkin.wake === 'object' ? root.VTHostSkin.wake : null;   // DEC 11 THE OPENING: the countdown's hold on the lids and the colour (null = the mask as built)
       if (WK && Number.isFinite(WK.lid)) { const k = Math.max(0, Math.min(1, WK.lid)); w.eyeBlinkLeft = Math.max(w.eyeBlinkLeft * (1 - k), k); w.eyeBlinkRight = Math.max(w.eyeBlinkRight * (1 - k), k); }
       const lv = ctx.levels || {};
-      if (!ov) w.tongueOut = Math.max(w.tongueOut, Math.min(1, lv.tongue || 0));
+      // Face Moves can amplify a deliberate pose. Its last score cannot
+      // resurrect a stale pose after the tracker has lost the mouth.
+      if (!ov && (!core.rig || (st.held > .07 && st.stale < .12)))
+        w.tongueOut = Math.max(w.tongueOut, Math.min(1, lv.tongue || 0));
       springs(model, dt, A, t);
       // pre-pose (the lid closure and gaze need the clamped parameters first)
       st.gz = null; st.lidC = [0, 0];
       let Pz = pose(w); const g = (k) => Pz[PI_[k]];
       st.lidC = [Math.min(1, g('lidR') + g('sqR')), Math.min(1, g('lidL') + g('sqL'))];
-      const live = core.eyes ? core.eyes.map((E) => (E.live || [0, 0]).map((v) => Math.max(-1, Math.min(1, v / 0.45)))) : [[0, 0], [0, 0]];
-      st.gz = [[g('eyeRx'), g('eyeRy')], [g('eyeLx'), g('eyeLy')]].map((v, i) => ov ? v : [0.5 * v[0] + 0.5 * live[i][0], 0.5 * v[1] + 0.5 * live[i][1]]);
+      const gaze = [[g('eyeRx'), g('eyeRy')], [g('eyeLx'), g('eyeLy')]];
+      st.gz = ov ? gaze : root.VTHostMasks?.rigGaze?.(st, core, gaze, st.lidC, dt) || gaze;
       st.tongue += (g('tongue') - st.tongue) * Math.min(1, dt / 0.1);
       Pz = pose(w);
       const rl = Math.hypot(vp[0], vp[4], vp[8]) || 1, ul = Math.hypot(vp[1], vp[5], vp[9]) || 1, fl = Math.hypot(vp[2], vp[6], vp[10]) || 1;
@@ -551,7 +578,11 @@
       // (dev, Faceit-vs-hand sheets only: VTHostSkin.morph = Float32Array(points * 3) of bind-space offsets, another rig's baked shape)
       P.u('uWk', WK ? [1, Math.max(0, Math.min(1, +WK.life || 0)), Math.max(0, Math.min(1, +WK.spiral || 0)), Math.max(0, Math.min(2, WK.gain === undefined ? 1 : +WK.gain || 0))] : [0, 1, 0, 1]);
       if (WK) { const sk = st.sockU || (st.sockU = new Float32Array(24)); sk.fill(0); const L = Array.isArray(WK.socks) ? WK.socks : []; for (let i = 0; i < 6; i++) { const q = L[i]; if (q && q.length >= 3) { sk[i * 4] = +q[0] || 0; sk[i * 4 + 1] = +q[1] || 0; sk[i * 4 + 2] = +q[2] || 0; sk[i * 4 + 3] = Math.max(0, Math.min(3, +q[3] || 0)); } else sk[i * 4 + 1] = 99; } gl.uniform4fv(gl.getUniformLocation(P.p, 'uSock[0]'), sk); }
-      root.VTHostSkin.last = { name, vp: Float32Array.from(vp), model: Float32Array.from(model), fit: Float32Array.from(st.fit), at: t, snap, box: M.bbox };   // DEC 11 THE OPENING: where the mask is (the tubes plug into it)
+      // The guest follows the two animated lip bones, including jaw motion.
+      // Retain the views once for this rig. Only the mask portrait reads them.
+      if(!st.lips)st.lips={at:[M.mouth.c[0], M.mouth.c[1], M.mouth.z],
+        upper:st.bones.subarray(B.upLip*16,B.upLip*16+16),lower:st.bones.subarray(B.loLip*16,B.loLip*16+16)};
+      root.VTHostSkin.last = { name, vp: Float32Array.from(vp), model: Float32Array.from(model), fit: Float32Array.from(st.fit), lips:st.lips, rim: st.rim, at: t, snap, box: M.bbox };   // DEC 11 THE OPENING: where the mask is (the tubes plug into it)
       const mo = root.VTHostSkin.morph || null;
       if (mo !== st.moRef) { st.moRef = mo; const a = st.p0.slice(); if (mo) for (let i = 0, n = a.length / 8; i < n; i++) { a[i * 8] += mo[i * 3]; a[i * 8 + 1] += mo[i * 3 + 1]; a[i * 8 + 2] += mo[i * 3 + 2]; } gl.bindBuffer(gl.ARRAY_BUFFER, st.pvb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a); }
       gl.bindVertexArray(st.vao); gl.drawElements(gl.TRIANGLES, st.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
@@ -570,5 +601,5 @@
     const pct = (a, p) => { if (!a || !a.length) return null; const s = a.slice().sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(3); };
     return { draw, snap, state: () => st.state, stats: () => ({ state: st.state, name, tris: st.n / 3, gpuMs: tq.avg === null ? (tq.ext ? 'pending' : 'no timer ext') : +tq.avg.toFixed(3), gpuP50: pct(tq.samples, 0.5), gpuP95: pct(tq.samples, 0.95), fit: st.fitS, ...st.dbg }) };
   }
-  root.VTHostSkin = { create, ARKIT, SHAPES, NAMES: ['conjure', 'neoncat', 'toxiccat'] };   // .override (pose by ARKit name), .debug (bone colours)
+  root.VTHostSkin = { create, program, rimOf, ARKIT, SHAPES, NAMES: ['conjure', 'neoncat', 'toxiccat'] };   // .override (pose by ARKit name), .debug (bone colours)
 })(typeof globalThis !== 'undefined' ? globalThis : self);

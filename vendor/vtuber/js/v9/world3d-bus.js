@@ -101,9 +101,13 @@
     const a = { t: 0, kick: 0, bass: 0, mids: 0, highs: 0, energy: 0, beat: 0, bar: 0, drop: false, bpm: 120,
       phase: 'intro', phaseT: 0, riser: 0, fft, face, hands, events: NONE,
       level: 0, hit: 0, kickAge: 99, dropAge: 99, build: 0, section: 0, beatN: 0, travel: 0, look: [0, 0], maskVisible: true };
+    let songAt = -Infinity, receivedAt;
+    // The simulation clock can be parked for minutes between worlds. The
+    // caller also supplies monotonic milliseconds for venue-specific expiry.
+    let giftAt, spectrumAt;
     let wall = 0;      // a clock of frames for what arrives between frames (the page's messages carry no time of the Mask's)
 
-    function event(e) {
+    function event(e, receivedMs) {
       if (!e || typeof e !== 'object' || typeof e.type !== 'string') return;
       const name = typeof e.name === 'string' ? e.name.slice(0, 40) : '';
       let out = null;
@@ -118,21 +122,32 @@
       else if (e.type === 'follow' || e.type === 'share') out = { type: e.type, name };
       else if (e.type === 'vote') out = { type: 'vote', choice: String(e.choice == null ? '' : e.choice).toLowerCase().slice(0, 12), name };
       else if (e.type === 'cmd') out = { type: 'cmd', cmd: String(e.cmd || '').toLowerCase().slice(0, 24), arg: String(e.arg || '').slice(0, 40), name };
+      if (out?.type==='gift')giftAt=receivedMs;
       if (out) push(out);
     }
     function push(ev) { if (ev && typeof ev === 'object' && typeof ev.type === 'string') { if (queue.length >= 32) queue.shift(); queue.push(ev); } }
-    function message(m) {
+    function message(m, receivedMs) {
       if (!m || typeof m !== 'object') return;
-      if (m.t === 'mask-event') event(m.e);
+      if (m.t==='mask-audio') {
+        // OBS keeps sending packets at zero. A connected source alone does
+        // not mean there is music. Do not turn a held effect into a song.
+        const active=!m.own&&(m.s==='pc'||m.s==='obs')&&Array.isArray(m.f)&&
+          Number.isFinite(m.f[6])&&m.f[6]>.016;
+        songAt=active?wall:-Infinity;
+        receivedAt=active?receivedMs:undefined;
+        if(m.own){rawAt=spectrumAt=-Infinity;return;}
+      }
+      if (m.t === 'mask-event') event(m.e,receivedMs);
       else if (m.t === 'v8-hands') { if (Array.isArray(m.hands)) setHands(m.hands.slice(0, 2), m.w && m.h ? m.w / m.h : 0.5625); }
-      else if (m.t === 'mask-audio' && Array.isArray(m.b) && m.b.length === NB) { for (let i = 0; i < NB; i++) raw[i] = clamp(num(Number(m.b[i]), 0) / 99, 0, 1); rawAt = wall; }
+      else if (m.t === 'mask-audio' && Array.isArray(m.b) && m.b.length === NB) { for (let i = 0; i < NB; i++) raw[i] = clamp(num(Number(m.b[i]), 0) / 99, 0, 1); rawAt = wall; spectrumAt=receivedMs; }
+      else if (m.t==='mask-audio')spectrumAt=-Infinity;
     }
     function setFace(bs, mat) { F.bs = bs || null; F.mat = mat || null; F.at = wall; F.seen = !!(bs || mat); }
     function setHands(list, aspect) { H.list = list; H.aspect = num(aspect, 0.5625); H.at = wall; H.fresh = true; }
     /** the spectrum's bands handed over directly (the tools): 32 numbers 0..1 */
     function bands(arr) { if (arr && arr.length === NB) { for (let i = 0; i < NB; i++) raw[i] = clamp(num(Number(arr[i]), 0), 0, 1); rawAt = wall; } }
 
-    function frame(t, e, hit, look) {
+    function frame(t, e, hit, look, venueMs) {
       t = num(t, 0); e = e || {}; if (!e.kick) e = Object.assign({ kick: new Float32Array(16).fill(99) }, e);
       let dt = lastT < 0 ? 0 : t - lastT; lastT = t; if (!(dt > 0) || dt > 0.5) dt = 0;
       wall += dt > 0 ? dt : 1 / 60;
@@ -150,6 +165,8 @@
       const hard = ph.step(t, e, st, dropNow, age, str), P = ph.state;
       if (hard && !dropNow) { st.dropAt = t; st.sect++; dropNow = true; }
       lastDropAt = st.dropAt;
+      a.music=wall-songAt<.45&&(venueMs===undefined||receivedAt===undefined||
+        (venueMs>=receivedAt&&venueMs-receivedAt<450));
       a.t = t; a.kick = clamp(pulse, 0, 1); a.bass = clamp(num(e.bass, 0.25), 0, 1); a.mids = clamp(num(e.mid, 0.3), 0, 1); a.highs = clamp(num(e.high, 0.2), 0, 1);
       a.level = clamp(num(e.level, 0.45), 0, 1); a.energy = clamp(num(st.rel, 0), 0, 1); a.hit = clamp(num(hit, 0), 0, 1);
       a.kickAge = Math.min(99, age); a.beat = clamp(age / period, 0, 1); a.beatN = st.beatN; a.bar = Math.floor(st.beatN / 4); a.bpm = bpmOk ? Math.round(60 / period) : 120;
@@ -157,7 +174,7 @@
       a.phase = P.phase; a.phaseT = Math.max(0, t - P.since); a.riser = clamp(P.riser, 0, 1);
       a.look[0] = clamp(num(look && look[0], 0), -1, 1); a.look[1] = clamp(num(look && look[1], 0), -1, 1);
       // the spectrum: the app's 32 bands when they are fresh; otherwise drawn from the three bands (so a world always has 32)
-      const live = wall - rawAt < 0.5;
+      const live = wall - rawAt < 0.5 && (venueMs===undefined||spectrumAt===undefined||venueMs-spectrumAt<500);
       if (live) { let top = 0; for (let i = 0; i < NB; i++) top = Math.max(top, raw[i]); rawTop = Math.max(rawTop * Math.exp(-dt / 8), top, 0.15); }
       for (let i = 0; i < NB; i++) {
         let v;
@@ -187,6 +204,9 @@
           if (s && Array.isArray(s.hands)) { hands.list = s.hands.filter((h) => h && h.on).map((h) => ({ side: h.side, x: num(h.x, 0), y: num(h.y, 0), size: num(h.size, 0), pose: h.pose || 'relaxed', k: num(h.k, 1), push: num(h.push, 0) })); hands.on = hands.list.length > 0; hands.events = Array.isArray(s.events) && s.events.length ? s.events.slice() : NONE; }
         } catch (err) { hands.on = false; }
       }
+      // The venue draws one accent for simultaneous gifts. Do not re-run a
+      // historical accent after coming back from a different background.
+      if(queue.length&&venueMs!==undefined&&venueMs-giftAt>1500)queue=queue.filter(e=>e.type!=='gift');
       a.events = queue.length ? queue : NONE; if (queue.length) queue = [];
       return a;
     }

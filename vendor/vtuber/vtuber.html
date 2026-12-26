@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>VTuber</title>
+<link rel="stylesheet" href="js/v9/rv27-setup.css">
+<script src="js/host28/show-defaults.js"></script>      <!-- SHOW 3.1: one-time "everything important already on" migration (rv31Defaults1). FIRST: before any store is read -->
+<script src="js/v9/phone-monitor.js"></script>
+<script src="js/v9/rv-phone-fit.js"></script>
+<script src="js/v9/rv27-setup.js"></script>
+<link rel="stylesheet" href="js/v9/rv27-rehearsal.css">
+<script src="js/v9/rv27-rehearse.js"></script><script src="js/v9/rv27-rehearsal-view.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <!-- The one page of the one-click VTuber. No request leaves this PC. System fonts only. -->
@@ -228,7 +235,7 @@
     <div id="camBox">
       <button class="plain switch" id="camMode"><span>Camera mode (your real face, effects only)</span><i></i></button>
       <div id="camAlign" hidden>
-        <p class="hint">Effects aim at your real face. Press Align: a thin outline shows on stream for 8 seconds. If it sits on your face, you are done. If not, move it.</p>
+        <p class="hint">Align shows small marks on stream for 8 seconds. Before going live, match them to your eyes, nose and mouth. The private calibration guide is in Show.</p>
         <div class="row" id="camAlignRow">
           <button class="opt" data-cam="show">Align</button><button class="opt" data-cam="left">Left</button><button class="opt" data-cam="right">Right</button><button class="opt" data-cam="up">Up</button><button class="opt" data-cam="down">Down</button>
           <button class="opt" data-cam="smaller">Smaller</button><button class="opt" data-cam="bigger">Bigger</button><button class="opt" data-cam="flip">Flip</button><button class="opt" data-cam="reset">Reset</button>
@@ -287,7 +294,7 @@
     <p class="hint" id="showFireHint">Your real face burns into the Mask, on the next beat. Press again to come back.</p>
   </div>
 
-  <!-- V9: the show sign (only while the Mask is picked): his own looping video or picture, green keyed out. js/v9-sign-card.js -->
+  <!-- One uploaded show sign for every picture. js/v9-sign-card.js -->
   <div class="card" id="signCard" hidden>
     <h2>Show sign</h2>
     <button class="plain switch" id="signOn" style="margin-top:0"><span>Show sign</span><i></i></button>
@@ -312,18 +319,26 @@
       <p class="hint">Takes the green tint off the edges of your sign.</p>
       <div class="field">Where it sits</div>
       <div class="place">
-        <div><canvas class="ovstage" id="signStage" width="324" height="576" aria-label="The picture. Drag your sign to move it."></canvas></div>
+        <div><canvas class="ovstage" id="signStage" tabindex="0" title="Drag to move. Arrow keys move 1 pixel. Shift moves 10." width="324" height="576" aria-label="The picture. Drag your sign to move it."></canvas></div>
         <div>
-          <p class="hint" style="margin-top:0">Drag the sign in the picture, or use the sliders. The dashed line is the part TikTok leaves free; the sign always stays inside it.</p>
+          <p class="hint" style="margin-top:0">Drag anywhere in the picture. The gold guide marks the clearest area for TikTok text.</p>
           <div class="field">Size <span id="signSizeVal"></span></div><input type="range" id="signSize" min="0.2" max="1" step="0.01" aria-label="Sign size">
-          <div class="field">Left - right <span id="signXVal"></span></div><input type="range" id="signX" min="-1" max="1" step="0.02" aria-label="Sign left - right">
-          <div class="field">Top - bottom <span id="signYVal"></span></div><input type="range" id="signY" min="0" max="1" step="0.01" aria-label="Sign top - bottom">
+          <div class="field">Left - right <span id="signXVal"></span></div><input type="range" id="signX" min="-1" max="1" step="0.001" aria-label="Sign left - right">
+          <div class="field">Top - bottom <span id="signYVal"></span></div><input type="range" id="signY" min="0" max="1" step="0.001" aria-label="Sign top - bottom">
+          <div class="rv-risk" id="signRisk" role="status"></div>
+          <div class="rv-place-tools"><button type="button" class="plain" id="signFit">Fit to TikTok</button><button type="button" class="plain" id="signArrange">Place sign</button></div>
         </div>
       </div>
       <button class="plain switch" id="signTrim"><span>Trim the empty green round the sign</span><i></i></button>
       <p class="hint" id="signTrimHint"></p>
       <button class="plain" id="signReset" style="margin-top:12px;width:100%">Reset: top centre, pure green, standard sliders</button>
     </div>
+  </div>
+
+  <div class="card" id="hypeBarCard">
+    <h2>Hype bar &amp; Now Playing</h2>
+    <select id="hypeBar" aria-label="Hype bar source" aria-describedby="hypeBarHint" style="width:100%"></select>
+    <p class="hint" id="hypeBarHint" role="status"></p>
   </div>
 
   <!-- V9: the live overlay (only while the Mask is picked): his overlay page in a frame. js/v9-sign-card.js -->
@@ -337,14 +352,16 @@
     <p class="stateline" id="overlayLine" data-state="wait"><i></i><span id="overlayLineText"></span></p>
     <div class="field">Where it sits</div>
     <div class="place">
-      <div><canvas class="ovstage" id="overlayStage" width="324" height="576" aria-label="The picture. Drag the live overlay to move it."></canvas></div>
+      <div><canvas class="ovstage" id="overlayStage" tabindex="0" title="Drag to move. Arrow keys move 1 pixel. Shift moves 10." width="324" height="576" aria-label="The picture. Drag the live overlay to move it."></canvas></div>
       <div>
         <p class="hint" id="overlayPlaceHint" style="margin-top:0"></p>
-        <div class="field">Left - right <span id="overlayXVal"></span></div><input type="range" id="overlayX" min="-1" max="1" step="0.02" aria-label="Live overlay left - right">
-        <div class="field">Top - bottom <span id="overlayYVal"></span></div><input type="range" id="overlayY" min="0" max="1" step="0.01" aria-label="Live overlay top - bottom">
+        <div class="field">Left - right <span id="overlayXVal"></span></div><input type="range" id="overlayX" min="-1" max="1" step="0.001" aria-label="Live overlay left - right">
+        <div class="field">Top - bottom <span id="overlayYVal"></span></div><input type="range" id="overlayY" min="0" max="1" step="0.001" aria-label="Live overlay top - bottom">
         <div class="field">Width <span id="overlayWVal"></span></div><input type="range" id="overlayW" min="0.3" max="1" step="0.01" aria-label="Live overlay width">
         <div class="field">Height <span id="overlayHVal"></span></div><input type="range" id="overlayH" min="80" max="1236" step="4" aria-label="Live overlay height">
         <div class="field">Page size <span id="overlayZoomVal"></span></div><input type="range" id="overlayZoom" min="0.25" max="1.5" step="0.01" aria-label="How big the page is drawn">
+          <label class="rv-whole"><input type="checkbox" id="overlayWhole"> Place the whole web page</label><div class="rv-risk" id="overlayRisk" role="status"></div>
+          <div class="rv-place-tools"><button type="button" class="plain" id="overlayFit">Fit to TikTok</button><button type="button" class="plain" id="overlayArrange">Arrange both</button></div>
       </div>
     </div>
     <button class="plain" id="overlayReset" style="margin-top:12px;width:100%">Reset: back to the standard place</button>
@@ -352,13 +369,13 @@
 
   <!-- V8: the puppet show (only while the Mask is picked). One plain sentence under every control. -->
   <div class="card" id="v8Card" hidden>
-    <h2>Puppet show</h2>
-    <button class="plain switch" id="v8On" style="margin-top:0"><span>Puppet show</span><i></i></button>
+    <h2>Mask tricks</h2>
+    <button class="plain switch" id="v8On" style="margin-top:0"><span>Mask tricks</span><i></i></button>
     <p class="hint" id="v8OnHint"></p>
     <!-- release A: the Mask eats the song at DONE / ADD TO AI RADIO on his site, or right now with EAT IT. Not tied to the switch above. -->
     <button id="v8Eat"><span>EAT IT</span><small>Ctrl + Alt + 8 from any window (LIVE Link)</small></button>
     <p id="v8EatLine" data-state="wait"><i></i><span id="v8EatText"></span></p>
-    <p class="hint">The Mask eats the song's cover when you press DONE or ADD TO AI RADIO on your site, chews on the beat, and spits your verdict as a word. EAT IT makes it eat now. This works with the Puppet show off.</p>
+    <p class="hint">The Mask eats the song's cover when you press DONE or ADD TO AI RADIO on your site, chews on the beat, and spits your verdict as a word. EAT IT makes it eat now. This works with Mask tricks off.</p>
     <div id="v8Body">
       <div class="field">Moves</div>
       <div class="moves" id="v8Moves"></div>
@@ -381,7 +398,7 @@
         <input id="v8OwnA" type="text" maxlength="100" placeholder="The answers, a comma between them: Yes, No" aria-label="The answers">
       </div>
       <p class="hint" id="v8VoteHint"></p>
-      <button class="plain switch" id="v8Rand"><span>Random votes every few minutes</span><i></i></button>
+      <button class="plain switch" id="v8Rand"><span>Surprise votes every few minutes</span><i></i></button>
       <p class="hint">A new vote by itself about every 4 minutes. Never during a boss fight.</p>
       <button class="plain switch" id="v8Chat"><span>Chat can trigger moves</span><i></i></button>
       <p class="hint">A viewer who types goo, fire, melt, crack or eat sets off that move: one every 12 seconds for the whole room, one a minute for each viewer. A gift sets off a bigger move.</p>
@@ -492,7 +509,7 @@
     <div class="row"><button class="plain" id="giftAdd">Add a gift by name</button><button class="plain" id="giftSave">Save</button><button class="plain" id="giftReset">Standard list</button></div>
     <p class="hint" id="giftsNote"></p>
     </div>
-    <button class="plain switch" id="eyes"><span>Eyes on camera</span><i></i></button>
+    <button class="plain switch" id="eyes"><span>Look at camera</span><i></i></button>
     <p class="hint" id="eyesHint">The eyes always look at your viewers, even when you look away. Blinks, winks and expressions are still yours.</p>
     <button class="plain switch" id="mirror"><span>Mirror (swap left and right)</span><i></i></button>
     <div hidden style="display:none"><button class="plain switch" id="hands"><span>Glowing line between your fingers</span><i></i></button></div>
@@ -504,9 +521,18 @@
   </details>
 </main>
 <iframe id="trk" src="tracking/tracker.html?embed=1" allow="display-capture; microphone" title="tracker" tabindex="-1" aria-hidden="true"></iframe>
+<script src="js/host28/installed.js"></script>
+<script src="js/host28/cast.js"></script>
+<script src="js/v9/host-colors.js"></script>
+<script src="js/v9/show-clock.js"></script>
+<script src="js/v9/timer-art.js"></script>
 <script src="js/logic.js"></script>
+<script src="js/v9/magic-auto.js"></script>      <!-- SHOW 3.1 MAGIC AUTO: the master switch (window.RVMagicAuto, event 'rv-magic-auto') -->
 <!-- the Mask: its message helpers, and the maths that makes his resting face from the two calm seconds (mask/*, only loaded) -->
 <script src="js/mask-wire.js"></script>
+<script src="js/face/one-euro.js"></script>
+<script src="js/face/face-fidelity.js"></script>
+<script src="js/host28/rest.js"></script>
 <script src="mask/face-topology.js"></script>
 <script src="mask/mask-core.js"></script>
 <!-- V8: the puppet show's own lists (the moves, the votes): pure logic, the show itself runs on the avatar page -->
@@ -519,7 +545,7 @@
 <!-- V9 COLOURS: the colour themes table (pure; the deck reads it) -->
 <script src="js/v9/theme.js"></script>
 <script src="js/showpack/seq.js"></script><script src="js/showpack/board.js"></script>      <!-- DEC 9 SHOW PACK: the SHOW card (OPENER, NEXT SONG, SCORE, DROP, CLIP, OUTRO + their keys and the key sheet). It docks into the one-screen board when that is in the build. ?showpack=0 = none of it -->
-<script src="js/v9/hand-powers.js"></script><script src="js/v9/hands-card.js"></script>      <!-- DEC 9 HANDS v2: the Hands card (its map goes to the avatar page in the avatar message) -->
+<script src="js/v9/rv27-log.js"></script><script src="js/v9/hand-powers.js"></script><script src="js/v9/hands-card.js"></script>      <!-- DEC 9 HANDS v2: the Hands card (its map goes to the avatar page in the avatar message) -->
 <script src="js/v9/camhands-card.js"></script>      <!-- DEC 9 CAMERA HANDS: the card with the five switches (album, visualizer, black hole, trails, fire); sends camHands in the avatar message -->
 <script src="js/v9/face-cam.js"></script><script src="js/v9/facecam-card.js"></script>      <!-- DEC 11 FACE CAM: the one button and its card; sends faceCam in the avatar message -->
 <script src="js/v9-journey-deck.js"></script>      <!-- V9 JOURNEY: the Journey pad and the three visuals' pads (its own row on the deck; mounts when the page is ready, so it need not follow the deck) -->
@@ -528,15 +554,80 @@
 <script src="js/v9/fx-tune.js"></script>
 <script src="js/v9-board.js"></script>
 <!-- SHOW TAB (Dec 11, show-ui): the SHOW button on the board + F9: health (fps meter, tracker + Reconnect), SAFE MODE, presets, mask / world pickers, hands, face, show moments; every button presses a control that is already here. ?showtab=0 = none of it -->
-<script src="js/v9/show-tab-logic.js"></script><script src="js/v9/show-tab.js"></script>
+<link rel="stylesheet" href="js/v9/rv27-view.css"><script src="js/v9/rv27-review.js"></script><script src="js/v9/rv27-view.js"></script><script src="js/v9/rv27-board.js"></script>
+<script src="js/v9/show-tab-logic.js"></script><script src="js/v9/hand-gestures.js"></script><script src="js/v9/rv-hand-modes.js"></script><script src="js/v9/rv27-fit.js"></script><script src="js/v9/show-tab.js"></script>
 <!-- V9 DECK 2: the deck brought together: six tabs (LIVE is the front page), the picture picker, the "on now" strip, the key sheet, Reset show. It loads here and starts once the deck below is built; it MOVES the deck's own buttons into the tabs (same ids, messages and keys). ?deck2=0 = the deck as it was. -->
 <script src="js/v9-deck2-logic.js"></script>
 <script src="js/v9-deck2.js"></script>
+<link rel="stylesheet" href="js/host28/dance-pads.css">
+<script src="js/host28/dance-pads.js"></script>
+<link rel="stylesheet" href="js/v9/host-accents.css">
+<link rel="stylesheet" href="js/v9/color-desk.css">
+<script src="js/v9/sign-palette.js"></script>
+<script src="js/v9/color-desk.js"></script>
+<script src="js/v9/scene-desk.js"></script>
+<script src="js/v9/card-desk.js"></script>
+<script src="js/v9/review-art.js"></script>
+<link rel="stylesheet" href="js/v9/timer-controls.css">
+<script src="js/v9/timer-controls.js"></script>
+<script src="js/v9/timer-desk.js"></script>
 <script src="js/vtuber.js"></script>
 <!-- V9 CONTROL DECK: the deck drives the controls above (the same messages, settings and keys); "Classic controls" shows them as they are -->
 <script src="js/v9-deck-logic.js"></script>
 <script src="js/v9-deck.js"></script>
 <!-- SMOOTH HANDS: the hand-tracking upgrade behind its switch (off by default); the switch sits under Mirror -->
 <script src="tracking/lib/smooth-switch.js"></script>
+<link rel="stylesheet" href="js/host28/live-desk.css">
+<script src="js/host28/portrait-monitor.js"></script>
+<link rel="stylesheet" href="js/host28/expression-desk.css">
+<script src="js/host28/expression-desk.js"></script>
+<script src="js/host28/desk-waveform.js"></script>
+<script src="js/v9/camera-frame.js"></script>
+<script src="js/v9/camera-open.js"></script>
+<link rel="stylesheet" href="js/host28/camera-desk.css">
+<script src="js/host28/camera-desk.js"></script>
+<link rel="stylesheet" href="js/host28/voice-desk.css">
+<script src="js/host28/voice-desk.js"></script>
+<link rel="stylesheet" href="js/host28/desk-care.css">
+<script src="js/host28/calib-scan.js"></script><script src="mask/face-canonical.js"></script><script src="js/host28/scan-look.js"></script>
+<script src="js/host28/show-identity.js"></script>
+<script src="js/host28/desk-care.js"></script>
+<script src="js/host28/pad-art.js"></script>
+<script src="js/host28/sound-shapes.js"></script>
+<script src="js/host28/mochi-voices.js"></script>
+<script src="js/host28/desk-instruments.js"></script>
+<script src="js/host28/buzzer-sound.js"></script>
+<script src="js/host28/buzzer-wait.js"></script>
+<link rel="stylesheet" href="js/host28/control-room.css">
+<script src="js/host28/worlds-panel.js"></script>
+<script src="js/host28/desk-banks.js"></script>      <!-- SHOW 3.1 DESK BANKS: every old-board control as a desk tile, show cue strip, Favourites, All controls search, How it works (window.RVDeskBanks) -->
+<script src="js/host28/control-room.js"></script>
+<script src="js/host28/review-actions.js"></script>
+<script src="js/host28/practice-sound.js"></script><script src="js/host28/review-practice.js"></script>
+<script src="js/host28/link-line.js"></script>
+<script src="js/host28/review-board.js"></script>
+<link rel="stylesheet" href="js/host28/spell-desk.css">
+<script src="js/v9/spell-trace.js"></script>
+<script src="js/host28/spell-demo.js"></script>
+<script src="js/host28/phone-rate.js"></script>
+<script src="js/host28/spell-desk.js"></script>
+<script src="js/host28/opening.js"></script><script src="js/host28/first-ready.js"></script><script src="js/host28/desk-help.js"></script><script src="js/host28/sound-grid.js"></script><script src="js/host28/look-camera.js"></script><script src="js/host28/desk-tour.js"></script><script src="js/host28/brand-emblem.js"></script><script src="js/host28/desk-hold.js"></script>      <!-- PLAYTEST 22: the turning gear and atom, and the held picture on the monitor -->
+<script src="js/host28/live-desk.js"></script>
+<script src="js/host28/freeze-log.js"></script><script src="js/host28/show-check.js"></script>      <!-- PLAYTEST 22: the freeze recorder and "Check my show" -->
+<script src="js/host28/desk-rescue.js"></script>      <!-- PLAYTEST 22 reconnect lane: "Bring LIVE Link back" and the Camera backup card -->
+<link rel="stylesheet" href="js/host28/perform-pads.css">
+<script src="js/mochi/mochi-mood.js"></script>
+<link rel="stylesheet" href="js/host28/face-desk.css">
+<script src="js/host28/face-desk.js"></script>
+<script src="js/host28/perform-pads.js"></script>      <!-- SHOW 3.1 PERFORM PADS: hand-effect / Mochi picture pads, worlds ON SCREEN / NEXT + Take, tier line (window.RVPerformPads) -->
+<link rel="stylesheet" href="js/host28/studio-perform.css">
+<link rel="stylesheet" href="js/host28/show-identity.css">
+<script src="js/host28/studio-perform.js"></script>      <!-- SHOW 3.1 STUDIO PERFORM: GPT's Perform layout in the Review frame; classic twin deck stays behind LAYOUT > Split (window.RVStudioPerform) -->
+<script src="js/host28/show-director.js"></script>      <!-- SHOW 3.1 SHOW DIRECTOR: "Run my show" (window.RVShowDirector). Fills #rvDirector in the desk footer; presses the deck's own controls -->
+<link rel="stylesheet" href="js/host28/stage-ui.css">      <!-- PLAYTEST 22 stage lane: finishing styles, last -->
+<script src="js/host28/watch-party.js"></script>      <!-- SHOW 3.1 WATCH PARTY: a video in the site console -> { t:'rv-watch' } to the stage (window.RVWatchParty). Show bank: Watch mode pad + Watch party switch -->
+<script src="js/v9/stage-wave.js"></script>      <!-- SHOW 3.1 WAVEFORM ON STREAM, desk half: the desk's decoded peaks + the site player's time -> { t:'rv-wave' } to the stage (window.RVStageWave). Switch on the Studio strip -->
+<script src="js/v9/show-banner.js"></script>      <!-- VIEWER BANNER, desk half: on or off, and the next song. Switch on the Studio strip -->
+
 </body>
 </html>

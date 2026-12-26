@@ -269,21 +269,71 @@
       } catch (e) { return null; }
       return sfxOut;
     }
+    // Busy particles can include hundreds of silent likes. Only guard the
+    // intervals of actual Web Audio cues, using the scheduler's own clock.
+    // In particular a paused context, silent warm-up and queued gifts have
+    // no bearing on whether the host's song is audible.
+    const playing = [];
+    function markSound(c, base, now) {
+      // Match the last source.stop() calls in mask/mask-sfx.js.
+      const length = c.kind === 'bang' ? .35 :
+        c.kind === 'boom' ? 1 + .35 * Math.sqrt(Math.max(.3, c.size || 1)) :
+        c.kind === 'charge' ? Math.max(.3, c.dur || 1) + .05 :
+        c.kind === 'whoosh' ? Math.max(.25, c.dur || .5) + .05 : 0;
+      if (!length) return;
+      let from = Math.max(now, base + c.t), to = from + length;
+      for (let i = playing.length - 1; i >= 0; --i) {
+        const p = playing[i];
+        if (p.to <= now) playing.splice(i, 1);
+        else if (p.from <= to && p.to >= from) {
+          from = Math.min(p.from, from); to = Math.max(p.to, to);
+          playing.splice(i, 1);
+        }
+      }
+      // The scheduler looks just 120 ms ahead. Even a barrage normally
+      // coalesces into one interval. Keep a hard limit on future entries.
+      if (playing.length >= 16) playing.shift();
+      playing.push({from, to});
+    }
+    function soundActive() {
+      if (!playing.length || !actx || actx.state !== 'running' || !sfxOut?.gain.value) return false;
+      const now = actx.currentTime;
+      for (let i = playing.length - 1; i >= 0; --i) {
+        const p = playing[i];
+        if (now >= p.to) playing.splice(i, 1);
+        else if (now >= p.from) return true;
+      }
+      return false;
+    }
     function sounds(t) {
       if (t < cueT - 1 || t > cueT + 1) cueT = t;                       // the clock jumped (a new page clock): start from here
       const cues = cur.fx.cuesBetween(cueT, t + 0.12);
       cueT = t + 0.12;
       if (!cues.length) return;
-      try { const out = audioOut(false); if (out) global.VTMaskSfx.schedule(actx, out, cues.map((c) => ({ t: c.t - t, kind: c.kind, size: c.size * 0.8, dur: c.dur })), actx.currentTime + 0.02); } catch (e) { /* silent */ }
+      try {
+        const out = audioOut(false);
+        if (!out) return;
+        const now = actx.currentTime, base = now + .02;
+        const batch = cues.map(c => ({ t: c.t - t, kind: c.kind, size: c.size * .8, dur: c.dur }));
+        global.VTMaskSfx.schedule(actx, out, batch, base);
+        for (const c of batch) markSound(c, base, now);
+      } catch (e) { /* silent */ }
     }
     function setSounds(on) { soundsOn = !!on; if (soundsOn && stats.warm && !O.noAudio) audioOut(true); }
 
+    function warmPrograms() {
+      return Promise.all([
+        rk.material.forceCompilationAsync(rk, { useInstances: true }),
+        QD.mesh.material.forceCompilationAsync(QD.mesh),
+        QT.mesh.material.forceCompilationAsync(QT.mesh),
+      ]);
+    }
     /** everything a gift needs for the first time, made now: the shaders on the graphics card, the buffers, the sound output */
     async function warm(hero) {
       try {
         // the three programs are built on the graphics card first (Babylon builds them in the background and SKIPS a mesh
         // whose program is not ready, so drawing at once would warm nothing) ...
-        await Promise.all([rk.material.forceCompilationAsync(rk, { useInstances: true }), QD.mesh.material.forceCompilationAsync(QD.mesh), QT.mesh.material.forceCompilationAsync(QT.mesh)]);
+        await warmPrograms();
         const h = per[hero.id] || attach(hero), w = Fx.create({ geo: h.geo });
         w.fire({ type: 'gift', coins: 100000, count: 1 }, 0); w.fire({ type: 'like', count: 5 }, 0.2); w.fire({ type: 'follow' }, 0.6);
         const keepCur = cur, keepS = sample, keepT = tNow, an = hero.anchor, c = new B.Vector3(an.x, an.eye, hero.nodes[hero.nodes.length - 1].getAbsolutePosition().z);
@@ -309,7 +359,9 @@
       if (soundsOn && !O.noAudio) audioOut(true);
       return stats.warm;
     }
-    return { attach, fire, begin, face, draw, warm, setMap, setSounds, stats, per, get sample() { return sample; }, get sounds() { return soundsOn; } };
+    // The Mask page hears a packet first, even while a native host is on.
+    global.VTMaskPage?.watchHeroSound?.(soundActive);
+    return { attach, fire, begin, face, draw, warm, warmPrograms, setMap, setSounds, soundActive, stats, per, get sample() { return sample; }, get sounds() { return soundsOn; } };
   }
   global.VTGifts3D = { create };
 })(typeof window !== 'undefined' ? window : globalThis);

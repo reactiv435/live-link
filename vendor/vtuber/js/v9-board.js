@@ -500,7 +500,7 @@
       { id: 'worlds', key: 'F2', pick: 'worlds', set: [['Galaxy', 'galaxyCard'], ['Visualizer', 'vizBox'], ['Shuffle', 'shuffleCard'], ['Framing', 'placeCard'], ['Camera line-up', 'camAlignRow'], ['Camera', 'camBox']] },
       { id: 'boss', key: 'F3', set: [['Gift turret', 'mslCard'], ['Puppet show + fight', 'v8Card']] },
       { id: 'chat', key: 'F4', set: [['Votes · roll call · chat moves', 'v8Card'], ['Gift reactions', 'gifts'], ['Gift sounds', 'giftSounds'], ['Show keys', 'v8KeysBox'], ['Try it', 'tries']] },
-      { id: 'show', key: 'F6', set: [['Mic', 'micDevice'], ['Mic level', 'dkMicSens'], ['Noise gate', 'dkMicGate'], ['Mic on / off', 'dkMicOn'], ['Opening + countdown', 'showCard'], ['Show sign', 'signCard'], ['Sign colour key', 'signKeyBox'], ['Live overlay', 'overlayCard']] },
+      { id: 'show', key: 'F6', set: [['Mic', 'micDevice'], ['Mic level', 'dkMicSens'], ['Noise gate', 'dkMicGate'], ['Mic on / off', 'dkMicOn'], ['Opening + countdown', 'showCard'], ['Hype bar & Now Playing', 'hypeBarCard'], ['Show sign', 'signCard'], ['Sign colour key', 'signKeyBox'], ['Live overlay', 'overlayCard']] },
       { id: 'sounds', key: 'F7' },
       { id: 'scenes', key: 'F8', title: 'Scenes' },
     ];
@@ -642,6 +642,8 @@
         for (const [title, id] of a.set) {
           const box = $(id); if (!box) continue;
           const f = mk('div', 'bdd-box'); const u = mk('u'); u.textContent = title; f.appendChild(u);
+          // Off-profile URL controls must stay unavailable in this mirror as well as the drawer.
+          if (id === 'overlayCard') mirrors.push(() => { f.hidden = box.hidden; });
           proxyAll(box, f); if (f.children.length > 1) grid2.appendChild(f);
         }
         st.appendChild(grid2); page.appendChild(st);
@@ -762,7 +764,10 @@
     function captureScene(name) {
       const sc = { name: name || 'Scene', at: Date.now(), rows: {}, sw: {}, vol: pref.vol, sound: '' };
       for (const id of SC_ROWS) { const r = $(id); if (!r) continue; const on = Array.from(r.children).find((c) => c.tagName === 'BUTTON' && litOf(c)); if (on) sc.rows[id] = dataOf(on); }
-      for (const id of SC_SW) { const e = $(id); if (e) sc.sw[id] = litOf(e); }
+      for (const id of SC_SW) {
+        if(id==='dkSignOn'&&window.location?.host==='127.0.0.1:8797')continue;
+        const e = $(id); if (e) sc.sw[id] = litOf(e);
+      }
       return sc;
     }
     function sameData(el, d) { const k = Object.keys(d); return k.length > 0 && k.every((x) => el.dataset[x] === d[x]); }
@@ -773,7 +778,11 @@
         const d = sc.rows && sc.rows[id]; if (!d) continue;
         steps.push(() => { const r = $(id); if (!r) return; const c = Array.from(r.children).find((x) => x.tagName === 'BUTTON' && sameData(x, d)); if (c && !litOf(c)) press(c); });
       }
-      for (const id of Object.keys(sc.sw || {})) steps.push(() => { const e = $(id); if (e && litOf(e) !== !!sc.sw[id]) press(e); });
+      // A saved background cannot silently switch an operator's sign on or off.
+      for (const id of Object.keys(sc.sw || {})) {
+        if(id==='dkSignOn'&&window.location?.host==='127.0.0.1:8797')continue;
+        steps.push(() => { const e = $(id); if (e && litOf(e) !== !!sc.sw[id]) press(e); });
+      }
       if (typeof sc.vol === 'number') { pref.vol = Math.max(0, Math.min(1, sc.vol)); volIn.value = String(Math.round(pref.vol * 100)); volOut.textContent = volIn.value; savePref(); }
       if (sc.sound) steps.push(() => playSfx(sc.sound));
       // one deck press per 70 ms: each one settles (the deck re-renders) before the next
@@ -873,6 +882,12 @@
       guard('power', () => { const p = $('dkPower'); C(power, 'bd-lit', litOf(p)); T(power.firstChild, litOf(p) ? 'ON' : 'OFF'); power.disabled = offOf(p); A(power, 'title', offOf(p) ? whyOf(p) : 'Avatar on / off (Space)'); });
       guard('chars', () => { for (const b of chars.children) { const d = document.querySelector('#dkChars [data-c="' + b.dataset.c + '"]'); C(b, 'bd-lit', litOf(d)); b.disabled = offOf(d); } });
       guard('pads', () => { for (const p of pads) { const el = $(p.src); const off = offOf(el); p.b.disabled = off; C(p.b, 'bd-lit', litOf(el, p.rule)); A(p.b, 'title', off ? (whyOf(el) || p.why || 'Not available right now.') : (el && el.title) || p.label); sub(p.b.querySelector('small'), el ? (p.rule === 'shown' ? (litOf(el, 'shown') ? 'on screen' : 'hidden') : subOf(el)) : 'not in this build'); } });
+      guard('link-card', () => {
+        const src=$('dkRollcall'),button=$('bdRollcall');
+        if (!button||src?.dataset.automatic!=='true')return;
+        const label=src.querySelector('.dk-rct b')?.textContent||'Link QR';
+        T(button.querySelector('b'),label);A(button,'aria-label',label);
+      });
       for (const m of mirrors) guard('mirror', m);
       guard('now', () => {
         for (const [b, which] of [[nowLook, 'looks'], [nowWorld, 'worlds']]) {

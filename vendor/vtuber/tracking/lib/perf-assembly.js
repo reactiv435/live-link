@@ -24,7 +24,11 @@
   function assemble({ seq, at, fps, sent, face, bodyPart, staleMs = 600 }) {
     let body = null;
     let hands = { l: null, r: null };
-    if (bodyPart && at - bodyPart.at <= staleMs) {
+    // A faster body worker can legitimately lead the face capture. Neither
+    // a future body nor one that expired in the queue is current at send.
+    // Older callers that omit sent retain the face-relative age check.
+    if (bodyPart && Number.isFinite(bodyPart.at) && at - bodyPart.at <= staleMs &&
+        (sent === undefined || (Number.isFinite(sent) && bodyPart.at <= sent && sent - bodyPart.at <= staleMs))) {
       const bAt = r1(bodyPart.at);
       if (bodyPart.body) body = { ...bodyPart.body, at: bAt };
       const h = bodyPart.hands;

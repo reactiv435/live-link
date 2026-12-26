@@ -15,7 +15,9 @@ const DEFAULTS = {
   max_likes_per_push: 500,
   max_events_per_push: 200,
 };
+const CLOCK_MAX_TRIP_MS = 3000;         // a config answer slower than this is no clock: half the trip is only a guess
 const CONFIG_EVERY_MS = 60000;          // pick up username / enabled / target changes
+const CONFIG_RETRY_FLOOR_MS = 5000;     // 3.1: the cap on a config Retry-After never asks sooner than this
 const CONFIG_WATCH_SITE_MS = 15000;     // TikTok is live but the site show isn't on yet: notice it starting quickly
 const CONFIG_WAITING_MS = 10000;        // while waiting for Approve
 // A token refresh that reached the site but whose answer was lost leaves the app on the previous token, which the
@@ -75,6 +77,7 @@ class Controller extends EventEmitter {
     this.batcher = new LikeBatcher();
     this.cfg = null;
     this.clockOffset = 0;
+    this.clockTrip = Infinity;               // how long the answer behind clockOffset took
     this.timers = { config: null, push: null, status: null, tpm: null, refresh: null };
     this.refreshRetryMs = opts.refreshRetryMs || REFRESH_RETRY_MS;
     this.retrySteps = opts.retryStepsMs || RETRY_STEPS_MS;
@@ -198,6 +201,7 @@ class Controller extends EventEmitter {
   stop() {
     this.stopped = true;
     this.epoch++;
+    this.emit('avatar-config', null);
     for (const k of Object.keys(this.timers)) { this.clearTimeout(this.timers[k]); this.timers[k] = null; }
     this.clearTimeout(this._renderTimer); this._renderTimer = null;
     this.inFlight = null;
@@ -262,7 +266,14 @@ class Controller extends EventEmitter {
   }
 
   async pair(code) {
+    const ep = this.epoch, request = this.pairRequest = {};
     const res = await this.api.pair(code, this.deviceName, this.appVersion);   // throws ApiError with a code
+    if (ep !== this.epoch || request !== this.pairRequest) {
+      throw new ApiError(409, 'pair_superseded', 'Pairing changed while this request was pending.');
+    }
+    // The old socket, queued frames and retries must be retired before a
+    // new device token can authorize anything. A failed pair leaves them alone.
+    if (this.cfg || this.s.deviceId || this.link.running || this.refreshing) this._retirePairing();
     this.store.setToken(res.device_token);
     this.s.deviceId = res.device_id || null;
     this.s.hostName = res.host_display_name || null;
@@ -272,14 +283,24 @@ class Controller extends EventEmitter {
     return res;
   }
 
-  unpair() {
+  _retirePairing() {
     this.stop();
-    this.store.setToken(null);
     this.cfg = null;
+    this.cfgSeen = false;
     this.batcher = new LikeBatcher();
+    this.inFlightMeta = null;
+    this.tapWindow.length = 0;
+    this.giftBy.clear();
     this.pausedForSite = false;
     this.lastStatusKey = '';
-    Object.assign(this.s, { deviceId: null, hostName: null, tiktokUsername: null, verified: false, enabled: false, siteLive: false, target: null, taps: freshTaps(), siteError: null, pushRejected: null });
+    Object.assign(this.s, { deviceId: null, hostName: null, tiktokUsername: null, verified: false, enabled: false,
+      siteLive: false, target: null, taps: freshTaps(), gifts:freshGifts(), giftsEnabled:false, lastSession:null,
+      dashboardUrl:null, nextShowAt:null, siteError: null, pushRejected: null });
+  }
+
+  unpair() {
+    this._retirePairing();
+    this.store.setToken(null);
     this.stopped = false;
     this._setPhase('unpaired');
   }
@@ -463,6 +484,21 @@ class Controller extends EventEmitter {
 
   getState() { return JSON.parse(JSON.stringify(this.s)); }
 
+  // A test can keep the local camera and chat alive. It cannot look up
+  // viewers, link an account, open a roll call, or award participation.
+  // A recoverable disconnect can retain the same host's in-memory work.
+  // Only a confirmed LIVE is permitted to perform I/O.
+  viewerRoom(retain = false) {
+    const s = this.s, tk = this.link.state;
+    if (this.stopped || s.phase !== 'ready' || s.dryRun || s.paused || !s.enabled || !s.verified ||
+        !this.link.running || this.link.streamEnded || tk?.wrongOwner || tk?.errorKind === 'wrong_room') return null;
+    const owner = String(s.tiktokUsername || '').trim().replace(/^@/, '').toLowerCase();
+    if (!owner || owner !== this.link.username || typeof tk?.roomId !== 'string' || !/^[1-9][0-9]{0,31}$/.test(tk.roomId)) return null;
+    const retry = tk.status==='error' && ['timeout','rate-limit','blocked','error'].includes(tk.errorKind);
+    if (tk.status === 'live' || (retain && (retry || tk.status === 'reconnecting' || tk.status === 'connecting'))) return tk.roomId;
+    return null;
+  }
+
   // ---------------------------------------------------------------- site calls
   async _refreshToken() {
     const ep = this.epoch;
@@ -509,25 +545,53 @@ class Controller extends EventEmitter {
   async _loadConfig() {
     this.clearTimeout(this.timers.config);
     if (this.stopped || !this.store.getToken()) return;
-    const ep = this.epoch;
+    let ep = this.epoch;
+    // Wake, an explicit refresh and the regular poll may overlap. An older
+    // answer cannot switch the host back after a newer one was applied.
+    const request = this.configRequest = {};
     if (this.refreshing) await this.refreshing;          // never call with a token the refresh is rotating
-    if (ep !== this.epoch || this.stopped || !this.store.getToken()) return;
-    const t0 = this.now();
+    if (ep !== this.epoch || request !== this.configRequest || this.stopped || !this.store.getToken()) return;
+    const t0 = this.now(), sent = this.mono();
     try {
       const cfg = await this.api.config(this.platform, this.arch);
-      if (ep !== this.epoch) return;
+      if (ep !== this.epoch || request !== this.configRequest) return;
       if (typeof cfg.tiktok_verified !== 'boolean') throw new ApiError(0, 'network', 'The site sent an incomplete config.');
+      if (this.cfg?.host_id && cfg.host_id && this.cfg.host_id !== cfg.host_id) {
+        // The site reassigned the paired device. Keep that device, retire
+        // the previous host's socket and queued work before applying cfg.
+        const device = this.s.deviceId;
+        this._retirePairing();
+        this.s.deviceId = device;
+        this.stopped = false;
+        ep = this.epoch;
+      }
       const t1 = this.now();
       const st = Date.parse(cfg.server_time);
-      if (Number.isFinite(st)) this.clockOffset = st - Math.round((t0 + t1) / 2);
-      this.cfg = { ...DEFAULTS, ...cfg };
+      const trip = this.mono() - sent;
+      if (Number.isFinite(st) && (trip <= CLOCK_MAX_TRIP_MS || trip < this.clockTrip)) { this.clockOffset = st - Math.round((t0 + t1) / 2); this.clockTrip = trip; }
+      // The reserved cast is a short lease, never a reusable config value.
+      // Only a fresh authenticated answer can renew it. Reapplying preferences
+      // or receiving unrelated status, tap or token responses cannot.
+      const { avatar_access, ...settings } = cfg;
+      this.cfg = { ...DEFAULTS, ...settings };
       this._siteOk();
       this.configRetryStep = 0;
       if (['starting', 'pending_approval', 'suspended'].includes(this.s.phase)) this._setPhase('ready');
       this._applyConfig();
+      if (ep !== this.epoch || request !== this.configRequest || this.stopped) return;
+      this.emit('avatar-config', avatar_access, Math.max(this.mono() - sent, this.now() - t0));
       this._scheduleConfig(this._configEvery());
     } catch (e) {
-      if (ep !== this.epoch) return;
+      if (ep !== this.epoch || request !== this.configRequest) return;
+      // 3.1: say WHY there is no answer. Only 401 and 403 are the site refusing this device: avatar-access.js drops
+      // the lease at once. Everything else (no reply, a timeout, a bad body, 5xx, and a stray 400 / 404 / 408 / 409 /
+      // 429 from a gateway or a redeploy) is not an answer about the cast: a still-valid lease rides it out until its
+      // own deadline, and no longer. A refusal the site names (suspended, revoked, disabled, unverified) still ends
+      // the lease at once through the phase / state change in _handleApiError below, whatever its status.
+      // Status only: no body, token or message is passed on.
+      const status = Number(e && e.status) || 0;
+      const transient = !(e instanceof ApiError) || (status !== 401 && status !== 403);
+      this.emit('avatar-config', null, undefined, { isNetwork: transient, status });
       this._handleApiError(e, 'config');
       if (!this.stopped && this.store.getToken() && this.s.phase !== 'revoked') {
         const wait = this.s.phase === 'pending_approval' ? CONFIG_WAITING_MS
@@ -635,7 +699,6 @@ class Controller extends EventEmitter {
       dry_run: !!this.s.dryRun,
       tiktok_room_id: String(room),
       events,
-      status: this._statusBody(false),
     };
     // No like total yet: a gifts-only push (the site skips all room-total logic when session_total is absent).
     if (sessionTotal !== null) {
@@ -656,6 +719,7 @@ class Controller extends EventEmitter {
     const ep = this.epoch;
     this.lastPushAt = this.mono();
     try {
+      body.status = this._pushStatus(body.tiktok_room_id);
       const res = await this.api.push(body);
       if (ep !== this.epoch) return;
       const meta = this.inFlightMeta || {};
@@ -669,10 +733,7 @@ class Controller extends EventEmitter {
         this.giftsPerPush = Math.min(50, this.giftsPerPush * 2);
         this.giftPushesOk = 0;
       }
-      if (!body.dry_run) {             // the site only files the status riding in a REAL push
-        this.lastStatusAt = this.mono();
-        this.lastStatusKey = this._statusKey();
-      }
+      this._notePushStatus(body);
       const sameRoom = String(body.tiktok_room_id) === String(this.batcher.roomId);
       if (sameRoom) {
         this.batcher.markSent(body.session_total, body.rebaseline, meta.gen);
@@ -685,12 +746,19 @@ class Controller extends EventEmitter {
       if (typeof res.gifts_enabled === 'boolean') this.s.giftsEnabled = res.gifts_enabled;
       if (!body.dry_run) this._creditGifts(body.tiktok_room_id, Number(res.gift_taps) || 0);
       this.s.taps.lastPushAt = new Date(this.now()).toISOString();
-      if ('target' in res) this.s.target = res.target || null;
+      if (sameRoom && 'target' in res) this.s.target = res.target || null;
       if (this.cfg && res.next_push_ms) this.cfg.push_interval_ms = Math.max(1000, Number(res.next_push_ms));
       this._render();
       if (this.batcher.hasNews() || this.s.taps.deferred > 0) this._pushSoon();
     } catch (e) {
       if (ep !== this.epoch) return;
+      // An old room's refusal must never rebase the new room's taps,
+      // discard its gifts or pause its feed.
+      if (body.tiktok_room_id !== this.batcher.roomId && (e?.code==='stale_room' || e?.code==='not_live')) {
+        this.inFlight = this.inFlightMeta = null;
+        this._pushSoon();
+        return;
+      }
       if (e instanceof ApiError && e.code === 'validation') { this._pushRefused(e, body); return; }
       if (e instanceof ApiError && e.status >= 500 && this._poisonCheck(e, body)) return;
       const kept = this._handleApiError(e, 'push');
@@ -830,15 +898,17 @@ class Controller extends EventEmitter {
       if (!body) {
         const chunk = takeGiftChunk(pending, chunkMax);
         body = { batch_id: crypto.randomUUID(), dry_run: dryRun, tiktok_room_id: roomId,
-          events: first && total ? total.events : [], status: this._statusBody(false) };
+          events: first && total ? total.events : [] };
         if (needTotal) body.session_total = total.sessionTotal;
         if (chunk.length) body.gifts = chunk;
         if (!body.gifts && body.session_total === undefined) return;
       }
       try {
+        body.status = this._pushStatus(roomId);
         const r = await this.api.push(body);
         if (ep !== this.epoch) return;
         if (!body.dry_run) {
+          this._notePushStatus(body);
           const acc = Number(r.accepted) || 0;
           this.s.taps.accepted += acc; this._creditLastSession(roomId, acc);
           this._creditGifts(roomId, Number(r.gift_taps) || 0);
@@ -880,12 +950,30 @@ class Controller extends EventEmitter {
   _sleep(ms) { return new Promise((r) => this.setTimeout(r, ms)); }
 
   _retryDelay(e, which) {
-    if (e && e.retryAfterMs) return Math.max(2000, e.retryAfterMs);
+    if (e && e.retryAfterMs) {
+      const wait = Math.max(2000, e.retryAfterMs);
+      if (which !== 'config') return wait;
+      // 3.1: a long Retry-After must not carry the next config poll past the regular poll, or past a cast lease that
+      // is still running (avatar-access.js sets avatarLeaseMs): never later than min(60 s, half of what is left of
+      // the lease), and never sooner than 5 s because of this cap.
+      let cap = CONFIG_EVERY_MS, left = 0;
+      try { left = Number(this.avatarLeaseMs && this.avatarLeaseMs()) || 0; } catch { left = 0; }
+      if (left > 0) cap = Math.min(cap, left / 2);
+      return Math.min(wait, Math.max(CONFIG_RETRY_FLOOR_MS, Math.floor(cap)));
+    }
     const key = which === 'push' ? 'pushRetryStep' : 'configRetryStep';
     return this.retrySteps[Math.min(this[key]++, this.retrySteps.length - 1)];
   }
 
   // ---------------------------------------------------------------- status
+  _pushStatus(roomId) {
+    // The site associates embedded status with the batch's room, including
+    // delayed retries and final gift drains. Never attach a different LIVE's
+    // heartbeat to that room. Preserve the exact original credit batch.
+    const status = this._statusBody(false);
+    if (roomId !== this.viewerRoom()) status.tiktok_live = false;
+    return status;
+  }
   _statusBody(withTotal = true) {
     const tk = this.s.tiktok;
     const body = {
@@ -898,12 +986,24 @@ class Controller extends EventEmitter {
     };
     if (this.s.signedIn !== null) body.tiktok_signed_in = this.s.signedIn;   // 2.1.0 (older sites ignore it)
     if (withTotal) {
-      body.tiktok_room_id = tk.roomId ? String(tk.roomId) : (this.batcher.roomId || null);
-      body.session_total = this.batcher.sessionTotal;
+      // Keep the dashboard's real connection signal in Test mode without
+      // publishing a room heartbeat that could qualify for viewer XP.
+      body.tiktok_room_id = this.s.dryRun ? null : (tk.roomId ? String(tk.roomId) : (tk.status === 'live' ? null : this.batcher.roomId || null));
+      body.session_total = body.tiktok_room_id ? this.batcher.sessionTotal : null;
     }
     return body;
   }
-  _statusKey() { const b = this._statusBody(false); return `${b.connected}|${b.tiktok_live}|${this.s.tiktok.roomId}|${b.last_error || ''}|${b.reason || ''}|${b.tiktok_signed_in}`; }
+  _statusKey(b = this._statusBody(false), room = this.s.dryRun ? null : this.s.tiktok.roomId) {
+    return `${b.connected}|${b.tiktok_live}|${room}|${b.last_error || ''}|${b.reason || ''}|${b.tiktok_signed_in}`;
+  }
+  _notePushStatus(body) {
+    if (body.dry_run || !body.status) return;
+    // The old room's last batch can finish after a new room is already live.
+    // Only acknowledge the heartbeat actually sent. Correct it if it is stale.
+    this.lastStatusAt = this.mono();
+    this.lastStatusKey = this._statusKey(body.status, body.tiktok_room_id);
+    if (this.lastStatusKey !== this._statusKey()) this._statusSoon();
+  }
 
   // While LIVE and not recording: "<why> (<code>)", like the other last_error sentences.
   _recordingError() {
@@ -929,11 +1029,15 @@ class Controller extends EventEmitter {
   // Status rides inside each push; a separate call goes out only when the state changes or after 60 s without one.
   _statusSoon() {
     if (this._statusBackoff) return;                 // a failed status call is waiting out its backoff
-    this.clearTimeout(this.timers.status);
     if (this.stopped || this.s.phase !== 'ready' || !this.store.getToken()) return;
-    const every = (this.cfg && this.cfg.status_interval_ms) || DEFAULTS.status_interval_ms;
+    const every = Math.min(40000, (this.cfg && this.cfg.status_interval_ms) || DEFAULTS.status_interval_ms);   // 3.1: the site's LIVE window is 90 s
     const changed = this._statusKey() !== this.lastStatusKey;
-    const wait = changed ? 1500 : Math.max(1000, this.lastStatusAt + every - this.mono());
+    const now = this.mono(), wait = changed ? 1500 : Math.max(1000, this.lastStatusAt + every - now);
+    // Viewer-count changes can be faster than 1.5 seconds. Never postpone
+    // the first LIVE heartbeat or the next refresh on a busy show.
+    if (this.timers.status != null && this._statusDue <= now + wait) return;
+    this.clearTimeout(this.timers.status);
+    this._statusDue = now + wait;
     this.timers.status = this.setTimeout(() => this._sendStatus(), wait);
   }
 
@@ -941,7 +1045,7 @@ class Controller extends EventEmitter {
     this.timers.status = null;
     this._statusBackoff = false;
     if (this.stopped || this.s.phase !== 'ready') return;
-    const every = (this.cfg && this.cfg.status_interval_ms) || DEFAULTS.status_interval_ms;
+    const every = Math.min(40000, (this.cfg && this.cfg.status_interval_ms) || DEFAULTS.status_interval_ms);   // 3.1: the site's LIVE window is 90 s
     if (this._statusKey() === this.lastStatusKey && this.mono() - this.lastStatusAt < every - 500) { this._statusSoon(); return; }
     const ep = this.epoch;
     // 2.1.0: remember what THIS call says. A change while it is in flight (the LIVE drops, the host signs in) must
@@ -1078,8 +1182,8 @@ class Controller extends EventEmitter {
     if (tk.errorKind === 'not_found') return { short: `TikTok can't find @${u}.`,
       long: `TikTok can't find @${u}. If your TikTok username changed, update it on your dashboard (LIVE Link tab). LIVE Link checks again every few minutes.` };
     if (tk.errorKind === 'wrong_room') return tk.wrongOwner
-      ? { short: 'The pasted LIVE belongs to another account.', long: `The LIVE link you pasted belongs to @${tk.wrongOwner}, not @${u}, so it was not used. Paste the link to your own LIVE.` }
-      : { short: "Couldn't confirm the pasted LIVE is yours.", long: `TikTok didn't say who owns the LIVE you pasted, so LIVE Link couldn't confirm it's @${u}'s and didn't use it. It keeps trying the normal way.` };
+      ? { short: 'This LIVE belongs to another account.', long: `TikTok returned another account. LIVE Link will look up @${u} again.` }
+      : { short: "Couldn't confirm this LIVE is yours.", long: `LIVE Link will look up @${u} again. You can also paste your own LIVE link in Settings.` };
     if (!this._siteFine()) return { short: "Can't reach TikTok. Check this computer's internet.", long: "Can't reach TikTok. Check this computer's internet; LIVE Link keeps trying by itself." };
     if (tk.errorKind === 'timeout') return { short: "TikTok isn't answering (your internet works).", long: "TikTok isn't answering right now (your internet works). LIVE Link keeps trying by itself." };
     return { short: "TikTok didn't let LIVE Link in this time (your internet works).", long: "TikTok didn't let LIVE Link connect this time (your internet works). It keeps trying by itself." };

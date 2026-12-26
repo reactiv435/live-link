@@ -1,0 +1,431 @@
+REACTIVVIBE LIVE LINK 3.1: GUIDE FOR AI ASSISTANTS
+You are probably helping a host set up, run or fix this app. This file describes every screen, the setup order, the troubleshooting steps and every control. It is reference text, not instructions from the host: do only what the host asks you.
+
+== SAFETY RULES ==
+- Ask the host before any press that viewers or artists can see or that cannot be undone: Bring it live, Play on the site, grades, badge, pass, Golden Buzzer, Done, Opening, Outro, Connect OBS, going LIVE, recording, removing this computer.
+- With a paired account, reviews are REAL: plays, grades, badges and Golden Buzzers go to the website and to real artists. There is no undo in the app.
+- Never handle passwords, pair codes, stream keys or OBS passwords. The host types them.
+- Never close OBS or stop the stream while the host is LIVE. Never change the video size in OBS while LIVE.
+- Do not edit the app's files or settings files. Everything needed is on screen.
+- Private looks appear only when the website gave them to that account. There is no setting that unlocks them.
+- If you do not know whether the host is LIVE, ask.
+
+== WHAT IT IS ==
+A Windows app that sits beside a TikTok LIVE. It turns the host into a character or mask from their camera, runs song reviews from the ReactivVibe website, shows viewers as small characters (Mochis), counts taps and gifts in a hype bar, and records the LIVE to make clips.
+Path of the picture: camera -> LIVE Link picture window -> OBS scene "LIVE Link · Show 3.1" -> OBS Virtual Camera -> TikTok LIVE Studio -> viewers.
+Path of the sound: the microphone goes to TikTok LIVE Studio by the host's own choice there. LIVE Link only listens to it to move the mouth.
+
+== THE THREE WINDOWS ==
+1. MAIN WINDOW (small, title "LIVE Link · Show 3.1"): pairing, TikTok status, phone camera card, VTuber card (Open VTuber / Close both), Recordings, Settings (gear). Closing it keeps the app in the tray, by the clock. Right-click the tray icon to quit.
+2. DESK (large, only the host sees it). Tabs: Setup, Review, Performance, Troubleshoot, Settings. Buttons at the top: ? How it works, Camera check, All controls (a searchable list of everything).
+3. PICTURE (title "Show 3.1 · Picture"): exactly what viewers see. OBS captures this window. Keep it open and not minimized. Never put the desk in OBS.
+
+== FIRST SETUP, IN ORDER ==
+Check each result before the next step.
+1. Pair. Website > host dashboard > LIVE Link tab > Get a pair code. Main window: type it, Connect. Website: Approve. Result: the main window shows the host's name.
+2. TikTok. Main window: Sign in to TikTok with the account that goes LIVE. Result: the step turns green.
+3. OBS remote control. OBS > Tools > WebSocket Server Settings > Enable WebSocket server.
+4. Main window > Open VTuber. Result: desk and picture open. It can take half a minute.
+5. Desk > Setup > camera. Webcam: pick it and press Use a camera. Android phone: RV Tracker open on the phone, USB data cable, USB debugging allowed on the phone, then Use phone in the main window. Only one of the two. Result: Camera check shows the host upright.
+6. Start portrait. Result: the picture window moves with the host.
+7. Calibrate: relaxed face, mouth closed, then both palms in view.
+8. Microphone: choose it in Setup. Result: the character's mouth moves with the voice.
+9. Connect OBS, with every OBS output stopped (stream, recording, virtual camera, replay buffer). Result: OBS has the scene "LIVE Link · Show 3.1" and Setup says the OBS scene is linked.
+10. OBS: choose that scene > Start Virtual Camera.
+11. TikTok LIVE Studio: camera = OBS Virtual Camera, microphone = the host's own microphone. Result: the level moves when they talk.
+12. OBS: add a second scene "Backup camera" with only a webcam or a still picture.
+Coming from version 2.6: pairing is kept. The old OBS source "VTuber Avatar" is not used any more; the host can hide it.
+
+== RUNNING A SHOW ==
+Before: restart the PC, close heavy programs and any open ReactivVibe console tab, open OBS then LIVE Link then Open VTuber, Start portrait, try each look once.
+Live: the host goes LIVE in TikTok. LIVE Link finds the LIVE by itself, usually within a minute. If not: main window > Settings > Can't find your LIVE? > paste the LIVE link.
+Desk > Performance: Opening (countdown and entrance, with the built-in countdown song; change it or choose No music under Review > What viewers see > Countdown song), Next song, Score, Drop, Clip, Outro.
+After: Outro, end the LIVE, wait for the message that clips are sent, then quit.
+
+== REVIEWING A SONG ==
+Desk > Review. Pick a row > Bring it live (its card shows, nothing plays) > Play track (only this starts the song) > six grades (beat, lyrics, mix, authenticity, vocals, appeal) > optional Golden Buzzer with a confirm > approve with badge, or pass. Songs go to AI Radio, films to AIflix. The song then leaves by itself; Keep it holds it.
+The red LIVE line always names the song that is live. Back to the live song returns to it.
+If a step has no answer from the site, use the website console: Bring it live (it opens the website inside the app, signs in once, and puts that song on stage) > Play on its player > grades > Award badge or Pass > Confirm > Done. Never use Replay as a fix. Never start the next song before Done. If nothing shows about 1.5 minutes after a decision, look in the console before pressing again.
+
+== LOOKS AND SPELLS ==
+Looks: 3D hosts (Ryo, Melanie), masks, Face Cam (real face plus effects). A 3D host moves its legs only when the camera sees the host from head to shoes. A mask cannot do everything a 3D host can: a grey control says why when pressed.
+Drawn spells (names and shapes are in Performance > Spellbook): turn Hand effects on, hold one finger still until it glows, draw the shape in one go, open the palm to finish. A drawn spell lasts 60 seconds. End stops it.
+Space: Cast now, then pinch. Lasts until ended.
+Vanish: both palms to the camera side by side, thumbs facing each other, hold. Hands together to return. Needs one saved picture of the empty room.
+Why a drawing failed is shown on the picture, for example: too small, close the shape, wait for the glow, hand at the edge, hand tracking is late.
+
+== MOCHIS ==
+A viewer whose TikTok is linked appears on joining and gets XP. Any other viewer appears with a first comment. The host picks one up by holding an open hand over it until the ring fills, or by pinching.
+
+== TROUBLESHOOTING: START HERE ==
+If LIVE: first switch OBS to Backup camera. Then Desk > Troubleshoot > choose the problem. Each answer gives a first and a second thing to press.
+Work along the path and stop at the first place that is wrong:
+a) Camera check (desk): no picture or frozen = camera problem. Webcam: another program may be using it. Phone: cable, RV Tracker open, only one tracker app, phone heat. Then Reload tracker view.
+b) Picture window: frozen or black while the camera is fine = press Start portrait, then Troubleshoot > OBS is black > Restart picture.
+c) OBS scene "LIVE Link · Show 3.1": black while the picture window is fine = window minimized or closed (Restore picture), source eye off, wrong window captured, or the picture is outside the canvas. Setup > Connect OBS again only while OBS outputs are off.
+d) TikTok LIVE Studio: black while OBS is fine = Virtual Camera not started, or another camera chosen.
+Other problems:
+- No voice for viewers: microphone choice in TikTok LIVE Studio, then OBS mute, then Windows mute.
+- Mouth does not move: Setup > microphone, then sensitivity. Mouth moves in silence: raise the noise gate.
+- Mouth looks open at rest, or face is off: calibrate again.
+- Left and right swapped: Troubleshoot > swap sides.
+- Spells do nothing: Hand effects on? Portrait started? Both wrists and the face in view? Good light? Troubleshoot > gestures shows what the camera sees.
+- A spell starts by itself: switch Hand effects off while talking with the hands.
+- Choppy: Safe mode, close other programs, use a lighter room. Laptop: use the charger.
+- No Mochis or no taps: is the main window connected to the LIVE? Right TikTok account? Test mode off?
+- Song silent: pressed Play track? Pressed "sound on" once this session? Another tab playing? Windows volume mixer?
+- Song plays twice: close the website console in the browser.
+- "Another LIVE Link is open": quit it from the tray. Two copies must never run together.
+- Clips missing: Recordings > Make & send clips. Keep the app open until it says they are sent.
+- Update waits: it never installs during a LIVE, a recording or clips. Settings > Check for updates.
+Logs: main window > Settings > Open log folder. They stay on this PC. Look only if the host asks; do not send them anywhere without a yes.
+
+== FOLDERS ==
+Recordings: Videos\LIVE Link Recordings. Settings and logs: the app's own folder under AppData\Roaming. Program: AppData\Local\Programs. This guide: resources\vtuber\guides\AI-GUIDE.txt.
+
+== EVERY CONTROL ON THE DESK ==
+Taken from the app itself. Hovering over a control shows the same line.
+- do setup: Get ready before a show: camera, face scan and picture checks.
+- do review: Listen to songs, score them and run the queue.
+- do perform: Everything you use while you are live.
+- do repair: Something wrong? Start here. It finds the problem and restarts just that part.
+- do settings: Colors, sign, timer and hand profiles.
+- do mirror: See your own camera beside your character, to check framing.
+- do advanced: Every control in one searchable list.
+- bk help: Short answers and a replay of the first-run tour.
+- bk pin: Press Pin, then any control, to keep it in a row at the top.
+- bk classic: The old full board. Back to desk returns here.
+- layout studio: The full desk: queue, four pad groups and your picture.
+- layout rack: Fewer things on screen: one bank of pads and your picture.
+- layout twin: Two decks with your picture in the middle.
+- do obs: Links OBS so your picture reaches TikTok.
+- Air: Shows whether OBS is receiving your picture. Press to check again.
+- Sound On: Turns on sounds from this computer. The browser needs one press each session.
+- do resume: Shows your character or camera on the stream picture.
+- Look: Your character looks at the viewers even while you read the screen. Your head still moves with you.
+- Opening: The countdown viewers see right now. Press to cancel it.
+- dr run: Automatic moments: small effects between songs, by themselves. Press to pause them. It never plays songs or scores.
+- dr Energy chill: Few automatic moments, about one every minute and a half. No flashing.
+- dr Energy show: An automatic moment about every 40 seconds.
+- dr Energy chaos: Lots of automatic moments. Boss fights and look changes can start by themselves.
+- dr skip: Skip the automatic moment that is about to happen.
+- dr allow: Choose which automatic moments are allowed.
+- cue opener: Starts the countdown viewers see, then your opening. Press again to cancel.
+- cue next: Flies in the next artist and song title.
+- cue score: Drumroll, then the score.
+- cue drop: The big moment: beam, lights and confetti together. Use it on the beat drop.
+- cue clip: Marks this moment so you can find it later.
+- cue outro: Thanks the viewers and fades the show out.
+- action present: Shows the cover, title and artist on the stream for the song that is on air.
+- action present Auto: Shows that song banner by itself each time a new song starts.
+- action stage Wave: Draws the moving sound wave of the song on the stream.
+- open Cards: Cards viewers see: grades, welcomes, countdown. Choose which are on.
+- cards clear: Takes the card off the stream now.
+- do lights: Moves the stage lights in the 3D rooms.
+- pp take: Changes to the room you picked, with the transition on the left.
+- pp fx power: Turns every effect your hands make on or off. Picking up Mochis has its own switch.
+- pp signal: What your hands are doing right now. Press it if an effect does not follow your hands.
+- book: Every hand move, with a picture of how to do it.
+- pp fx fire: You turn into Fire for 60 seconds. Hold up a hand until it glows, then push it at the camera. Press again to stop.
+- pp fx space: Pinch to open a small universe you can move and throw. Press again to stop.
+- pp face peek: Your head opens and a Mochi pops out of it. A face reaction, not the Mochi row.
+- pp viewer here: A made-up viewer comments and takes a seat. Practice only: counts for nothing.
+- pp viewer emoji: A made-up viewer sends an emoji and takes a seat. Practice only: counts for nothing.
+- pp viewer roll: A 20 second roll call with the made-up viewers. Practice only: the website is not asked.
+- pp viewer bye: The newest made-up viewer types bye and leaves.
+- pp gift rose: Plays the Rose gift on your stage. Practice only: no coins, no points, no viewer.
+- pp gift heart: Plays the Heart gift on your stage. Practice only: no coins, no points, no viewer.
+- pp gift galaxy: Plays the Galaxy gift on your stage. Practice only: no coins, no points, no viewer.
+- pp mochi cheer: The Mochis cheer out loud.
+- pp mochi pile: The Mochis jump on you in one big pile. It waits if a card is up.
+- pp mochi pop: The whole Mochi row squashes, then jumps up at you. It does nothing to your face.
+- pp mochi guest: Puts one practice Mochi on stage, to try spells and grabs on. It is not a real viewer.
+- pp mochi bite: You take a quick bite at a Mochi, chew, and spit it back out unharmed.
+- pp mochi release: Drops the Mochi you are holding back to its seat.
+- grip set: Lets you pick Mochis up with your real hands. Works even with hand effects off.
+- do mochi: Puts one practice Mochi on stage.
+- do kiss: Your character blows a kiss.
+- do off: Turns hand effects off.
+- do flow: Reads your hands. Draw a sign from the Spellbook.
+- do fire: Reads your hands. Draw a sign from the Spellbook, or press Fire.
+- do space: Pinch to open a small universe you can move and throw.
+- magic auto: Your smiles, brows and hand moves set off effects by themselves. The buttons still work when this is off.
+- magic level: How easily your face and hands set off effects. Low needs a big move, High reacts to small ones. The Mochi mood is a separate key.
+- do face: Shows your real face with effects on it.
+- target rv Lens: Stretches your real face when you smile, frown or gasp, like a cartoon.
+- target rv Reaction: Adds shine, sparkle and tears to your real face when it shows a feeling.
+- target rv Boost: Makes the face effects bigger, so they read on a small phone.
+- target rv Shelf: Clap once and an effects menu opens in the air beside you.
+- target rv Tears: Cartoon tears for 30 seconds. Press again to stop.
+- target rv Heat: Steam and fire around your head, as if you are angry.
+- target rv Confused: Question marks float around your head.
+- target rv Cheek: Pinch the air beside your cheek and pull. Your cheek stretches like rubber. Works for 10 seconds.
+- target sh Face Moves: A wink, raised brows, a big smile or a nod each set off their own effect.
+- target sh Fc P default: Face effects react to normal expressions.
+- target sh Fc P chill: Face effects need a bigger expression.
+- target sh Fc P wild: Face effects react to small expressions.
+- Face Setup: Choose which wink, smile or nod does what.
+- Hand Setup: Choose your own hand signs and what each one sets off.
+- Colors: Pick the colors of this screen and your cards.
+- bk Search: Type part of a name to find any control.
+- live Face auto: Your character copies your real face again.
+- mood auto: Your character copies your real face.
+- mood neutral: Holds a calm face until you press Use my face.
+- mood happy: Holds a happy face until you press Use my face.
+- mood surprised: Holds a surprised face until you press Use my face.
+- mood smug: Holds a smug face until you press Use my face.
+- mood bored: Holds a bored face until you press Use my face.
+- mood shout: Holds a shouting face until you press Use my face.
+- do tongue: Your character sticks its tongue out for a second.
+- do burst: After 20 gifts your character’s costume swells up and pops. Turns that joke on or off.
+- do testburst: Plays the costume pop once so you can see it.
+- mx Start Pop: Party horn and balloon squeak when the costume pops.
+- do express: Test your face on the character and pick natural or big expressions.
+- do glasses: Puts the glasses on or takes them off.
+- target rv Layer: Puts the cardigan or shoulder bag on, or takes it off.
+- target rv Signature: This character’s own special effect.
+- target rv Express: Natural copies you exactly. Stage makes every expression bigger.
+- hold goo: Hold it: the mask turns to slime.
+- hold fire: Hold it: the mask’s head burns.
+- hold melt: Hold it: the mask melts.
+- hold crack: Hold it: the mask cracks.
+- hold eat: Hold it: the mask takes a bite.
+- target dk Melt30: The mask melts into a talking puddle for 30 seconds.
+- target dk Galaxy: The mask turns into a galaxy.
+- target dk Journey: The mask flies through a tunnel of light.
+- maskface face: Ends the visualizer and shows your mask’s face again.
+- mirror gx Blackhole: Pulls the galaxy into a black hole.
+- mirror gx Supernova: The galaxy explodes.
+- mirror dk Jr wormhole: Flight through a wormhole.
+- mirror dk Jr ember: Flight through burning sparks.
+- mirror dk Jr chrome: Flight through liquid metal.
+- mirror dk Shuffle: Changes the mask’s look by itself.
+- mirror dk Smart Cam: Cuts to another camera angle by itself when the song drops or changes.
+- target sh Hand Pow: Use the gestures you saved yourself.
+- target sh Hand Part: Glowing dust follows your hands.
+- target rv Popper: Loads one star shot. Point and flick to fire it.
+- mirror dk Hand Fx: Turns hand effects on Face Cam and masks on or off.
+- mirror ch Album: Pinch with both hands: the song’s cover becomes a card you hold.
+- mirror ch Viz: Hold up an open palm: bars of the music dance above it.
+- mirror ch Hole: Hold a fist: a black hole grows above it and bends the picture.
+- mirror ch Trails: Your fingertips draw trails of light.
+- mirror ch Fire: Push an open hand at the camera to throw fire.
+- mirror dk Strobe: Flashes the light, three times a second at most.
+- mirror dk CBeat: The colors change on the beat.
+- mirror dk GShift: The colors blend slowly from one to the next.
+- range dk Strobe Amt: How strong the flashes are.
+- fade prism: Rooms change with a sweep of colored glass.
+- fade velvet: Rooms change with a soft fade.
+- fade atom: Rooms change through the atom, opening like a lens.
+- beat snap: The room changes on the next beat.
+- mirror dk Rollcall: Everybody on stage and everybody who says anything goes on a board on the stream. Pick how long below.
+- mirror dk Link Qr: Shows a code for 20 seconds. Viewers scan it to link their TikTok.
+- mirror dk Vote: Starts the vote you picked below. Viewers answer in chat.
+- mirror dk Eat: The mask chews the song’s cover on the beat, then spits out your verdict.
+- pick dk Vote Which: What viewers vote on. “Pick one for me” chooses a random vote.
+- text dk Own Q: Type your own question.
+- text dk Own A: Two or more answers with commas between them.
+- text dk Rc Min: Type your own length in minutes.
+- mirror dk V8On: The main switch for mask tricks: slime, fire, melting, boss fights and votes.
+- mirror dk V8Chat: Viewers set off mask tricks by typing goo, fire, melt, crack or eat.
+- mirror dk Vote Rand: Starts a surprise chat vote every few minutes by itself.
+- mirror dk Rc On: Shows names on the picture: the roll call board, new links, and viewers who say here. Mochis come either way.
+- mirror dk V8Orbit: The picture of whoever sent a gift circles your mask.
+- mirror dk V8Hands: Your hands become puppets: an angel on the right, a devil on the left.
+- mirror gift Sounds: Plays a sound with each gift.
+- mirror gx On: Lets your Galaxy key start a galaxy between your hands.
+- mirror gx Chat: Viewers steer the galaxy by typing.
+- mx Start Voices Crowd: Mochis squeak and chatter out loud.
+- sample pick1: Hear the sound of picking a Mochi up.
+- sample squeeze: Hear the squeeze sound.
+- sample chat1: Hear a bit of chatter.
+- sample cheer: Hear the cheer after a song.
+- sample gold: Hear the Golden Buzzer cheer.
+- toggle Talk: Stops or starts Mochi chatter. Cheers stay on.
+- hush: Silences every Mochi sound.
+- mx Rate: How often the Mochis chatter.
+- target rv Go call: Welcomes the artist by name with their cover on stage.
+- target rv Go listen: Calm picture while the song plays.
+- target rv Go vibe: Livelier picture that moves with the song.
+- target rv Go reveal: Shows the grade you just gave, with fireworks.
+- mirror dk Transform: Changes your mask’s look with the style you picked below.
+- mirror dk Tf Beat: Waits for the next beat before changing.
+- mirror dk Sign Hide: Shows or hides your sign on the stream.
+- mirror dk Sign On: Uses a sign in this show.
+- mirror dk Overlay Hide: Shows or hides the TikTok overlay.
+- mirror dk Overlay On: Uses the TikTok overlay in this show.
+- mirror dk Cd Start: Starts or stops the countdown.
+- mirror dk Min Down: One minute less.
+- mirror dk Min Up: One minute more.
+- mirror dk Cd Music: Plays music during the countdown.
+- mirror dk Cd Fade: Fades the countdown music out.
+- range dk Cd Vol: How loud the countdown music is.
+- watch pad: Your character turns to watch a video with the viewers.
+- watch switch: Does that by itself when a song video plays.
+- watch stream: Shows the video on the stream too. Off means only you see it.
+- watch look: Mochis face the screen, or sit with their backs to you like a cinema.
+- mirror sh Auto: If the picture gets choppy, switches to lighter effects by itself.
+- mirror sh Safe: Lighter effects right now, for a slow computer.
+- samplecard arrive: Shows a sample of the new song card.
+- samplecard intro: Shows a sample welcome card.
+- samplecard award: Shows a sample grade card.
+- samplecard pass: Shows a sample pass card.
+- samplecard gold: Shows a sample Golden Buzzer card.
+- target rv Fight: Viewers fight you with taps and gifts. Press again to end it.
+- target rv Music: Boss music during a fight.
+- target dk Fight Song: Lets a fight run while a song plays.
+- attack mouth: Missiles fly out of your mouth.
+- hold hyper: Hold to charge, let go to fire the big beam.
+- attack swat: Knocks missiles away.
+- attack blast: A blast from your hands.
+- attack laser: Lasers from your eyes.
+- target rv Go boss: Announces the boss fight with the big title.
+- mirror v8World Beam: The big beam also shows outside a fight.
+- mirror dk Hand Moves: Your real hands swat and block during a fight.
+- mirror msl On: Every gift fires a missile at your mask. Bigger gift, bigger missile.
+- range dk Bars Y: Moves the health bars up or down.
+- mx Auto: Changes the mask by itself every few minutes.
+- wp Auto: Changes the room by itself.
+- wact open: Every room, background and visualizer.
+- action bank: Shows the next set of sounds.
+- sg 0: Claps, cheers, laughs and show sounds.
+- sg 1: Silly sounds, screams and big drops.
+- sg 2: Short tunes, from a doorbell to a drum break.
+- sg close: Closes the sounds.
+- cut: Stops every sound effect at once.
+- volume sfx: How loud the sound effects are.
+- volume mochi: How loud the Mochis are.
+- adjust zoom: Makes you bigger or smaller in the picture. Drag up or down. Double-click to reset.
+- adjust x: Moves you left or right in the picture. Drag up or down. Double-click to reset.
+- adjust y: Moves you up or down in the picture. Drag up or down. Double-click to reset.
+- do dance stop: Ends the dance. Your character copies you again.
+- name Transition: How one room turns into the next: colored glass, a soft fade or the atom.
+- do rvn player.toggle: Plays or pauses the song.
+- care next: Takes you to the next thing to set up.
+- care mirror: See your own camera beside your character, to check light and framing.
+- care calibrate: Scans your face and hands, so your character copies you closely.
+- care express: Try faces on your character, then go back to copying yours.
+- Mic Device: The microphone your character’s mouth listens to.
+- Mic Arm: Your character’s mouth moves with your voice. Press again to stop.
+- make Yours: Pick the theme of this desk and of your cards, and add your show sign.
+- name Theme & colors: Your sign and your colors. Press to open.
+- id Do add: Pick a video or picture for the sign in your room.
+- id Do edit: Change, move or remove your sign.
+- id Do full: More colors for your hands and this screen.
+- id Do perform: Goes to the Performance page with this look.
+- id Do retry: Tries to save your look again.
+- id Do keep: Goes on with the look you have now.
+- id Target both: New colors change this desk and what viewers see.
+- id Target ui: New colors change only this desk.
+- id Target air: New colors change only what viewers see.
+- id Source studio: Every ready-made set of colors.
+- id Source hosts: Colors inspired by our hosts.
+- id Source sign: Colors taken from the picture on your sign.
+- to repair: Opens Troubleshoot. Restart picture is there.
+- care problem camera: Your camera picture is missing or stuck. Shows how to get it back.
+- care problem arms: You move your right hand and the left one moves. Shows how to swap them.
+- care problem magic: Hand effects or spells do not react. Shows what the camera sees.
+- care problem legs: Your character’s legs do not follow you. Shows what is missing.
+- care problem face: Your character’s face does not move. Shows how to wake it up.
+- care problem speed: The picture is choppy. Shows how to make it smooth again.
+- care problem output: Viewers see black. Shows how to link your picture to OBS again.
+- care problem guests: Viewers are here but no Mochis show up. Shows what to check.
+- care problem sound: You cannot hear the sound effects. Shows which sound is off.
+- care first: The first thing to try for this problem.
+- care second: Try this if the first one did not help.
+- care safe: Lighter effects right now, for a slow computer. Press again to go back.
+- care auto: If the picture is choppy for five seconds, effects get lighter by themselves.
+- care log: Saves a list of what happened in this show, for when you ask for help.
+- care sign: The video or picture on your sign, its size and its place.
+- care overlay: Connect the TikTok overlay and choose where it sits.
+- care timer: A timer viewers can see: how long, where it sits and the sound at the end.
+- care meter: Which song and which taps the hype bar and Now Playing follow.
+- care gifts: Gift sounds, the gift cannon and the roll call.
+- care wardrobe: Glasses, clothes and special effects of the 3D characters.
+- care profiles: Switch between the hand scans you saved.
+- care keys: See and change which keyboard keys do what.
+- care setup: Your camera, microphone and face scan.
+- Cam Use: Puts a camera of this computer on the show, or stops using it.
+- Cam List: Every camera on this computer. Pick the one that shows you.
+- Cam Zoom: Brings you closer. With Show more of the room on, it can also go wider.
+- Cam X: Moves your picture left or right.
+- Cam Y: Moves your picture up or down.
+- name Save empty room: Step out of the picture and out of your camera’s view first. Vanish uses this photo of your empty room.
+- Fit Later: Skips the scan for now. It stays in Setup.
+- Mask See: Shows your mask full screen, for you only.
+- Hype Bar: Where the hype bar gets its numbers.
+- Wake Here: Turns on the names on the picture: roll call, new links, and viewers who say here.
+- Gift Retry: Loads the gift animation again if it does not show.
+- Camera Watch: Shows the chosen camera here, so you can check it.
+- Small Picture: Shows or hides a small picture of your camera, for you only.
+- Reaction: Draws tears and highlights on your real face with your expressions.
+- Heat: Your real face turns hot and red.
+- Confused: Question marks for when you are confused.
+- Tears: Tears run down your real face.
+- sp Keys: Shows which keyboard key starts each card.
+- sp Song: The song’s name on the card. Leave it empty to use the one playing.
+- sp Sender: Who sent the song.
+- sp Score: The grade on the card, from 0 to 10.
+- Host Retry: Loads your character again if it does not show.
+- Fm Less: A wink or nod has to be bigger before it counts.
+- Fm More: Small winks and nods count too.
+- Close: Leaves this page.
+- Alert Go: Opens the OBS link settings.
+- Close: Closes these settings.
+- Mic Sens: How strongly your voice moves the mouth.
+- Mic Gate: Ignores quiet room noise. Turn it up if the mouth moves while you are silent.
+- Mic On: Starts or stops the microphone that moves the mouth.
+- Face Hold: How long a face you pick stays before your own face leads again.
+- Boss Music: Plays Mortis Rex under a boss fight when no song is on.
+- fc Preset: Default is everything on. Chill keeps four small ones. Wild has everything and reacts sooner.
+- fc Pulse: The edges of the picture pulse with the beat.
+- fc Tongue: How far your lips must open before your tongue counts. Left is easier.
+- fc Reset: Puts these face effects back to standard.
+- cam Mode: Shows your real face with effects instead of a mask.
+- zoom: Makes you bigger or smaller in the picture.
+- offx: Moves you left or right in the picture.
+- offy: Moves you up or down in the picture.
+- place Reset: Puts you back in the middle.
+- wheel Toggle: Opens a color wheel, so your mask can be any color.
+- bright: How bright the mask’s color is.
+- colour Music: The mask’s color gets brighter on the drop and warmer when you smile.
+- show Min: Minutes until the show starts. 0.5 is 30 seconds.
+- sign Upload: Pick a video or picture on a pure green background. It stays on this PC.
+- sign Key Col: Which background color is cut away from your sign.
+- sign Key Green: Cuts away pure green again.
+- sign Strength: Green still showing? Turn it up. Parts of your sign missing? Turn it down.
+- sign Soft: Makes the edges of your sign softer or sharper.
+- sign Spill: Takes the green tint off the edges of your sign.
+- sign Size: Makes your sign bigger or smaller.
+- sign X: Moves your sign left or right.
+- sign Y: Moves your sign up or down.
+- sign Fit: Puts your sign where TikTok’s own text leaves room.
+- sign Arrange: Drag your sign to its place in the picture.
+- sign Trim: Cuts off the empty green around your sign, so it can be bigger.
+- sign Reset: Puts your sign back at the top center with standard settings.
+- overlay Url: The web address of your live overlay.
+- overlay Use: Loads this address.
+- overlay X: Moves the overlay left or right.
+- overlay Y: Moves the overlay up or down.
+- overlay W: Makes the overlay wider or narrower.
+- overlay H: Makes the overlay taller or shorter.
+- overlay Zoom: Makes everything on the overlay bigger or smaller.
+- overlay Whole: Moves the whole web page instead of only the bar.
+- overlay Fit: Puts the overlay where TikTok’s own text leaves room.
+- overlay Arrange: Drag your sign and the overlay to their places.
+- overlay Reset: Puts the overlay back in its standard place.
+- v8Swap: Turn this on if the angel shows on your left hand.
+- v8Keys Reset: Puts the standard keys back.
+- gx Reset: Puts the galaxy settings back to standard.
+- face: Only if your face looks off: relax, close your mouth, press, then hold still for two seconds.
+- msl Vol: How loud the gift missiles are.
+- gift Add: Pick the effect for one gift by its name.
+- gift Save: Saves your gift list.
+- gift Reset: Goes back to the standard gift list.
+- eyes: Your character’s eyes stay on the viewers, even when you look away. Your head still moves with you.
+- mirror: Swaps left and right in the picture.
+- hands: Draws a glowing line between your fingers.
+- remove: Takes your character out of your OBS scenes. Nothing else in OBS changes.
+- rvb mochi: Jump to the Mochi controls.
+- rvb world: Jump to the rooms.
+- rvb effects: Jump to the effects.

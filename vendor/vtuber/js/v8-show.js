@@ -138,6 +138,27 @@
     };
   }
 
+  // ---------------------------------------------------------------- one fight, whoever draws it
+  // Dec 25: the Mask, Face Cam and the hosts each have a director of their own. When the host changes look in a fight, the old
+  // one is simply not stepped any more, and the fight was gone without a word. Now the next one that is drawn takes it over.
+  // Switched on by the show page (js/host28/host-boss.js); elsewhere every director is on its own, as before.
+  const FIGHT = { carry: false, owner: null, seenAt: 0, clock: () => (globalThis.performance || Date).now() };
+  const GONE_MS = 150, PAUSE_MS = 2000, WAIT_MS = 60000;      // not drawn any more; a break worth stopping the fight's clock for; longer = it ends with its result
+  const fightWaiting = () => !!(FIGHT.carry && FIGHT.owner && FIGHT.owner.phase !== 'idle' && FIGHT.clock() - FIGHT.seenAt > GONE_MS);
+  function carryFight(boss, t) {
+    const o = FIGHT.owner, gap = FIGHT.clock() - FIGHT.seenAt;
+    if (o && (o === boss ? boss.phase !== 'idle' && gap > PAUSE_MS : gap > GONE_MS)) {
+      const live = boss.takeOver(o.handOff(), t);
+      FIGHT.owner = boss;
+      if (live && gap > WAIT_MS) boss.settle(t);
+    }
+    if (boss.phase !== 'idle' && (FIGHT.owner === boss || !FIGHT.owner || FIGHT.owner.phase === 'idle')) {
+      if (FIGHT.owner && FIGHT.owner !== boss) boss.takeOver(FIGHT.owner.handOff(), t);
+      FIGHT.owner = boss;
+    }
+    if (FIGHT.owner === boss) FIGHT.seenAt = FIGHT.clock();
+  }
+
   // ---------------------------------------------------------------- the director
   function create({ mask, engines = {}, bsNames = [], seed = 20261120, pictureOf = null, bossParams = null, voteSeconds = 0 } = {}) {
     const E = engines;
@@ -287,7 +308,8 @@
       if (type === 'song-next') return askSongNext(t);
       if (type === 'rate' || type === 'verdict' || type === 'predict' || type === 'trivia') def = POOL.draw(type, votes.rnd);
       else if (type === 'genre') {
-        const g = S.show && S.show.song && S.show.song.genre;
+        const current = freshShow(t);
+        const g = current?.onAir && current.song?.genre;
         def = (g && POOL.genreGuess(g, votes.rnd)) || POOL.draw('predict', votes.rnd, (d) => /genre/i.test(d.id + ' ' + d.question));
       } else if (/^pick-(world|look|power)$/.test(type)) {
         const what = type.slice(5), opts = pickOptions(what);
@@ -414,6 +436,15 @@
 
     // ---- LIVE Link's show state
     function setShow(s, t) {
+      if (S.show && (!s || (s.context && s.context.serial !== S.show.context?.serial))) {
+        // A new host, unavailable feed or confirmed replay cannot inherit a
+        // pending verdict, cover or the previous performance's dedup keys.
+        if (S.songId) S.acts.push({do:'songOff'});
+        if (S.eat && !S.eat.said) mask.gulp?.();
+        S.songId = S.lastId = S.eat = null;
+        S.showN = 0; S.scoreKey = ''; S.finSeen.length = 0;
+        S.songs.clear(); S.eaten.clear(); S.owed.clear();
+      }
       if (!s || typeof s !== 'object') { S.show = null; return; }
       S.show = s; S.showAt = t;
       // a finish that is already there in the very first state this page sees is not news (the page was loaded again
@@ -510,7 +541,12 @@
       // his grade for the song that just ENDED (LIVE Link: onAir false, the song and a score, sent for 10 s): shown once
       if (!id && on && s && !s.onAir && s.song && s.score !== null && s.score !== undefined && !s.grade) { const k = idOf(s.song) + '|' + s.score; if (k !== S.scoreKey) { S.scoreKey = k; mask.score(s.score); } }
       // the hype rank: LIVE Link's 0..6 (0 = nothing yet, 1 = Warming Up ... 6 = MYTHIC) -> the Mask's -1..5; each further MYTHIC (`mythic` counts the EXTRA ones: 0 at 8,000, 1 at 16,000 ...) = a flare
-      const rank = s && s.onAir && on ? clamp((s.hype ? s.hype.rank : 0) - 1, -1, 5) : -1, mythic = s && s.hype ? s.hype.mythic || 0 : 0;
+      // Preserve a finished grade even while an updated link is waiting for
+      // a confirmed play. Older feeds have no explicit playback state.
+      const rankLive = s && s.onAir && on &&
+        (s.context?.playState === undefined || s.context.playState === 'open') &&
+        s.song?.playback?.playing !== false && !s.song?.playerOnly;
+      const rank = rankLive ? clamp((s.hype ? s.hype.rank : 0) - 1, -1, 5) : -1, mythic = rankLive && s.hype ? s.hype.mythic || 0 : 0;
       const wasMythic = S.hypeRank === 5;
       if (rank !== S.hypeRank) { S.hypeRank = rank; mask.setHype(rank, 0); }
       if (rank === 5 && wasMythic && mythic > S.mythic) mask.hypePlus();
@@ -593,6 +629,7 @@
       }
       // the fight
       if (boss) {
+        if (FIGHT.carry && on) carryFight(boss, t);
         if (!on && fightOn()) boss.stop(t);
         boss.setDuringSong(S.cfg.fightSong);                             // V9: "Fights during music" (on = a song neither stops a fight nor ends one)
         boss.setSongPlaying(song, t);                                    // off: a song going on air ends a fight cleanly (the engine: the fuller bar wins, the top 3 show)
@@ -603,12 +640,14 @@
         { const Y = S.hy; if (Y.at !== null) { if ((boss.phase !== 'fight' && !freeHyper()) || faceHidden()) { Y.at = null; Y.charge = 0; } else { Y.charge = clamp((t - Y.at) / HYPER_TIME, 0, 1); if (Y.charge >= 1 && (Y.auto || t - Y.at >= HYPER_TIME + HYPER_HOLD)) fireHyper(1, t); } } }
         const bs = noCrowd(boss.step(t, a)); S.bs = bs;
         bs.v9 = { cam: S.cfg.cam, song: song, charge: S.hm.charge, charging: S.hm.charging, src: S.hm.src, firedAge: t - S.hm.firedAt, power: S.hm.power, swatAge: t - S.hm.swatAt, hyper: { free: freeHyper() || (S.hy.free === true && boss.phase === 'idle'), world: S.cfg.cam !== true && S.cfg.worldBeam === true, charge: S.hy.at !== null ? S.hy.charge : 0, charging: S.hy.at !== null, firedAge: t - S.hy.firedAt, power: S.hy.power, fizzleAge: t - S.hy.fizzleAt }, jaw: S.jaw };      // V9: what the camera-mode fight draws besides the engine's state
-        for (const e of bs.events || []) { if (e.type === 'fight-end') { S.lastFight = { winner: e.winner, reason: e.reason, length: Math.round(e.length || 0), at: t }; note(e.winner === 'boss' ? 'You won the fight.' : e.winner === 'chat' ? 'Chat won the fight.' : e.reason === 'song' ? 'The fight ended: a song went on air.' : 'Fight called off.', t); } }
+        for (const e of bs.events || []) { if (e.type === 'fight-end') { if (e.winner) (typeof window === 'undefined' ? null : window)?.RVPictureSound?.win(); S.lastFight = { winner: e.winner, reason: e.reason, length: Math.round(e.length || 0), at: t }; note(e.winner === 'boss' ? 'You won the fight.' : e.winner === 'chat' ? 'Chat won the fight.' : e.reason === 'song' ? 'The fight ended: a song went on air.' : 'Fight called off.', t); } }
         mask.boss(bs.phase === 'idle' || S.cfg.cam ? null : bs);      // (V9 camera mode: the fight is drawn on his real face by js/v9/boss-cam.js, not by the Mask)
       }
       // the vote
       if (votes) {
-        if (sched && sched.due(t, { on: on && S.cfg.rand && !S.cfg.cam, busy: votes.active || busyFight() })) startVote(null, t);
+        if (sched && sched.due(t, { on: on && S.cfg.rand && !S.cfg.cam, busy: votes.active || busyFight() ||
+          globalThis.RVSongHype?.questionBusy?.() || globalThis.RVStage?.textBusy?.() ||
+          globalThis.RVStage?.step?.() === 'review' })) startVote(null, t);
         if (!on && votes.active) votes.cancel(t);
         const v = votes.step(t); S.vs = v;
         for (const e of v.events || []) {
@@ -684,5 +723,5 @@
       get songOn() { return S.songOn; }, state: S, boss, votes, trig, puppets,
     };
   }
-  return { create, createEar, cleanComment, chatWord, giftMove, viewerOf, customVote, VOTES, MOVES, MOVE_LABEL, HAND_MOVES, HAND_LABEL, LASER_KEY, MOUTH_MOVES, GALAXY_MOVES, HYPER_TIME, HYPER_MIN, HYPER_HOLD, CHAT_WORDS, LIMITS, COOL, TAP_LEN, OVER, EAT };
+  return { FIGHT, fightWaiting, create, createEar, cleanComment, chatWord, giftMove, viewerOf, customVote, VOTES, MOVES, MOVE_LABEL, HAND_MOVES, HAND_LABEL, LASER_KEY, MOUTH_MOVES, GALAXY_MOVES, HYPER_TIME, HYPER_MIN, HYPER_HOLD, CHAT_WORDS, LIMITS, COOL, TAP_LEN, OVER, EAT };
 });

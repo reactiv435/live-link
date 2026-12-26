@@ -32,7 +32,7 @@
     Object.freeze({ id: 'looks', title: 'Looks', sub: 'face · colour', tone: 'crimson', items: Object.freeze([
       Object.freeze({ t: 'pick', id: 'bdPickLook', label: 'Look', which: 'looks', w: 4 }),
       CH('bdFaces', 'Face', 'dkFaces', 'style|face', { thumbs: 'style' }),
-      CH('bdThemes', 'Colour theme', 'dkThemes', 'theme'),
+      CH('bdThemes', 'Effect lighting', 'dkThemes', 'theme'),
       B('bdStrobe', 'Strobe', 'dkStrobe', 'sw', { w: 1 }),
       Object.freeze({ t: 'range', id: 'bdStrobeAmt', label: 'Strobe amt', src: 'dkStrobeAmt', w: 4 }),
       // DEC 9 (dec9-fixes): the beat pills. `opt` = the deck control arrives with that merge; the slot shows once it exists
@@ -63,8 +63,8 @@
       B('bdVote', 'Vote now', 'dkVote', 'tap', { w: 2, gk: 'vote' }), Object.freeze({ t: 'select', id: 'bdVoteWhich', label: 'Which vote', src: 'dkVoteWhich', w: 2 }),
       Object.freeze({ t: 'text', id: 'bdOwnQ', label: 'Own question', src: 'dkOwnQ', w: 2 }), Object.freeze({ t: 'text', id: 'bdOwnA', label: 'Answers: a, b', src: 'dkOwnA', w: 2 }),
       Object.freeze({ t: 'moves', id: 'bdMoves', label: 'Moves (hold)', src: 'dkMoves', w: 4 }),
-      B('bdV8On', 'Puppet show', 'dkV8On', 'sw', { w: 2 }), B('bdV8Chat', 'Chat moves', 'dkV8Chat', 'sw', { w: 2 }),
-      B('bdRandVote', 'Random votes', 'dkVoteRand', 'sw', { w: 2 }), B('bdRcOn', 'Roll call on', 'dkRcOn', 'sw', { w: 2 }),
+      B('bdV8On', 'Mask tricks', 'dkV8On', 'sw', { w: 2 }), B('bdV8Chat', 'Chat moves', 'dkV8Chat', 'sw', { w: 2 }),
+      B('bdRandVote', 'Surprise votes', 'dkVoteRand', 'sw', { w: 2 }), B('bdRcOn', 'Name cards', 'dkRcOn', 'sw', { w: 2 }),
       // DEC 9 (dec9-fixes): the roll call length chips 1:30 / 3:00 / 5:00 / 10:00 and his own minutes
       CH('bdRcLen', 'Roll call length', 'dkRcLen', 'secs', { w: 3, compact: true, opt: true }), Object.freeze({ t: 'text', id: 'bdRcMin', label: 'min', src: 'dkRcMin', w: 1, opt: true }),
       B('bdOrbit', 'Gifters orbit', 'dkV8Orbit', 'sw', { w: 2 }), B('bdPuppets', 'Hand puppets', 'dkV8Hands', 'sw', { w: 2 }),
@@ -92,10 +92,11 @@
   const TONES = Object.freeze({ crimson: '#ff3b57', ember: '#ff7a2e', blood: '#e0182f', gold: '#f5c542', chrome: '#e8e0d8', toxic: '#7cff4f' });
 
   // ---------------------------------------------------------------- the soundboard
-  // Our own sounds (generated for this show, Dec 9: AI Creator U's FOLI sound generator, 1 credit each), loudness-matched
+  // The original 30 sounds (generated for this show, Dec 9: AI Creator U's FOLI sound generator, 1 credit each), loudness-matched
   // by tools/v9-board-sfx-norm.py (about -16 LUFS, true peak under -1 dBFS) and kept in assets/sfx/<id>.mp3.
   const S = (id, label, cat, dur) => Object.freeze({ id, label, cat, dur, file: 'assets/sfx/' + id + '.mp3' });
-  const SOUND_CATS = Object.freeze([['crowd', 'Crowd'], ['radio', 'Radio'], ['funny', 'Funny'], ['drop', 'Music show']]);
+  const SOUND_CATS = Object.freeze([['crowd', 'Crowd'], ['radio', 'Radio'], ['funny', 'Funny'], ['drop', 'Music show'],
+    ['hello', 'Greetings'], ['notes', 'Feedback'], ['breaks', 'Transitions']]);
   const SOUNDS = Object.freeze([
     S('applause', 'Applause', 'crowd', 4.8), S('cheer', 'Cheer', 'crowd', 4.0), S('laugh', 'Laugh', 'crowd', 3.9), S('ooh', 'Ooooh', 'crowd', 2.4),
     S('gasp', 'Gasp', 'crowd', 1.9), S('aww', 'Awww', 'crowd', 2.3), S('boo', 'Boo', 'crowd', 2.9),
@@ -105,6 +106,25 @@
     S('fart1', 'Fart', 'funny', 1.0), S('fart2', 'Squeaky fart', 'funny', 2.5), S('fart3', 'Mega fart', 'funny', 1.9), S('scream', 'Scream', 'funny', 2.0),
     S('goat', 'Goat', 'funny', 1.8), S('slide', 'Slide whistle', 'funny', 2.0), S('boing', 'Boing', 'funny', 1.5), S('fall', 'Cartoon fall', 'funny', 3.0), S('squeak', 'Squeak', 'funny', 1.0),
     S('impact', 'Drop impact', 'drop', 3.0), S('revcym', 'Reverse cymbal', 'drop', 2.5), S('bassdrop', 'Bass drop', 'drop', 3.0),
+    // Original synthesized stings. Audio only, separate from site receipts and audience cards.
+    S('doorbell', 'Door chime', 'hello', 1.6),
+    S('island', 'Island strum', 'hello', 1.6),
+    S('sunbeam', 'Sunbeam', 'hello', 2),
+    S('woodwave', 'Mallet wave', 'hello', 1.4),
+    S('porchjam', 'Porch jam', 'hello', 1.8),
+    S('glimmer', 'Glitter', 'hello', 1.5),
+    S('doubletap', 'Pencil taps', 'notes', 0.9),
+    S('ponder', 'Question', 'notes', 1.3),
+    S('headnod', 'Head nod', 'notes', 1.3),
+    S('waitup', 'Wait up', 'notes', 1.1),
+    S('rewind', 'Rewind', 'notes', 1.2),
+    S('fives', 'High five', 'notes', 0.8),
+    S('beatcut', 'Beat cut', 'breaks', 1.8),
+    S('tapebrake', 'Tape stop', 'breaks', 1.6),
+    S('bluehour', 'Blue hour', 'breaks', 2.3),
+    S('jumpcut', 'Glitch cut', 'breaks', 1.5),
+    S('neonlift', 'Neon lift', 'breaks', 1.9),
+    S('drumbreak', 'Drum break', 'breaks', 1.9),
   ]);
   const SOUND_IDS = Object.freeze(SOUNDS.map((s) => s.id));
   const soundOf = (id) => SOUNDS.find((s) => s.id === id) || null;
@@ -215,7 +235,7 @@
   // ---------------------------------------------------------------- the picker
   /** the picker's sections, by which: [title, the deck row whose children are the tiles, their data key, thumbs kind] */
   const PICKER = Object.freeze({
-    looks: Object.freeze({ title: 'Pick a look', rows: Object.freeze([['Who', 'dkChars', 'c', ''], ['Face', 'dkFaces', 'style|face', 'style'], ['Colour theme', 'dkThemes', 'theme', ''], ['Mask colour', 'dkCols', 'hex', ''], ['Hype look', 'dkHypeLook', 'style', '']]) }),
+    looks: Object.freeze({ title: 'Pick a look', rows: Object.freeze([['Who', 'dkChars', 'c', ''], ['Face', 'dkFaces', 'style|face', 'style'], ['Effect lighting', 'dkThemes', 'theme', ''], ['Mask colour', 'dkCols', 'hex', ''], ['Hype look', 'dkHypeLook', 'style', '']]) }),
     worlds: Object.freeze({ title: 'Pick a world', rows: Object.freeze([['World', 'dkBgs', 'bg', 'bg'], ['Visualizer style', 'dkVizPick', 'viz', '']]) }),
   });
 

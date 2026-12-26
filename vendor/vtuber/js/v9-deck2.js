@@ -89,12 +89,12 @@
     cell('dkViz', 'Mask face', ''); cell('dkSignHide', 'Show sign', kk.sign.label);
     // the Sign pad of the moves row is not shown on LIVE (one Sign show / hide, here): its any-window key is printed on this cell
     { const sh = $('dkSignHide'), signCap = sh && sh.parentNode.classList.contains('dk2-cell') && sh.parentNode.querySelector('.dk2-cap'), gk = D.GLOBAL_KEYS && D.GLOBAL_KEYS.sign;
-      if (signCap && gk && !signCap.querySelector('.dk-k.g')) { signCap.insertAdjacentHTML('beforeend', '<span class="dk-k g"></span>'); const c = signCap.lastChild; c.textContent = gk; c.title = 'Works from any window (LIVE Link)'; } } cell('dkOverlayHide', 'Live overlay', kk.overlay.label);
+      if (signCap && gk && !signCap.querySelector('.dk-k.g')) { signCap.insertAdjacentHTML('beforeend', '<span class="dk-k g" id="dkSignLiveGlobal"></span>'); const c = signCap.lastChild; c.hidden=!S.mask; c.textContent = gk; c.title = 'Mask or Camera with LIVE Link'; } } cell('dkOverlayHide', 'Live overlay', kk.overlay.label);
   });
   // the roll call's off switch sat under a heading in SETTINGS > Gifts: its sentence comes with it, the bare heading hides
   guard('rcOn', () => {
     const rc = $('dkRcOn'), pane = root.querySelector('.dk-pane[data-pane="gifts"]'); if (!rc || !pane) return;
-    const hs = Array.from(pane.querySelectorAll('h3')).filter((h) => h.textContent.trim() === 'Roll call');
+    const hs = Array.from(pane.querySelectorAll('h3')).filter((h) => ['Name cards','Roll call'].includes(h.textContent.trim()));
     for (const h of hs) { const p = h.nextElementSibling; h.hidden = true; if (p && p.tagName === 'P') { p.classList.add('dk2-hint'); rc.parentNode.appendChild(p); } }
   });
   guard('titles', () => {
@@ -159,7 +159,7 @@
   function openSheet() {
     const keys = {}; for (const a of L.V8_ACTIONS || []) keys[a] = L.keyLabel((S.v8Keys || {})[a]);
     const VS = window.VTSign || null, tk = D.THEME_KEYS;
-    const groups = K.keySheet({ actions: L.V8_ACTIONS, keys, global: D.GLOBAL_KEYS, theme: { next: tk.next.label, prev: tk.prev.label, strobe: tk.strobe.label }, sign: VS && VS.KEYS ? VS.KEYS.sign.label : 'S', overlay: VS && VS.KEYS ? VS.KEYS.overlay.label : 'H', smart: 'K' });
+    const groups = K.keySheet({ actions: L.V8_ACTIONS, keys, global: S.mask ? D.GLOBAL_KEYS : {...D.GLOBAL_KEYS,sign:''}, theme: { next: tk.next.label, prev: tk.prev.label, strobe: tk.strobe.label }, sign: VS && VS.KEYS ? VS.KEYS.sign.label : 'S', overlay: VS && VS.KEYS ? VS.KEYS.overlay.label : 'H', smart: 'K' });
     sheet.textContent = '';
     const card = mk('div', 'dk2-sheetcard dk-glass');
     const top = mk('header'); top.innerHTML = '<h2 class="dk-chrome">Keys</h2><p>Every key and what it does. The key is also printed on its button.</p>';

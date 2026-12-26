@@ -439,8 +439,9 @@ void main() {
     const font = (p) => '700 ' + p + 'px "Chakra Petch", "Oxanium", "Segoe UI", Arial, sans-serif';
     ctx.font = font(px); let tw = ctx.measureText(s).width;
     if (tw > w - 16) { px = Math.floor(px * (w - 16) / tw); ctx.font = font(px); tw = ctx.measureText(s).width; }
+    ctx.save(); if (window.VTMaskPage?.flipped?.()) { ctx.translate(tw + 16, 0); ctx.scale(-1, 1); }      // a mirrored Mask: the name is turned back
     ctx.fillStyle = '#fff'; ctx.fillText(s, 8, row * 1.5 + 2);                    // the lower row: the letters
-    ctx.save(); ctx.filter = 'blur(' + Math.round(row * 0.10) + 'px)'; ctx.fillText(s, 8, row * 0.5); ctx.restore();   // the upper row: their glow
+    ctx.save(); ctx.filter = 'blur(' + Math.round(row * 0.10) + 'px)'; ctx.fillText(s, 8, row * 0.5); ctx.restore(); ctx.restore();   // the upper row: their glow
     tex.update(false);
     return { used: (tw + 16) / w, aspect: (tw + 16) / row };
   }
@@ -552,6 +553,7 @@ void main() {
     }
     if (S.seedUntil > 0 && t > S.seedUntil && S.softDone && t - S.dropAt > 2) { S.seedUntil = -99; softSwap(S, t, S.seedFrom, 0); }
     if (W.nameDirty) { W.nameDirty = false; w.nameInfo = drawName(w.nameTex, S.name); }
+    if (a.artistCard) { S.name=''; S.nameK=0; }
     const nameOn = S.name && t - S.nameAt < 30;
     S.nameK = ease(S.nameK, nameOn ? 1 : 0, dt, nameOn ? 0.35 : 1.2); S.orbit += dt * (0.045 + 0.05 * S.energy);
 

@@ -37,15 +37,53 @@ function spectrumDb(samples, out, re, im) {
   return out;
 }
 
+// The connected show has output meters, not a spectrum. Use full-scale
+// peak and magnitude changes for dynamics. The original dB meter still gates silence
+// and reports the peak to the desk, even above its -6 dB animation ceiling.
+function outputMeterFollower() {
+  let last = null, low = 0, high = 0, mean = 0, env = 0, beat = 0;
+  let armed = true, kickAt = -Infinity;
+  return {
+    push(level, t, movement) {
+      const v = level > 0 ? movement : 0;
+      if (last === null) low = high = mean = v;
+      const dt = last === null ? 0.05 : Math.max(0.001, Math.min(0.45, t - last));
+      last = t;
+      const ease = sec => 1 - Math.exp(-dt / sec);
+      low = Math.min(v, low + (v - low) * ease(1.3));
+      high = Math.max(v, high + (v - high) * ease(1.8));
+      // Keep small fluctuations on a steady signal out of the beat detector.
+      const span = Math.max(0.003, high * 0.22, high - low);
+      const rise = (v - mean) / span;
+      mean += (v - mean) * ease(0.24);
+      let kick = 0;
+      if (rise < 0.12) armed = true;
+      if (armed && rise > 0.38 && level > 0.04) {
+        armed = false;
+        if (t - kickAt > 0.18) { kick = Math.min(1, 0.42 + rise); kickAt = t; }
+      }
+      beat = kick || beat * Math.exp(-dt / 0.2);
+      // Keep a steady signal readable, but give a real trough enough room
+      // to fall before the next accent, including in a quieter passage.
+      const base = 0.4 - 0.25 * (high - low) / span;
+      const target = Math.min(1, level * 7) * (base + (1 - base) * (v - low) / span);
+      env += (target - env) * ease(target > env ? 0.03 : 0.19);
+      // Reuse the existing level-only packet shape. No FFT or drop claim.
+      return { bass: env, mid: env, high: env * 0.6, beat, kick, hit: 0, level: env, bright: 0.8 };
+    },
+  };
+}
+
 /**
  * createSound({ log, cmd, allowReal, onAudio }) -> { want(on), meters(eventData), meterInputs(names), state(), stop() }
  *   cmd: [exe, ...args] of the helper (tests: a pretend one). Without it the real helper is started only when allowReal.
  *   onAudio(message): { t: 'mask-audio', s: 'pc' | 'obs' | 'voice', f?: [bass, mid, high, beat, kick, hit, level, bright] }
  */
-function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = () => {}, platform = process.platform } = {}) {
+function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = () => {}, metersOnly = false, onMeter = () => {}, platform = process.platform } = {}) {
   // the real helper is a Windows PowerShell script: anywhere else (macOS, Linux) there is none, and the order is
   // OBS's own meter of its desktop sound, then his voice (V6; system sound on a Mac is a later experiment)
   if (platform !== 'win32') allowReal = false;
+  if (metersOnly) { allowReal=false; cmd=null; }
   const S = { want: false, src: 'voice', pc: cmd || allowReal ? 'idle' : 'off', pcLoudAt: -1e12, obsAt: -1e12, obsLoudAt: -1e12, tries: 0, stopped: false, since: 0, pcError: '' };
   let proc = null, timer = null, restart = null, rate = 48000, an = null, headBuf = Buffer.alloc(0), odd = null;
   const RING = 16384;                                    // a third of a second: room for a late clock tick
@@ -53,7 +91,8 @@ function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = 
   // written: samples taken so far; nextEnd: where the next analysis window ends. Windows are cut every 1/60 s of SOUND
   // (not of the clock, which on Windows ticks every 15 ms or so), so the analysis sees the song evenly.
   let written = 0, nextEnd = N, dataAt = 0, lastTick = 0, voiceAt = 0;
-  const follower = Wire.levelFollower();
+  const newFollower = metersOnly ? outputMeterFollower : Wire.levelFollower;
+  let follower = newFollower();
   let meterNames = null;
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const pack = (f) => [r3(f.bass), r3(f.mid), r3(f.high), r3(f.beat), r3(f.kick || 0), r3(f.hit || 0), r3(f.level), r3(f.bright === undefined ? 0.8 : f.bright)];
@@ -80,7 +119,7 @@ function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = 
       if (headBuf.subarray(0, 4).toString('latin1') !== 'VTSL') { log('the sound helper said something else: not used'); killProc(); S.pc = 'failed'; return; }
       rate = headBuf.readInt32LE(4) || 48000;
       an = Audio.create({ sampleRate: rate, fftSize: N, rate: RATE });
-      S.pc = 'on'; S.tries = 0; written = 0; nextEnd = N; ring.fill(0);
+      S.pc = 'on'; S.tries = 0; S.pcLoudAt = -1e12; written = 0; nextEnd = N; ring.fill(0);
       log('listening to what this PC plays (' + rate + ' Hz)');
       d = headBuf.subarray(8); headBuf = Buffer.alloc(0);
     }
@@ -91,7 +130,7 @@ function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = 
   }
   function killProc() { const p = proc; proc = null; if (p) { try { p.stdin.end(); } catch { /* gone */ } setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, 800).unref(); } }
   function startProc() {
-    if (proc || S.stopped || S.pc === 'off' || S.pc === 'failed') return;
+    if (proc || !S.want || S.stopped || S.pc === 'off' || S.pc === 'failed') return;
     const c = cmd || ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'sound-loopback.ps1')];
     let p;
     try { p = spawn(c[0], c.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); } catch (e) { S.pc = 'failed'; S.pcError = String(e && e.message); return; }
@@ -121,6 +160,7 @@ function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = 
     if (next !== S.src) { S.src = next; S.since = now; log('the mask\'s music now comes from: ' + (next === 'pc' ? 'what this PC plays' : next === 'obs' ? 'OBS\'s sound level' : 'his voice')); }
   }
   function tick() {
+    if (!S.want || S.stopped) return;
     const now = Date.now();
     if (S.pc === 'on' && an) {
       // nothing playing = no samples come: silence is filled in at the clock's pace
@@ -144,36 +184,80 @@ function createSound({ log = () => {}, cmd = null, allowReal = false, onAudio = 
     if (S.src === 'voice' && now - voiceAt > 500) { voiceAt = now; onAudio({ t: 'mask-audio', s: 'voice' }); }
   }
 
+  function forgetMeters() {
+    S.obsAt = S.obsLoudAt = -1e12;
+    follower = newFollower();
+    if (S.src === 'obs') S.since = 0;
+  }
+  function release() {
+    clearInterval(timer); timer = null;
+    clearTimeout(restart); restart = null;
+    killProc();
+    if (S.pc !== 'off' && S.pc !== 'failed') S.pc = 'idle';
+    // A restart begins from silence even if the last show ended on a peak.
+    S.src = 'voice'; S.since = 0; S.pcLoudAt = -1e12;
+    voiceAt = dataAt = lastTick = written = 0; nextEnd = N;
+    an = odd = null; headBuf = Buffer.alloc(0);
+    ring.fill(0); frame.fill(0); db.fill(0); re.fill(0); im.fill(0);
+    meterNames = null; forgetMeters();
+  }
   return {
-    /** the Mask is the chosen character (or not): the helper and the clock only run while it is */
+    /** One shared listener for all active, music-reactive show features. */
     want(on) {
       on = !!on;
       if (on === S.want || S.stopped) return;
       S.want = on;
+      // No capture helper, microphone fallback or idle polling for OBS-only shows.
+      if (on && metersOnly) return;
       if (on) { S.tries = 0; if (S.pc === 'failed' && (cmd || allowReal)) S.pc = 'idle'; startProc(); lastTick = Date.now(); timer = setInterval(tick, 8); }
-      else { clearInterval(timer); timer = null; clearTimeout(restart); killProc(); if (S.pc !== 'off' && S.pc !== 'failed') S.pc = 'idle'; }
+      else release();
     },
     get wanted() { return S.want; },
     /** which OBS inputs are "what the PC plays" (desktop audio); null = not known yet */
-    meterInputs(names) { meterNames = names ? new Set(names) : null; },
+    meterInputs(names) {
+      const next = names ? new Set(names) : null;
+      if (meterNames && (!next || next.size !== meterNames.size || [...next].some(n => !meterNames.has(n)))) forgetMeters();
+      meterNames = next;
+    },
     /** one InputVolumeMeters event of OBS (about 20 a second) */
     meters(data) {
       if (!S.want || !data || !Array.isArray(data.inputs) || !meterNames) return;
-      let peak = 0, any = false;
+      let peak = 0, movement = 0, any = false;
       for (const inp of data.inputs) {
-        if (!meterNames.has(inp.inputName)) continue;
-        any = true;
-        for (const ch of inp.inputLevelsMul || []) { const v = Number(ch && ch[1]) || 0; if (v > peak) peak = v; }
+        if (!meterNames.has(inp?.inputName) || !Array.isArray(inp.inputLevelsMul)) continue;
+
+        for (const ch of inp.inputLevelsMul) {
+          const v = Array.isArray(ch) ? ch[1] : null;
+          if (!Number.isFinite(v) || v < 0) continue;
+          any = true;
+          if (v > peak) peak = v;
+          if (metersOnly) {
+            // A limited mix may keep peaking near 1. Only the same approved
+            // output channel can add magnitude, never above its valid peak.
+            const mag = Number.isFinite(ch[0]) && ch[0] >= 0 && ch[0] <= v ? ch[0] : 0;
+            movement = Math.max(movement, 0.6 * Math.min(1, v) + 0.4 * Math.min(1, mag));
+          }
+        }
       }
       if (!any) return;
       const now = Date.now(), level = Wire.meterLevel(peak);
+      if (metersOnly && (now-S.obsAt>450||now<S.obsAt)) follower=newFollower();
       S.obsAt = now;
+      if (metersOnly) onMeter(peak,now,level);
       if (level > 0.03) S.obsLoudAt = now;
-      const f = follower.push(level, now / 1000);
-      if (S.src === 'obs') onAudio({ t: 'mask-audio', s: 'obs', f: pack(f) });
+      const f = follower.push(level, now / 1000, movement);
+      // Keep the release animation, but don't let its tail start a room in silence.
+      if (metersOnly || S.src === 'obs') {
+        const packet = { t:'mask-audio', s:'obs', f:pack(f) };
+        if (metersOnly && level === 0) packet.meterQuiet = true;
+        onAudio(packet);
+      }
     },
-    state: () => ({ src: S.want ? S.src : 'none', pc: S.pc, obs: Date.now() - S.obsAt < 1500 }),
-    stop() { S.stopped = true; S.want = false; clearInterval(timer); clearTimeout(restart); killProc(); },
+    state: () => {
+      const age=Date.now()-S.obsAt,obs=age>=0&&age<(metersOnly?450:1500);
+      return {src:!S.want?'none':metersOnly?(obs?'obs':'none'):S.src,pc:S.pc,obs};
+    },
+    stop() { S.stopped = true; S.want = false; release(); },
   };
 }
 

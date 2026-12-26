@@ -1,0 +1,160 @@
+/* SHOW 3.1 PERFORM PADS (js/host28/perform-pads.js): picture pads inside the twin deck. Colour coded by job, rounded, glassy. */
+#rdLive.pp-on .rd-short>:is(.rd-modes,.rd-swatches,.rd-how){display:none}
+#rdLive .pp-group{display:grid;gap:6px;margin:0 0 8px;min-width:0}
+#rdLive .pp-group h3{margin:0;font:700 .72em/1.2 'Chakra Petch',system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#f1e9ea;display:flex;gap:.6em;align-items:baseline}
+#rdLive .pp-group h3 small{font-weight:600;letter-spacing:.12em;color:#9d9aa6;font-size:.86em}
+#rdLive .pp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+/* 19 Dec sweep 2: the two host pads are hidden (no real action), so the six Mochi pads fill the row; same row height, no jump */
+#rdLive .pp-mochi .pp-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+#rdLive .pp-mochi h3 .pp-pickup{margin-left:auto;cursor:pointer;font:inherit;text-transform:uppercase;letter-spacing:.07em;line-height:1.5;padding:0 8px;border:1px solid #777480;border-radius:4px;background:#242430;color:#ddd}
+#rdLive .pp-mochi h3 .pp-pickup[aria-pressed=true]{background:#412233;border-color:#ff8eb0;color:#ffe5ee;box-shadow:inset 3px 0 #ff8eb0}
+#rdLive .pp-mochi h3 .pp-h-host{margin-left:auto;width:calc(25% - 2px)}
+#rdLive .pp-pad{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;gap:2px;min-width:0;min-height:58px;padding:6px 6px 9px;border-radius:14px;
+  border:1px solid color-mix(in srgb,var(--hue) 34%,#ffffff1f);color:#f5f1f2;cursor:pointer;overflow:hidden;
+  background:linear-gradient(160deg,color-mix(in srgb,var(--hue) 15%,#ffffff12),#ffffff07 62%),#15161d;
+  box-shadow:inset 0 1px #ffffff24,inset 0 -3px color-mix(in srgb,var(--hue) 62%,transparent);backdrop-filter:blur(6px);
+  transition:transform .12s,border-color .12s,box-shadow .12s}
+#rdLive .pp-pad:hover{border-color:color-mix(in srgb,var(--hue) 70%,#fff3)}
+#rdLive .pp-pad:active{transform:translateY(1px)}
+#rdLive .pp-pad:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#rdLive .pp-art{display:grid;place-items:center;min-height:0;width:100%;color:var(--hue)}
+#rdLive .pp-art svg{width:min(100%,78px);height:100%;max-height:34px}
+#rdLive .pp-name{font:700 .74em/1.15 'Chakra Petch',system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#rdLive .pp-sec{position:absolute;top:4px;right:5px;padding:1px 6px;border-radius:99px;font:700 .66em/1.5 Oxanium,system-ui,sans-serif;background:var(--hue);color:#0d0e13}
+#rdLive .pp-bar{position:absolute;left:8px;right:8px;bottom:3px;height:3px;border-radius:3px;background:var(--hue);transform-origin:left;transform:scaleX(0);opacity:0}
+#rdLive .pp-pad[aria-pressed=true]{border-color:var(--hue);background:linear-gradient(160deg,color-mix(in srgb,var(--hue) 38%,#1a1b22),color-mix(in srgb,var(--hue) 12%,#14151b));
+  box-shadow:inset 0 1px #ffffff38,0 0 0 1px color-mix(in srgb,var(--hue) 55%,transparent),0 0 16px color-mix(in srgb,var(--hue) 38%,transparent)}
+#rdLive .pp-pad[aria-pressed=true] .pp-bar{opacity:1;animation:ppSweep 10s linear infinite}
+@keyframes ppSweep{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+#rdLive .pp-pad[aria-disabled=true]{cursor:help;color:#8f8d98;border-color:#ffffff14;background:#ffffff08;box-shadow:inset 0 1px #ffffff12}
+#rdLive .pp-pad[aria-disabled=true] .pp-art{opacity:.34;filter:saturate(.3)}
+#rdLive .pp-fx[data-lit=yes] [data-pp="fx:off"]{--hue:#ff4d5e;color:#fff;background:linear-gradient(160deg,#7a1c2a,#2a1418);border-color:#ff6b7a}
+@media (prefers-reduced-motion:reduce){#rdLive .pp-pad[aria-pressed=true] .pp-bar{animation:none;transform:none}}
+/* tier, taps, chat under the stage picture */
+#rdLive .pp-score{display:flex;gap:.9em;align-items:baseline;justify-content:center;margin:6px 0 2px;font:600 .74em/1.3 'Chakra Petch',system-ui,sans-serif;color:#a8a6b2;white-space:nowrap}
+#rdLive .pp-score b{font:800 1em/1.3 Oxanium,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#ffd24a}
+#rdLive .pp-score i{font:700 1.08em/1.3 Oxanium,system-ui,sans-serif;font-style:normal;color:#f3eff0}
+#rdLive[data-page=review] .pp-score{display:none}
+/* worlds: ON SCREEN / NEXT + Take */
+#rdLive .pp-take .pp-route{font:700 .78em/1 Oxanium,system-ui,sans-serif;letter-spacing:.08em;color:#7fe3d4;white-space:nowrap}
+#rdLive .pp-worlds .rd-place{position:relative}
+#rdLive .pp-worlds .rd-place .pp-badge{position:absolute;top:4px;right:4px;padding:1px 7px;border-radius:99px;font:800 .62em/1.6 'Chakra Petch',system-ui,sans-serif;font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:#0d0e13}
+#rdLive .pp-worlds .rd-place .pp-badge:empty{display:none}
+#rdLive .pp-worlds .rd-place[data-pp-tag=on] .pp-badge{background:#3fd8c4}
+#rdLive .pp-worlds .rd-place[data-pp-tag=next] .pp-badge{background:#ffd24a}
+#rdLive .pp-worlds .rd-place[data-pp-tag=next]{border-color:#ffd24a;box-shadow:0 0 0 1px #ffd24a88}
+#rdLive .pp-take{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:6px}
+#rdLive .pp-take select{min-width:0;height:30px;border-radius:10px;border:1px solid #ffffff26;background:#15161d;color:#f1eced;padding:0 .6em;font:600 .78em 'Chakra Petch',system-ui,sans-serif}
+#rdLive .pp-take button{height:30px;padding:0 1.1em;border-radius:10px;border:1px solid #ff6b7a;background:linear-gradient(#e0193a,#a80f28);color:#fff;font:800 .78em 'Chakra Petch',system-ui,sans-serif;letter-spacing:.04em;white-space:nowrap;cursor:pointer}
+#rdLive .pp-take button[aria-disabled=true]{background:#ffffff0d;border-color:#ffffff1f;color:#8f8d98;cursor:help}
+#rdLive .pp-take p{grid-column:1/-1;margin:0;font:600 .7em/1.25 'Chakra Petch',system-ui,sans-serif;color:#ffd9a0;min-height:0}
+#rdLive .pp-take p:empty{display:none}
+#rdLive[data-page=perform][data-layout=twin] .rd-library:has(.pp-worlds){grid-template-rows:minmax(205px,1.1fr) minmax(150px,auto) minmax(150px,.9fr)}
+/* dance bank: the host pads and the Mochi row sit under the dance pads */
+#rdLive [data-bankbody=dance].pp-bank:not([hidden]){display:flex;flex-direction:column;min-height:0}
+#rdLive [data-bankbody=dance].pp-bank>.rd-dance{flex:1 1 auto;min-height:0}
+#rdLive [data-bankbody=dance]>.pp-group{margin:8px 0 0;flex:0 0 auto}
+@media (max-width:1500px){
+ #rdLive .pp-pad{min-height:50px;padding:5px 4px 8px}
+ #rdLive .pp-art svg{max-height:26px}
+ #rdLive .pp-name{font-size:.66em}
+}
+
+#rdLive .pp-mochi h3 button.pp-pickup{min-height:26px;line-height:1.24}
+
+#rdLive .pp-fx h3{display:flex;align-items:center;justify-content:space-between}
+#rdLive .pp-fx .pp-stop{margin-left:auto;border:1px solid #544650;background:#201f28;color:#f2edf0;font-size:12px;font-weight:700;border-radius:6px;padding:3px 12px;min-height:26px;min-width:72px;cursor:pointer}
+#rdLive .pp-fx .pp-stop[aria-disabled=true]{color:#a6a3af;cursor:default}
+#rdLive .rd-modes{grid-template-columns:.8fr 1fr 1fr 1.1fr}
+#rdLive .rd-modes [data-do=space][aria-pressed=true]{background:#233864;border-color:#84dcff}
+/* Keep the live audience controls together in both desk layouts. */
+#rdLive .pp-mochi h3 .pp-layout{cursor:pointer;box-sizing:border-box;min-width:0;max-width:192px;color-scheme:dark;background:#20202c;color:#f4f4fa;border:1px solid #636478;border-radius:6px;padding:4px 6px;font:600 13px/1.25 'Segoe UI',system-ui,sans-serif;letter-spacing:0;text-transform:none}
+#rdLive .pp-mochi h3 .pp-layout:focus-visible{outline:2px solid #77dbff;outline-offset:2px}
+#rdLive #rvStudio .sp-group .pp-layout{height:38px;margin-block:-8px -6px}
+#rdLive .pp-mochi h3 .pp-mood{border-color:#b0563f;color:#ffe9d2;margin-left:6px}
+/* In a narrow panel the two choices get a line of their own, so no word is ever cut. */
+#rdLive .pp-mochi{container:pp-mochi/inline-size}
+@container pp-mochi (max-width:460px){
+ #rdLive .pp-mochi h3{flex-wrap:wrap;row-gap:10px}
+ #rdLive .pp-mochi h3 .pp-layout,#rdLive #rvStudio .sp-group .pp-mochi .pp-layout{order:1;flex:1 1 40%;max-width:none;height:32px;margin:0}
+}
+#rdLive .pp-fx h3 .pp-signal{margin-left:auto;flex:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;font:700 13px/1 'Chakra Petch',system-ui,sans-serif;min-height:28px;min-width:91px;border:1px solid #454352;background:linear-gradient(180deg,#252630,#171821);border-radius:6px;padding:3px 8px;color:#dddde7}
+#rdLive .pp-fx h3 .pp-signal:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+#rdLive .pp-fx h3 .pp-signal[data-level=on]{color:#86f3cc;border-color:#438573}
+#rdLive .pp-fx h3 .pp-signal[data-level=waiting]{color:#ffce85;border-color:#875e3c}
+#rdLive .pp-fx h3 .pp-signal+.pp-stop{margin-left:0}
+#rdLive #rvStudio .sp-group .pp-fx h3 .pp-signal,#rdLive #rvStudio .sp-group .pp-face .pp-enable{height:40px;min-height:40px;min-width:123px;margin-block:-6px;line-height:1;font-size:16px}
+#rdLive :is(.pp-signal,.pp-enable):is(:hover,:focus-visible){outline:2px solid #d1ecff;outline-offset:1px}
+#rdLive .pp-mochi h3 .pp-pickup[aria-pressed=true][data-grip=set]{background:#262733;color:#e4dfec;border-color:#928aa5;box-shadow:inset 3px 0 #928aa5}
+#rdLive .pp-mochi h3 .pp-pickup[aria-pressed=true][data-grip=paused]{background:#392c20;color:#ffe5ae;border-color:#ecba63;box-shadow:inset 3px 0 #ecba63}
+#rdLive #rvStudio .sp-group .pp-pickup{min-width:144px}
+#rdLive .pp-mochi .pp-pickup[aria-pressed=true]:is([data-grip=on],[data-grip=paused])::before{content:'Pickup ';font-size:.79em;font-weight:650;opacity:.83}
+#rdLive .pp-mochi .pp-pickup[aria-pressed=true]::after{content:'';display:inline-block;width:.46em;height:.46em;border-radius:50%;margin-left:.45em;vertical-align:.1em;background:currentColor;box-shadow:0 0 5px currentColor}
+#rdLive .pp-mochi .pp-pickup:focus-visible{outline:2px solid #b1efff;outline-offset:2px}
+@media(max-width:1100px){#rdLive #rvStudio .sp-group .pp-pickup{margin-right:14px}}
+/* Only the host sees this bank. The dance keys stay mounted for a quick switch back. */
+#rdLive .rd-dance>.pp-face[hidden],#rdLive .rd-dance[data-face=on]>:is(h2,.rd-pads){display:none!important}
+#rdLive .rd-dance[data-face=on]>.pp-face{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:7px;container-type:inline-size}
+#rdLive .rd-dance .pp-face h3{display:flex;align-items:center;gap:8px;min-height:26px;padding:0;margin:0;text-transform:uppercase;white-space:nowrap;font:700 14px/1 'Chakra Petch',system-ui,sans-serif;letter-spacing:.07em}
+#rdLive .rd-dance .pp-face h3 small{font:600 11px/1.1 'Segoe UI',sans-serif;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#b8bdcb}
+#rdLive .pp-face .pp-enable{margin-left:auto;display:flex;align-items:center;justify-content:center;gap:6px;flex:none;padding:2px 10px;min-height:28px;line-height:1;font-size:12px;font-weight:700;border-radius:6px;cursor:pointer;color:#e6e5ee;background:#252531;border:1px solid #696776}
+#rdLive .pp-face .pp-enable[aria-pressed=true]{color:#ceffee;border-color:#56caa6a6;background:linear-gradient(180deg,#1b423e,#132828)}
+#rdLive .pp-face .pp-enable[aria-pressed=true]::before{content:"";width:6px;height:6px;border-radius:100%;background:#75ffdb;box-shadow:0 0 7px #44ffd2}
+#rdLive .pp-face .pp-enable:disabled{opacity:.68;cursor:default}
+#rdLive .pp-face .pp-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+#rdLive .rd-dance .pp-face .pp-grid{min-height:0;grid-template-rows:repeat(2,minmax(0,1fr));flex:1;gap:6px}
+#rdLive .rd-dance .pp-face .pp-pad,#rdLive #rvStudio .pp-face .pp-pad{display:flex;align-items:center;text-align:left;justify-content:flex-start;min-height:0;padding:4px 8px 6px;border-radius:9px;gap:7px}
+#rdLive .rd-dance .pp-face .pp-art,#rdLive #rvStudio .pp-face .pp-art{width:24px;flex:none}
+#rdLive .rd-dance .pp-face .pp-art svg,#rdLive #rvStudio .pp-face .pp-art svg{width:100%;height:auto;max-height:28px;filter:drop-shadow(0 0 4px color-mix(in srgb,var(--hue) 29%,transparent))}
+#rdLive .rd-dance .pp-face .pp-name,#rdLive #rvStudio .pp-face .pp-name{white-space:normal;line-height:1.05;overflow-wrap:normal;min-width:0}
+#rdLive .pp-face .pp-sec,#rdLive .pp-mochi .pp-sec{display:none}
+#rdLive .pp-face [aria-disabled=true][aria-pressed=true]{opacity:1}
+#rdLive .pp-face [aria-pressed=true].pp-pad{color:white;box-shadow:inset 0 -3px var(--hue),inset 0 0 30px color-mix(in srgb,var(--hue) 20%,transparent)}
+@container (max-width:420px){
+ #rdLive .rd-dance .pp-face .pp-pad,#rdLive #rvStudio .pp-face .pp-pad{padding-inline:6px;gap:5px}
+ #rdLive .rd-dance .pp-face .pp-art,#rdLive #rvStudio .pp-face .pp-art{width:20px}
+ #rdLive .rd-dance .pp-face .pp-name,#rdLive #rvStudio .pp-face .pp-name{font-size:13px}
+}
+@container (max-width:310px){
+ #rdLive .rd-dance .pp-face .pp-pad,#rdLive #rvStudio .pp-face .pp-pad{padding-inline:4px;gap:3px}
+ #rdLive .rd-dance .pp-face .pp-art,#rdLive #rvStudio .pp-face .pp-art{width:16px}
+ #rdLive .rd-dance .pp-face .pp-name,#rdLive #rvStudio .pp-face .pp-name{font-size:12px}
+ #rdLive #rvStudio .pp-face h3 small{display:none}
+}
+@container (max-width:259px){
+ #rdLive .rd-dance .pp-face .pp-art,#rdLive #rvStudio .pp-face .pp-art{display:none}
+ #rdLive .rd-dance .pp-face .pp-pad,#rdLive #rvStudio .pp-face .pp-pad{justify-content:center;text-align:center}
+}
+/* Why the phone's tracking is slow (js/host28/phone-rate.js). */
+#rdLive .rd-monitor .pp-rate{flex:none;margin:0;padding:7px 12px;border:1px solid #ffce8573;border-radius:12px;background:linear-gradient(#322820,#1d1815);
+ color:#ffe9c4;font:600 14px/1.3 'Segoe UI',system-ui,sans-serif;text-align:center;text-wrap:balance}
+/* Not written as a Review rule: the Studio layout copies those onto the Performance page. */
+#rdLive .rd-monitor .pp-rate[hidden],#rdLive:not([data-page=perform]) .rd-monitor .pp-rate{display:none}
+/* Dec 24 evening: a key that cannot run says why. Mochi keys are one short line each; their reason has its own line under them.
+   The id stands twice on purpose: the Studio sheet has two ids too, and its three columns would win (that squashed the keys). */
+#rdLive .pp-why{display:none}
+#rdLive .pp-pad:is([data-told],[aria-disabled=true]) .pp-why:not(:empty){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font:600 12px/1.12 'Segoe UI',system-ui,sans-serif;color:#ffd9a0;letter-spacing:0;white-space:normal;text-align:inherit}
+#rdLive .pp-face .pp-pad[data-told]:has(.pp-why:not(:empty)) :is(.pp-art,.pp-name){display:none}
+#rdLive .pp-face .pp-pad:not([data-told]) .pp-why,#rdLive .pp-mochi .pp-pad .pp-why{display:none!important}
+#rdLive #rvStudio .sp-fx .pp-pad:is([data-told],[aria-disabled=true]):has(.pp-why:not(:empty)){grid-template:auto auto/minmax(0,1fr);align-content:center;gap:2px}
+#rdLive #rvStudio .sp-fx .pp-pad:is([data-told],[aria-disabled=true]):has(.pp-why:not(:empty)) .pp-art{display:none}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-grid{grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:minmax(32px,1fr);gap:5px}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-grid>.pp-pad{display:flex;align-items:center;justify-content:center;gap:6px;min-height:0;padding:0 5px 3px;border-radius:9px;text-align:center;grid-column:span 3}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-grid>.pp-pad:is([data-pp="mochi:pile"],[data-pp="mochi:pop"],[data-pp="mochi:release"]){grid-column:span 4}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-grid>.pp-pad:is([data-pp="mochi:cheer"],[data-pp="mochi:bite"]){grid-column:span 2}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-gifts>.pp-pad{grid-column:span 4}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-grid>[data-pp="mochi:guest"]{grid-column:span 8;background:linear-gradient(180deg,#6b1630,#320b18);border-color:#d9a441;color:#ffe9bf}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-grid .pp-art{display:none}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-grid .pp-name{font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:clip}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-gifts{flex:none;margin-top:5px}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-viewers{grid-template-columns:auto repeat(2,minmax(0,1fr)) minmax(0,1.35fr) minmax(0,.8fr);align-items:stretch}
+#rdLive#rdLive .pp-mochi .pp-grid.pp-viewers>.pp-pad{grid-column:auto}
+#rdLive .pp-viewers>b{align-self:center;padding:0 4px 0 2px;font:700 13px/1.1 'Segoe UI',system-ui,sans-serif;color:#d9d3e4;white-space:nowrap}
+/* Four rows of keys in practice: a little lower and closer, so none lies over another. */
+#rdLive#rdLive .pp-mochi:has(.pp-viewers:not([hidden])) .pp-grid.pp-grid{flex:none;margin-top:0;grid-auto-rows:36px;row-gap:3px}
+#rdLive#rdLive .pp-mochi:has(.pp-viewers:not([hidden])) h3 :is(.pp-layout,.pp-pickup){height:32px;min-height:0;box-sizing:border-box}
+#rdLive#rdLive .pp-mochi:has(.pp-viewers:not([hidden])) .pp-note{margin-top:0;height:15px;line-height:15px}
+#rdLive#rdLive .pp-mochi:has(.pp-viewers:not([hidden])){gap:3px}
+#rdLive .pp-gifts[hidden]{display:none!important}
+#rdLive .pp-mochi .pp-note{flex:none;margin:3px 0 0;height:16px;font:600 13px/16px 'Segoe UI',system-ui,sans-serif;color:#c9bfae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+#rdLive .pp-mochi .pp-note[data-told=yes]{color:#ffd37a}

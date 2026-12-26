@@ -169,7 +169,8 @@
     describe() { return this.order.length ? this.order.map((k) => STEP_TEXT[k]).join(', ') : 'none'; }
     _unset(k) { this.flags[k] = false; this.order = this.order.filter((x) => x !== k); }
     /**
-     * m: { inFps, faceFps, bodyFps, bodyOn, faceMax, bodyMax } -> true when the flags changed.
+     * m: { inFps, bodyInFps?, faceFps, bodyFps, bodyOn, faceMax, bodyMax } -> true when the flags changed.
+     * bodyInFps is the independent desktop camera rate when the phone supplies the face.
      * inFps = the pictures coming in; faceMax / bodyMax = the caps set on the page ("Face checks / second", "Body checks
      * / second"; left out = no cap). The goals are what each side can GET under its cap (cappedRate, the Dispatcher's
      * own rule), so a body that runs exactly at "Up to 15" is never called behind.
@@ -182,11 +183,12 @@
       const o = this.o, hf = !!m.handsFirst;
       if (hf && this.flags.half) { this._unset('half'); if (this.trial && this.trial.step === 'half') this.trial = null; this.reason = 'hands first: every picture'; return true; }
       const inFace = cappedRate(m.inFps, m.faceMax);
-      if (!(inFace >= 8)) { this.bad = 0; this.good = 0; return false; }       // no steady picture: nothing to judge
+      const camera = m.bodyInFps ?? m.inFps;
+      if (!((m.bodyInFps ?? inFace) >= 8)) { this.bad = 0; this.good = 0; return false; }  // no steady camera to judge
       const faceGoal = Math.min(inFace, o.faceTarget) * o.margin;
-      const bodyIn = cappedRate(this.flags.half && !hf ? m.inFps / 2 : m.inFps, m.bodyMax);
+      const bodyIn = cappedRate(this.flags.half && !hf ? camera / 2 : camera, m.bodyMax);
       const bodyGoal = Math.min(bodyIn, o.bodyTarget) * o.margin;
-      const faceBad = m.faceFps < faceGoal;
+      const faceBad = inFace >= 8 && m.faceFps < faceGoal;
       const bodyBad = !!m.bodyOn && m.bodyFps < bodyGoal;
       // did the last step help?
       if (this.trial && this.t - this.trial.t >= o.judgeAfter) {

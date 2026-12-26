@@ -6,15 +6,20 @@
 //   worker-body.js  PoseLandmarker and HandLandmarker: one worker doing both, or (?split=1) two workers, one model each
 // Nothing leaves this PC. The OBS password is kept in localStorage only and is never logged or shown.
 
+import './lib/build-queue.js';
+
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
-const RELAY_URL = Q.get('ws') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
 const MP_VERSION = Q.get('mp') === '0.10.21' || Q.get('mp') === '1.2.3' ? Q.get('mp') : '0.10.21';
 // body models: false = one worker runs pose then hands; true = two workers run them side by side on the same frame
 const SPLIT = Q.get('split') ? Q.get('split') === '1' : false;
 const BODY_WORKERS = SPLIT ? ['P', 'H'] : ['P'];
 // ?embed=1: this page runs unseen inside vtuber.html (the one-click page), which drives it and shows its small picture
 const EMBED = Q.get('embed') === '1';
+// The private Show relay sends its embedded worker a limited set of
+// tracking switches. Other tracker windows keep their existing route.
+const relayPath = EMBED && location.host === '127.0.0.1:8797' ? '/ws?tracker=1' : '/ws';
+const RELAY_URL = Q.get('ws') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + relayPath);
 const LS_SETTINGS = EMBED ? 'vt3_tracker_settings' : 'vt2_tracker_settings';
 const LS_PW = 'vt_obs_pw';
 const LS_CALIB = 'vt2_face_calib';
@@ -29,11 +34,19 @@ const DEFAULTS = {
   // (tools/dec9-smooth-measure.cjs): Left / Right swaps 9 -> 0, two hands with one label 10 -> 0, short drop-outs 19 -> 0,
   // shake at rest 1.27 -> 0.68 px, 4 ms more lag in what is shown. 'off' = the hands as the model gives them.
   smoothHands: 'on',
+  // BODY2 (Dec 19 playtest): NATURAL BODY. On = the phone arms are measured from his resting frame (leaning in / out no
+  // longer lifts the arms), a reach keeps its depth at the picture edge, the avatar's untracked arms rest on the lap and
+  // a push toward the lens lifts the arm less. 'off' = all of that exactly as before (one click in this window).
+  naturalBody: 'off',
 };
 let settings = { ...DEFAULTS };
 try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}') }; } catch (e) { /* keep defaults */ }
 // DEC 9 (tracking d): a PC that saved the old default ('off') gets the new one ONCE; switched off after that, it stays off
 if (settings.smoothDefault !== 2) { settings.smoothHands = 'on'; settings.smoothDefault = 2; }
+// Preserve an explicit Natural body choice, including settings from
+// before the migration marker. Fresh hosts follow the Off default.
+if (settings.naturalBody !== 'on') settings.naturalBody = 'off';
+settings.natDefault = 1;
 const saveSettings = () => { try { localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); } catch (e) { /* ignore */ } };
 // Inside the one-click page (and so inside LIVE Link) the OBS password never comes near this page: the app itself talks
 // to OBS. The box of the earlier, stand-alone tracker page is taken out there, and nothing is read from or kept in storage.
@@ -66,12 +79,13 @@ function dropCalib() {
 // What the face worker starts from: the newer of the two saved copies; with nothing saved, the calibration learned
 // beforehand from the owner's own footage, if that file is there (tracking/calib-owner.json, kept on this PC, never
 // in git); else nothing (generic values).
-let startCalib = null, seedCalib = null;
+let startCalib = null, seedCalib = null, latestNeutral = 0;
 async function loadStartCalib() {
   const local = loadCalib(), server = await loadServerCalib();
   const saved = server && (!local || (Number(server.at) || 0) >= (Number(local.at) || 0)) ? server : local;
   if (saved) {
     startCalib = saved;
+    latestNeutral = Number(saved.data.capturedAtMs)||0;
     if (saved === server) storeCalib(saved, 'local'); else storeCalib(saved, 'server');      // both places agree again
     const oldStamp = saved.data && saved.data.capturedAt > 1e12 ? saved.data.capturedAt : null;   // saved by the page before capturedAt was kept beside the data
     st.calib = { from: 'saved', origin: saved.origin || (saved.capturedAt || oldStamp ? 'capture' : 'auto'), savedAt: Number(saved.at) || null, capturedAt: Number(saved.capturedAt) || oldStamp, info: null };
@@ -85,14 +99,36 @@ async function loadStartCalib() {
   st.calib = seedCalib ? { from: 'seed', origin: 'seed', savedAt: null, capturedAt: null, info: null } : { from: 'none', origin: 'auto', savedAt: null, capturedAt: null, info: null };
 }
 
-const previewOn = () => settings.pv !== 'off' && document.visibilityState === 'visible';
+// Only the isolated board can pause its hidden camera thumbnail. This is
+// temporary presentation demand, independent of the operator's saved pv choice.
+const privateBoard = EMBED && ['127.0.0.1:18791','127.0.0.1:8797'].includes(location.host);
+let previewWanted = true;
+const previewOn = () => previewWanted && settings.pv !== 'off' && document.visibilityState === 'visible';
+// This permission is scoped to a running, verified OBS capture. It is
+// deliberately excluded from the saved tracker settings.
+let desktopCamera=false,phonePreview=false,pairedPreview=false,requestedPose=false;
+// The fitting board can borrow only a new, clean thumbnail of its existing
+// selected OBS camera. Never start a source or increase preview demand.
+let privateLensTap = null, privateWrists = null;
+function previewAvailability(name) {
+  if (!privateBoard) return 'unavailable';
+  if (settings.pv==='off') return 'off';
+  return previewOn() && desktopCamera && !phonePreview && !pairedPreview &&
+    settings.source==='obs' && settings.host==='127.0.0.1' && [18791,8797].includes(+settings.port) &&
+    st.obs.state==='connected' && !st.obs.sourceError && st.obs.sourceName===settings.sourceName &&
+    name && name===settings.sourceName && pv.img?.width===360 && pv.img.height>0 && pv.img.height<=960 &&
+    Math.abs(performance.timeOrigin+performance.now()-pv.at)<450 ? 'ready' : 'waiting';
+}
+const bodyEnabled=()=>settings.body!=='off'||requestedPose;
 function hubCfg() {
   return {
+    desktopCamera,
     relayUrl: RELAY_URL, source: settings.source, faceMax: Number(settings.faceMax) || 30, bodyMax: Number(settings.bodyMax) || 30,
-    bodyOn: settings.body !== 'off', mirror: settings.mirror, line: settings.line, shed: settings.shed, preview: previewOn(),
+    bodyOn: bodyEnabled(), mirror: settings.mirror, line: settings.line, shed: settings.shed, preview: previewOn(),
     crop: settings.crop, cropManual: { l: settings.cropL, r: settings.cropR, t: settings.cropT, b: settings.cropB }, turn: Number(settings.turn) || 0, flip: settings.flip,
     v1FaceHz: clamp(Number(Q.get('v1face')) || 5, 1, 60), tap: Q.get('tap') === '1', luma: Q.get('luma') === '1',
     smoothHands: settings.smoothHands === 'on',
+    naturalBody: settings.naturalBody !== 'off',
     handsFirst: Q.get('handsfirst') !== '0',            // DEC 9 (tracking b): ?handsfirst=0 = the pose model always runs, as before
     phone: Q.get('phone') !== '0',                   // PHONE LINK: the host's phone takes over as the source while it sends (tracking/phone-hub.js)
     obs: {
@@ -119,13 +155,33 @@ const st = {
 // ---------------------------------------------------------------- workers
 let hub = null;
 const model = { F: null, P: null, H: null };
+// Dec 25: every reader is there from the start, but they are prepared one after the other and not under a song (tracking/lib/build-queue.js).
+const builds = globalThis.VTBuildQueue.create(['F', ...BODY_WORKERS]), buildSaid = {};
+let wanted = !EMBED;                                // the host turned tracking on: from then on nothing waits for a quiet moment
+function buildFacts() {
+  let f = {}; try { f = (EMBED && window.parent.RVFirstReady?.facts()) || {}; } catch (e) { /* no desk around it */ }
+  const s = st.stats, phone = !!s?.phone?.live, legs = phone && !!s.lowerBody?.requested && bodyEnabled(), settled = {}, asked = { F: wanted };
+  for (const who of ['F', ...BODY_WORKERS]) { settled[who] = !!(st.info[who]?.ready || st.info[who]?.error || st.workerError[who]); if (who !== 'F') asked[who] = (wanted && bodyEnabled()) || legs; }
+  return { ...f, phone, settled, asked };
+}
+function buildTick() {
+  const f = buildFacts(), who = builds.next(f, performance.now());
+  for (const w of ['F', ...BODY_WORKERS]) {
+    if (!model[w] || !builds.begun(w) || (w !== who && f.settled[w])) continue;
+    const say = !f.asked[w] && builds.busy(f) ? 'wait' : f.asked[w] ? 'go' : 'gentle';      // a song began meanwhile: it stops at the next step
+    if (buildSaid[w] === say) continue;
+    buildSaid[w] = say; model[w].postMessage(say === 'wait' ? { t: 'wait' } : { t: 'go', gentle: say === 'gentle' });
+  }
+}
+/** a source was turned on (or the saved one starts with the page): the readers are needed now */
+function wantTracking() { wanted = true; if (hub) buildTick(); }
 function makeModelWorker(who, port) {
   const w = new Worker(who === 'F' ? './worker-face.js' : './worker-body.js');
-  w.onmessage = (ev) => onModel(who, ev.data);
+  w.onmessage = (ev) => { if (model[who] === w) onModel(who, ev.data); };
   w.onerror = (e) => { if (who === 'X') return; st.workerError[who] = (who === 'F' ? 'Face' : who === 'H' ? 'Hand' : 'Body') + ' worker failed: ' + (e.message || 'unknown error'); };      // (X, the Smooth hands worker: when it fails the body worker simply keeps the hands)
   // ?bdelegate=CPU (measurements only): body + hands on the processor while the face stays on the graphics card
   const delegate = who !== 'F' && Q.get('bdelegate') ? Q.get('bdelegate') : settings.delegate;
-  const init = { t: 'init', who, port, delegate, mp: MP_VERSION, mirror: st.control.mirror };
+  const init = { t: 'init', hold: who !== 'X' && !builds.begun(who), who, port, delegate, mp: MP_VERSION, mirror: st.control.mirror };
   if (who === 'F') {
     const c = calibCleared ? null : loadCalib() || startCalib;                  // a restarted worker gets what was saved last
     if (c && c.data) { init.calib = c.data; init.calibStub = !!c.stub; }
@@ -144,12 +200,17 @@ function startWorkers() {
   const ports = {}, list = [];
   for (const who of ['F', ...BODY_WORKERS]) { const ch = new MessageChannel(); makeModelWorker(who, ch.port1); ports[who] = ch.port2; list.push(ch.port2); }
   hub.postMessage({ t: 'init', cfg: hubCfg(), ports }, list);
+  buildTick();
 }
 /** A model worker hung: throw it away and start a fresh one. */
 function restartWorker(who) {
   if (!model[who]) return;
+  if (who === 'F' && st.cap.waiting) {
+    onCapture({ guidedId, attempt:captureAttempt, status:{ state:'rejected', reason:'source' } });
+    captureAttempt++;
+  }
   try { model[who].terminate(); } catch (e) { /* ignore */ }
-  st.info[who] = null; st.restarts[who] = (st.restarts[who] || 0) + 1;
+  st.info[who] = null; st.workerError[who] = ''; st.restarts[who] = (st.restarts[who] || 0) + 1;
   const ch = new MessageChannel();
   makeModelWorker(who, ch.port1);
   hub.postMessage({ t: 'port', who, port: ch.port2 }, [ch.port2]);
@@ -176,19 +237,49 @@ function smoothHandsText() {
     + ', face ' + st.stats.faceFps.toFixed(0) + '. Gaps bridged ' + s.bridged + ', labels held ' + s.labelHeld + '.';
 }
 function pushPreview() {
-  if (model.F) model.F.postMessage({ t: 'preview', on: previewOn() });
-  pushCfg();
+  const on = previewOn();
+  if (model.F) model.F.postMessage({ t: 'preview', on });
+  if (!privateBoard) { pushCfg(); return; }
+  if (!on) clearPreview();
+  // A panel appearing must not reconfigure tracking or ask OBS for a frame.
+  hub?.postMessage({ t:'board-preview', on });
 }
 
+let rehearsalSample=null, rehearsalId=0;
+function renewRehearsal(){
+  model.F?.postMessage({t:'cmd',op:'rehearsal',id:rehearsalSample?rehearsalId:0});
+}
+function rehearse(cb){
+  rehearsalSample=typeof cb==='function'?cb:null;
+  rehearsalId++;renewRehearsal();
+}
 function onModel(who, m) {
+  if(m.t==='rehearsal'&&who==='F'){
+    if(m.id===rehearsalId&&rehearsalSample)rehearsalSample(m.sample);
+    return;
+  }
   if (m.t === 'info') st.info[who] = m;
-  else if (m.t === 'pv') { pv.face = m.lm; pv.dirty = true; }
+  else if (m.t === 'pv') { if (privateBoard && !previewOn()) return; pv.face = phonePreview ? null : m.lm; pv.dirty = true; }
   else if (m.t === 'capture' && who === 'F') onCapture(m);
-  else if (m.t === 'mask-rest' && who === 'F') { if (window.__trackerMaskRest) { try { window.__trackerMaskRest(m); } catch (e) { /* the one page's business */ } } }
-  else if (m.t === 'calib' && who === 'F') {
+  else if (m.t === 'mask-rest' && who === 'F') {
+    if (m.ok === true && currentCapture(m) && st.cap.state === 'done' && window.__trackerMaskRest) {
+      try { window.__trackerMaskRest(m); } catch (_) { /* the one page's business */ }
+    }
+  } else if (m.t === 'calib' && who === 'F') {
+    if (m.readback || (m.readback === undefined && calibAsked.length)) {
+      for (const r of calibAsked.splice(0)) r(m.data);
+      return;
+    }
+    if (m.commit && (!currentCapture(m) || st.cap.state !== 'done')) return;
+    // A cancelled guided result cannot sneak in as a later automatic save.
+    if (m.commit === false && m.data?.captured === true) return;
     if (m.info) st.calib.info = m.info;
-    if (calibAsked.length) { for (const r of calibAsked.splice(0)) r(m.data); return; }      // a dev read-back: not a new capture
     if (calibCleared) return;                                                                  // "Clear" was pressed: nothing is kept until the next capture
+    // An automatic save after a device fallback must not overwrite a more
+    // recent deliberate capture made on the other camera.
+    const stamp=Number(m.data?.capturedAtMs)||0;
+    if (!m.commit && stamp < latestNeutral) return;
+    latestNeutral=stamp;
     storeCalib({ data: m.data, stub: !!m.stub, at: Date.now(), capturedAt: st.calib.capturedAt || null, origin: st.calib.origin });
     st.calibKind = m.stub ? 'stub' : 'real';
   }
@@ -197,11 +288,26 @@ function onModel(who, m) {
 // ---------------------------------------------------------------- "Capture neutral face" (guided; the face worker reports, this page only shows it)
 const CAP_IDLE = 'Look at the camera with a relaxed face and your mouth closed. Press the button, then hold still for two seconds. Do it once per session (light and camera height change from day to day).';
 const CAP_HOLD = 'Hold still, relaxed face, mouth closed ...';
-const CAP_FIX = { 'no-face': 'I cannot see your face', 'mouth-open': 'close your mouth', smiling: 'relax your mouth, no smile', 'eyes-closed': 'open your eyes', moving: 'keep your head still' };
-const CAP_WHY = { 'no-face': 'no face was visible', 'mouth-open': 'your mouth was open', smiling: 'you were smiling', 'eyes-closed': 'your eyes were closed', moving: 'your head was moving' };
+const CAP_FIX = { gaze:'look at the phone lens',pose:'face the phone straight on',tilt:'check the phone rotation', 'no-face': 'I cannot see your face', 'mouth-open': 'close your mouth', smiling: 'relax your mouth, no smile', 'eyes-closed': 'open your eyes', moving: 'keep your head still', 'off-angle': 'face the camera', expression: 'let your face relax' };
+const CAP_WHY = { gaze:'eyes were turned away',pose:'the phone was off to the side',tilt:'the camera angle was tilted', 'no-face': 'no face was visible', 'mouth-open': 'your mouth was open', smiling: 'you were smiling', 'eyes-closed': 'your eyes were closed', moving: 'your head was moving', source: 'the camera changed during calibration', 'off-angle': 'you turned away from the camera', expression: 'your expression was changing' };
 const CAP_NO_PICTURE = 'Not captured: no picture is reaching the tracker. Start the capture first (the big box must say TRACKING). Try again.';
+let guidedId = 0, captureAttempt = 0;
+const currentCapture = m => (m.guidedId || 0) === guidedId && (m.attempt == null || m.attempt === captureAttempt);
 let capAskedAt = 0;                               // when the button was pressed, or the worker last reported
 function onCapture(m) {
+  if (m.sourceChanged) {
+    const at = m.info?.captured ? m.info.capturedAtMs : null;
+    if (st.cap.state === 'done' && (!at || st.calib.capturedAt !== at))
+      st.cap = { state:'idle', progress:0, reason:null, text:CAP_IDLE, waiting:false };
+    if (at && st.calib.capturedAt !== at)
+      st.calib = { from:'saved', origin:'capture', capturedAt:at, savedAt:at, info:m.info };
+    else if (!at && st.calib.origin === 'capture')
+      st.calib = { from:'none', origin:'auto', capturedAt:null, savedAt:null, info:m.info };
+    else st.calib.info = m.info;
+    renderCapture();
+    return;
+  }
+  if (!currentCapture(m) && !('loaded' in m)) return;
   const s = m.status || {}, cap = st.cap;
   if (m.info) st.calib.info = m.info;
   // the saved calibration was handed over but the module could not use it (made by another build): say "none", not "from an earlier session"
@@ -210,10 +316,10 @@ function onCapture(m) {
   if (m.stalled) { st.cap = { state: 'rejected', progress: 0, reason: 'no-picture', text: CAP_NO_PICTURE, waiting: true }; renderCapture(); return; }
   if (!cap.waiting) return;                       // not asked for by the button: only the calibration line is refreshed
   if (s.state === 'collecting') {
-    st.cap = { state: 'collecting', progress: clamp(Number(s.progress) || 0, 0, 1), reason: s.reason || null, text: CAP_HOLD + (s.reason && CAP_FIX[s.reason] ? ' (' + CAP_FIX[s.reason] + ')' : ''), waiting: true };
+    st.cap = { state: 'collecting', guide: m.guideBox || null, progress: clamp(Number(s.progress) || 0, 0, 1), reason: s.reason || null, text: CAP_HOLD + (s.reason && CAP_FIX[s.reason] ? ' (' + CAP_FIX[s.reason] + ')' : ''), waiting: true };
   } else if (s.state === 'done') {
     calibCleared = false;
-    st.calib = { from: 'now', origin: 'capture', savedAt: Date.now(), capturedAt: Date.now(), info: m.info || st.calib.info };
+    st.calib = { from: 'now', origin:'capture', savedAt:Date.now(), capturedAt:m.info?.capturedAtMs || Date.now(), info:m.info || st.calib.info };
     st.cap = { state: 'done', progress: 1, reason: null, text: 'Captured. This relaxed face is now your neutral. It is saved on this PC and used again next time.', waiting: false };
     if (hub) hub.postMessage({ t: 'body-reset' });                // the body's rest pose is taken from the same moment
   } else if (s.state === 'rejected') {
@@ -225,19 +331,32 @@ function onCapture(m) {
   }
   renderCapture();
 }
-function startCapture() {
+function cancelGuided() {
+  if (!guidedId && !st.cap.waiting) return;
+  model.F?.postMessage({t:'cmd',op:'cancelGuided',id:guidedId,attempt:captureAttempt});
+  captureAttempt++;
+  if(st.cap.state==='collecting')st.cap={state:'idle',progress:0,reason:null,text:CAP_IDLE,waiting:false};
+  guidedId=0;
+}
+function startCapture(id) {
+  // A manual redo has the same public id (zero). Give every request its
+  // own receipt so a late result cannot replace the new calibration.
+  cancelGuided();
+  captureAttempt++;
+  guidedId=Number.isSafeInteger(id)&&id>0?id:0;
   const s = st.stats, F = st.info.F;
   const flowing = F && F.ready && s && s.lastFrameAgo >= 0 && s.lastFrameAgo < 1200;
   if (!flowing || !model.F) { st.cap = { state: 'rejected', progress: 0, reason: 'no-picture', text: CAP_NO_PICTURE, waiting: false }; renderCapture(); return; }
   st.cap = { state: 'collecting', progress: 0, reason: null, text: CAP_HOLD, waiting: true };
   capAskedAt = performance.now();
   renderCapture();
-  model.F.postMessage({ t: 'cmd', op: 'captureNeutral' });
+  model.F.postMessage({ t:'cmd', op:'captureNeutral', id:guidedId, attempt:captureAttempt });
 }
 function clearCapture() {
-  calibCleared = true;
+  guidedId = 0; captureAttempt++;
+  calibCleared = true;latestNeutral=0;startCalib=null;
   dropCalib();
-  if (model.F) model.F.postMessage({ t: 'cmd', op: 'clearCalibration' });
+  if (model.F) model.F.postMessage({ t:'cmd', op:'clearCalibration', attempt:captureAttempt });
   st.calib = { from: 'none', origin: 'auto', savedAt: null, capturedAt: null, info: null };
   st.cap = { state: 'idle', progress: 0, reason: null, text: 'Cleared: nothing is saved now. ' + CAP_IDLE, waiting: false };
   renderCapture();
@@ -268,10 +387,9 @@ function renderCapture() {
 
 const calibAsked = [];
 let calibCleared = false;
-// face-signal.js keeps learning his ranges while he performs: what it holds is saved once a minute (while a face is
-// tracked), so the next session starts from it.
+// Save eligible quiet startup learning. A guided neutral is already saved on commit.
 function keepCalibration() {
-  if (calibCleared || !model.F || !st.stats || !st.stats.faceFound) return;
+  if (calibCleared || !model.F || !st.stats || !st.stats.faceFound || st.cap.waiting || st.calib.info?.captured) return;
   model.F.postMessage({ t: 'cmd', op: 'getCalibration' });
 }
 const measures = new Map();
@@ -282,11 +400,30 @@ function onHub(ev) {
   else if (m.t === 'fast') setFastHands(m.want === true);
   else if (m.t === 'relay') { if (st.relay !== m.open) st.relayAt = performance.now(); st.relay = m.open; if (m.open) st.relayWasOpen = true; uiTick(); }
   else if (m.t === 'control') st.control = m;
+  else if (m.t === 'fit-wrists') {
+    privateWrists=privateBoard && phonePreview && !pairedPreview ? m : null;
+  }
+  else if (m.t === 'inputs') {
+    privateWrists=null;
+    phonePreview=m.phone===true;pairedPreview=m.paired===true;
+    // The phone's face landmarks do not line up with a desktop image.
+    // Discard the old image instead of presenting a frozen camera preview.
+    clearPreview();
+  }
   else if (m.t === 'obs') { st.obs = m; fillInputs(); }
   else if (m.t === 'obs-source') { settings.sourceName = m.name; saveSettings(); }
   else if (m.t === 'rect') { st.rect = m.rect; st.rectInfo = m.info; }
-  else if (m.t === 'pvimg') { if (pv.img) pv.img.close(); pv.img = m.bmp; pv.w = m.w; pv.h = m.h; pv.dirty = true; }
-  else if (m.t === 'pv') { pv.pose = m.pose; pv.hands = m.hands; pv.dirty = true; }
+  else if (m.t === 'pvimg') {
+    if ((phonePreview && !pairedPreview) || (privateBoard && !previewOn())) { m.bmp.close(); return; }
+    pv.img?.close(); pv.img = m.bmp; pv.w = m.w; pv.h = m.h; pv.dirty = true;
+    if (privateBoard) pv.at=m.at;
+    if (privateBoard && privateLensTap && previewAvailability(privateLensTap.name)==='ready' &&
+        m.privateLens === privateLensTap.revision && Number.isFinite(m.at) &&
+        Math.abs(performance.timeOrigin + performance.now() - m.at) < 220) {
+      try { privateLensTap.borrow(m.bmp, m.at); } catch { privateLensTap = null; }
+    }
+  }
+  else if (m.t === 'pv') { if (privateBoard && !previewOn()) return; pv.pose = m.pose; pv.hands = m.hands; pv.dirty = true; }
   else if (m.t === 'ended') onStreamEnded(m.kind);
   else if (m.t === 'stall') restartWorker(m.who);
   else if (m.t === 'measured') { const r = measures.get(m.id); if (r) { measures.delete(m.id); r(m.data); } }
@@ -296,7 +433,7 @@ function onHub(ev) {
 
 // ---------------------------------------------------------------- picture sources (all of them end up as frames in the hub)
 const vid = $('vid');
-let stream = null, fileUrl = null, ownsStream = false;
+let stream = null, fileUrl = null, ownsStream = false, deskTrack = '', deskBefore = null;
 function stopStream() {
   if (hub) hub.postMessage({ t: 'stop' });
   if (stream && ownsStream) stream.getTracks().forEach((t) => t.stop());
@@ -307,15 +444,26 @@ function stopVideoEl() {
   if (fileUrl) { URL.revokeObjectURL(fileUrl); fileUrl = null; }
   vid.removeAttribute('src'); vid.load();
 }
+// Compare the current selection only in this page. Only an ephemeral
+// revision number travels to the worker, never a label or device id.
+const selections = new Map();
+function faceRevision(track, kind) {
+  const selection = kind === 'file' ? track.id : track.getSettings?.().deviceId || track.label || '';
+  const prior = selections.get(kind);
+  const revision = !prior ? 1 : prior.selection === selection ? prior.revision : prior.revision + 1;
+  selections.set(kind, { selection, revision });
+  return revision;
+}
 function attachStream(s, kind, owns) {
   const track = s.getVideoTracks()[0];
   if (!track) { st.sourceError = 'That source has no picture.'; return false; }
   if (typeof MediaStreamTrackProcessor !== 'function') { st.sourceError = 'This browser cannot read video frames (use a current Chrome or Edge).'; return false; }
+  wantTracking();
   stream = s; ownsStream = owns; st.capturing = true; st.streamKind = kind; st.trackLabel = track.label || '';
   track.addEventListener('ended', () => { if (stream === s) onStreamEnded(kind); });
   // The frames go straight from the capture to the hub worker; this page is not in between.
   const proc = new MediaStreamTrackProcessor({ track, maxBufferSize: 2 });
-  hub.postMessage({ t: 'stream', readable: proc.readable, kind }, [proc.readable]);
+  hub.postMessage({ t:'stream', readable:proc.readable, kind, revision:faceRevision(track, kind) }, [proc.readable]);
   return true;
 }
 function onStreamEnded(kind) {
@@ -325,6 +473,7 @@ function onStreamEnded(kind) {
     : kind === 'cam' ? 'The webcam stopped.' : 'The video stopped.';
 }
 async function startDisplay() {
+  wantTracking();
   stopStream(); stopVideoEl();
   st.sourceError = '';
   let s;
@@ -342,6 +491,7 @@ async function startDisplay() {
 }
 let fileStarts = 0;
 async function startFile(urlOrFile) {
+  wantTracking();
   stopStream(); stopVideoEl();
   st.sourceError = '';
   const mine = ++fileStarts;
@@ -363,6 +513,7 @@ async function startFile(urlOrFile) {
   return attachStream(s, 'file', false);
 }
 async function startCam() {
+  wantTracking();
   stopStream(); stopVideoEl();
   st.sourceError = '';
   try {
@@ -380,7 +531,7 @@ function applySource() {
   st.sourceError = '';
   stopStream(); stopVideoEl();
   pushCfg();
-  if (settings.source === 'obs') hub.postMessage({ t: 'obs-connect', password: getPw() });
+  if (settings.source === 'obs') { wantTracking(); hub.postMessage({ t: 'obs-connect', password: getPw() }); }
   showRows();
 }
 
@@ -388,6 +539,10 @@ function applySource() {
 const pvCanvas = $('preview');
 const pctx = pvCanvas.getContext('2d');
 const pv = { img: null, w: 0, h: 0, face: null, pose: null, hands: [], dirty: false };
+function clearPreview() {
+  pv.img?.close(); pv.img = pv.pose = pv.face = null; pv.hands = []; pv.dirty = false;
+  pctx.clearRect(0, 0, pvCanvas.width, pvCanvas.height);
+}
 const ARMS = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24]];
 const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
 function drawPreview() {
@@ -400,7 +555,7 @@ function drawPreview() {
   if (st.control.mirror) { pctx.translate(Wd, 0); pctx.scale(-1, 1); }
   pctx.drawImage(pv.img, 0, 0, Wd, Hd);
   const fresh = st.stats && st.stats.lastFrameAgo >= 0 && st.stats.lastFrameAgo < 1000;
-  if (fresh && pv.pose && settings.body !== 'off') {
+  if (fresh && pv.pose && bodyEnabled()) {
     const p = pv.pose;
     pctx.strokeStyle = EMBED ? 'rgba(217,221,226,0.9)' : 'rgba(96,180,255,0.95)'; pctx.lineWidth = 2.5;
     pctx.beginPath();
@@ -412,12 +567,12 @@ function drawPreview() {
     pctx.fillStyle = EMBED ? '#d9dde2' : '#60b4ff';
     for (const i of [11, 12, 13, 14, 15, 16]) { if (p[i * 3 + 2] < 0.3) continue; pctx.beginPath(); pctx.arc(p[i * 3] * Wd, p[i * 3 + 1] * Hd, 4, 0, 6.3); pctx.fill(); }
   }
-  if (fresh && pv.face) {
+  if (fresh && pv.face && !phonePreview) {
     pctx.fillStyle = 'rgba(255,255,255,0.8)';
     const f = pv.face;
     for (let i = 0; i < f.length; i += 2) pctx.fillRect(f[i] * Wd - 0.6, f[i + 1] * Hd - 0.6, 1.3, 1.3);
   }
-  if (fresh && settings.body !== 'off') {
+  if (fresh && bodyEnabled()) {
     for (const h of pv.hands || []) {
       pctx.strokeStyle = 'rgba(255,214,102,0.95)'; pctx.lineWidth = 1.6;
       pctx.beginPath();
@@ -565,7 +720,7 @@ function fillInputs() {
 
 /** Body + hands under 10 checks a second for 3 s while the picture flows: the arms cannot follow properly. Said as a warning. */
 function watchBody(s) {
-  const flowing = settings.body !== 'off' && s.live && s.inFps >= 12 && (s.bodyMax || 30) >= 10 && BODY_WORKERS.every((w) => s.ready[w]);
+  const flowing = bodyEnabled() && s.lastFrameAgo>=0 && s.lastFrameAgo<1000 && (!s.phone?.live||s.lowerBody?.paired) && s.inFps >= 12 && (s.bodyMax || 30) >= 10 && BODY_WORKERS.every((w) => s.ready[w]);
   const now = performance.now();
   if (!flowing) { st.bodySlow = false; st.bodySlowSince = 0; return; }
   if (s.bodyFps < 10) { if (!st.bodySlowSince) st.bodySlowSince = now; if (now - st.bodySlowSince >= 3000) st.bodySlow = true; }
@@ -628,6 +783,8 @@ function warnings() {
   if (nr > 0) out.push('A tracking worker was restarted ' + nr + ' time(s) after it stopped answering.');
   return out;
 }
+/** While the phone does the tracking nothing waits for this PC's own face reader: one that is not prepared yet is not "loading". */
+const infoNow = () => (st.stats?.phone?.live && !wanted && !st.info.F?.error ? { ...st.info, F: { ...st.info.F, ready: true } } : st.info);
 const ms = (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1));
 function uiTick() {
   const [cls, big, detail] = computeStatus();
@@ -711,6 +868,7 @@ function bindUi() {
   bind('bodyMax', 'bodyMax', int(1, 60, 30));
   bind('shed', 'shed');
   bind('smoothHands', 'smoothHands', (v) => (v === 'on' ? 'on' : 'off'));
+  bind('naturalBody', 'naturalBody', (v) => (v === 'off' ? 'off' : 'on'));
   bind('pv', 'pv', null, pushPreview);
   bind('delegate', 'delegate', null, () => { for (const who of ['F', ...BODY_WORKERS, ...(model.X ? ['X'] : [])]) model[who].postMessage({ t: 'delegate', delegate: settings.delegate }); });
   bind('camId', 'camId', null, () => { if (settings.source === 'cam' && st.capturing) startCam(); });
@@ -760,10 +918,43 @@ const mkTicker = (fn) => {
 
 // ---------------------------------------------------------------- dev hooks (read-only; never contain the password)
 window.__tracker = {
+  ...(privateBoard ? { previewAvailability, wristCheck() {
+    if (!privateWrists || document.hidden || !phonePreview || pairedPreview) return null;
+    const age=performance.timeOrigin+performance.now()-privateWrists.at;
+    if (!(age>=-1 && age<240)) {privateWrists=null;return null}
+    return privateWrists;
+  }, smallPicture(on) {
+    if(typeof on!=='boolean')return;
+    settings.pv=on?'on':'off';$('pv').value=settings.pv;
+    if(!on)privateLensTap=null;
+    saveSettings();pushPreview();
+  }, borrowPreview(name, borrow, revision) {
+    privateLensTap = name && typeof borrow === 'function' && previewAvailability(name)==='ready' &&
+      Number.isSafeInteger(revision) && revision>0 ? {name,borrow,revision} : null;
+    return !!privateLensTap;
+  } } : {}),
+  previewDemand(on) {
+    if (!privateBoard || typeof on !== 'boolean' || on === previewWanted) return;
+    previewWanted = on;
+    pushPreview();
+  },
+  requestPose(on) {
+    const active=bodyEnabled();
+    requestedPose=EMBED&&on===true;
+    if(active!==bodyEnabled())hub?.postMessage({t:'cfg',patch:{bodyOn:bodyEnabled()}});
+  },
+  desktopCamera(on) {
+    const next=EMBED&&on===true;
+    if(next===desktopCamera)return;
+    desktopCamera=next;
+    hub?.postMessage({ t:'cfg', patch:{ desktopCamera } });
+  },
+  rehearse, renewRehearsal,
+  guidedFace: startCapture, cancelGuided,
   state: () => {
     const [cls, big, detail] = computeStatus();
     return {
-      status: big, statusClass: cls, detail, warnings: warnings(), stats: st.stats, info: st.info, relay: st.relay, control: st.control,
+      status: big, statusClass: cls, detail, warnings: warnings(), stats: st.stats, info: infoNow(), relay: st.relay, control: st.control,
       obs: { state: st.obs.state, text: st.obs.text, sourceError: st.obs.sourceError, viewText: st.obs.viewText, inputs: st.obs.inputs }, capturing: st.capturing, streamKind: st.streamKind,
       trackLabel: st.trackLabel, sourceError: st.sourceError, rect: st.rect, rectInfo: st.rectInfo, restarts: st.restarts, settings: { ...settings }, mp: MP_VERSION, split: SPLIT,
       bodyReady: BODY_WORKERS.every((w) => st.info[w] && st.info[w].ready),
@@ -775,9 +966,28 @@ window.__tracker = {
   /** start: begin collecting every sample; stop: resolves with the raw numbers of the run */
   measure: (on) => new Promise((resolve) => { if (on) { hub.postMessage({ t: 'measure', on: true }); resolve(true); } else { const id = ++measureId; measures.set(id, resolve); hub.postMessage({ t: 'measure', on: false, id }); } }),
   /** what calibration the face signal module holds right now */
-  calibration: () => new Promise((resolve) => { calibAsked.push(resolve); model.F.postMessage({ t: 'cmd', op: 'getCalibration' }); }),
+  calibration: () => new Promise((resolve) => { calibAsked.push(resolve); model.F.postMessage({ t:'cmd', op:'getCalibration', readback:true }); }),
+  /** a camera the desk opened (js/host28/camera-desk.js): the same picture the Picture window shows, turned `turn` degrees clockwise. null = let it go */
+  useCamera(s, turn = 0) {
+    const track = s?.getVideoTracks?.()[0];
+    if (!track) {
+      if (deskBefore && settings.source === 'cam') { Object.assign(settings, deskBefore); if (st.streamKind === 'cam') stopStream(); pushCfg(); }
+      deskBefore = null; deskTrack = ''; return false;
+    }
+    if (!hub) return false;                                // still starting: the desk asks again
+    const keep = st.streamKind === 'cam' && deskTrack === track.id;
+    if (keep && settings.turn === turn) return true;
+    if (!deskBefore) { const { source, crop, flip, turn: was } = settings; deskBefore = { source, crop, flip, turn: was }; }      // his window capture's own view: given back when the camera goes
+    Object.assign(settings, { source: 'cam', turn, flip: 'none', crop: 'off' });
+    pushCfg(); st.sourceError = '';
+    if (keep) return true;                                 // only the turn changed: the same pictures go on
+    stopStream(); stopVideoEl(); deskTrack = track.id;
+    return attachStream(new MediaStream([track.clone()]), 'cam', true);
+  },
   startFile, startDisplay, startCam, startAudio, applySource, stopStream, restartWorker,
   video: vid,
+  /** how far the readers are (js/host28/first-ready.js) */
+  preparing: () => ({ face: !!st.info.F?.ready, body: BODY_WORKERS.every((w) => !!st.info[w]?.ready), failed: !!(st.workerError.hub || ['F', ...BODY_WORKERS].some((w) => st.workerError[w] || st.info[w]?.error)) }),
   /** the latest small picture as it came in (360 wide, before any dots are drawn on it); the same object until a new one */
   picture: () => pv.img,
 };
@@ -789,6 +999,7 @@ window.__tracker = {
   await loadStartCalib();
   renderCapture();
   startWorkers();
+  setInterval(buildTick, 250);
   setInterval(keepCalibration, 60000);
   requestAnimationFrame(drawPreview);
   mkTicker(waveTick).postMessage(33);

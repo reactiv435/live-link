@@ -28,9 +28,23 @@ function createPhoneRelay(opts = {}) {
   const onAsk = typeof opts.onAsk === 'function' ? opts.onAsk : null;
   const track = new WebSocketServer({ noServer: true, maxPayload: 64 });
   const video = new WebSocketServer({ noServer: true, maxPayload: 64 });
+  const upright = opts.privatePreview ? require('./phone-upright').createPhoneUpright(opts.dataDir) : null;
+  let sentTurn = 0;
+  function sendAngle(ws, turn) {
+    try { if (ws.readyState === 1) ws.send('upright:' + turn); } catch { /* closing */ }
+  }
+  function publishAngle() {
+    const state = upright.state();
+    if (sentTurn !== state.turn) {
+      sentTurn = state.turn;
+      for (const ws of track.clients) sendAngle(ws, sentTurn);
+      for (const ws of video.clients) if (ws.portrait) sendAngle(ws, sentTurn);
+    }
+    return state;
+  }
   const sticky = { hello: null, vcfg: null, csd: null };
   const n = { track: 0, video: 0, videoBytes: 0, cut: 0, asks: 0, bad: 0 };
-  let askAt = 0;
+  let askAt = 0, lastVideoAt = 0, lastFaceAt = 0;
   const ask = () => {
     const now = Date.now();
     if (!onAsk || now - askAt < 400) return;         // a phone sends a key frame every second anyway
@@ -42,10 +56,19 @@ function createPhoneRelay(opts = {}) {
   track.on('connection', (ws) => {
     ws.on('error', () => {});
     ws.on('message', () => {});                        // a tracker page sends nothing
+    if (upright) sendAngle(ws, upright.state().turn);
     if (sticky.hello) put(ws, sticky.hello);
   });
-  video.on('connection', (ws) => {
+  function stopPortrait() {
+    for (const ws of video.clients) if(ws.portrait) { try { ws.terminate(); } catch {} }
+  }
+  video.on('connection', (ws,req) => {
     ws.started = false;
+    ws.portrait = !!(upright && req?.url==='/phone-video?portrait=1');
+    if(ws.portrait){
+      if(!opts.privateFaceCam?.()){ws.terminate();return}
+      sendAngle(ws,upright.state().turn);
+    }
     ws.on('error', () => {});
     ws.on('message', (data, isBinary) => { if (!isBinary && data.length === 1 && data[0] === 0x6b) { ws.started = false; ask(); } });
     if (sticky.vcfg) put(ws, sticky.vcfg);
@@ -67,20 +90,24 @@ function createPhoneRelay(opts = {}) {
 
   function feed(ch, bytes) {
     if (!bytes || bytes.length < HEAD || bytes.length > MAX_IN) { n.bad++; return; }
-    const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const type = buf[0];
     if (ch === 't') {
       if (type !== T.HELLO && type !== T.STATUS && type !== T.FACE && type !== T.HANDS && type !== T.BYE) { n.bad++; return; }
-      if (type === T.HELLO) sticky.hello = Buffer.from(buf);
+      if (upright) { buf = upright.apply(buf); publishAngle(); }
+      if (type === T.HELLO) { sticky.hello = Buffer.from(buf); if (opts.privatePreview) lastFaceAt = 0; }
       else if (type === T.BYE) sticky.hello = null;
+      if(type===T.FACE)lastFaceAt=Date.now();
+      if(type===T.BYE)lastFaceAt=lastVideoAt=0;
       n.track++;
       for (const ws of track.clients) if (ws.readyState === 1 && ws.bufferedAmount < TRACK_BACKLOG) put(ws, buf);
     } else if (ch === 'v') {
+      if(upright && video.clients.size && !opts.privateFaceCam?.()) stopPortrait();
       if (type === T.VIDEO_CONFIG) { sticky.vcfg = Buffer.from(buf); sticky.csd = null; for (const ws of video.clients) { ws.started = false; if (ws.readyState === 1) put(ws, buf); } return; }
       if (type === T.VIDEO_CSD) { sticky.csd = Buffer.from(buf); for (const ws of video.clients) { ws.started = false; if (ws.readyState === 1) put(ws, buf); } return; }
       if (type !== T.VIDEO_FRAME || buf.length <= KEY_FLAG_AT) { n.bad++; return; }
       const key = (buf[KEY_FLAG_AT] & 1) === 1;
-      n.video++; n.videoBytes += buf.length;
+      lastVideoAt=Date.now();n.video++; n.videoBytes += buf.length;
       for (const ws of video.clients) {
         if (ws.readyState !== 1) continue;
         if (ws.started && ws.bufferedAmount > VIDEO_BACKLOG) { ws.started = false; n.cut++; ask(); }      // a late frame is worse than a skipped one
@@ -90,9 +117,12 @@ function createPhoneRelay(opts = {}) {
     } else n.bad++;
   }
 
-  const stats = () => ({ ...n, trackPages: track.clients.size, videoPages: video.clients.size, hello: !!sticky.hello, videoReady: !!(sticky.vcfg && sticky.csd) });
+  const stats = () => ({ ...n, fresh:Date.now()-lastVideoAt<1500&&Date.now()-lastFaceAt<1500, trackPages: track.clients.size, videoPages: video.clients.size, hello: !!sticky.hello, videoReady: !!(sticky.vcfg && sticky.csd) });
   function close() { for (const wss of [track, video]) { for (const ws of wss.clients) { try { ws.terminate(); } catch { /* gone */ } } try { wss.close(); } catch { /* closed */ } } }
-  return { upgrade, feed, stats, close };
+  // A private fitting needs fresh tracking, never phone video or a
+  // browser source. The existing video-ready check remains separate.
+  const faceReady = () => !!sticky.hello && lastFaceAt > 0 && Date.now() - lastFaceAt < 1500;
+  return { upgrade, feed, stats, close, ...(opts.privatePreview ? { faceReady, upright, publishAngle, stopPortrait } : {}) };
 }
 
 module.exports = { createPhoneRelay, T, HEAD };

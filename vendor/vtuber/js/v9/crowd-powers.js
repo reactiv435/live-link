@@ -18,7 +18,8 @@
   function create(o) {
     const R = Object.assign({}, RULES, o || {});
     let last = -1e9, lastRank = 0, likes = [], fired = 0;
-    const coinsOf = (e) => Math.max(0, Number(e.coins) || 0) * Math.max(1, Math.min(99, Number(e.count) || 1));
+    // a combo comes in parts: its last part counts for the whole combo, the others for themselves
+    const coinsOf = (e) => Math.max(0, Number(e.coins) || 0) * Math.max(1, Math.min(99, Math.max(Number(e.count) || 1, e.combo && e.combo.end === true ? Number(e.combo.total) || 1 : 1)));
     function event(e, t) {
       if (!e || typeof e !== 'object' || !Number.isFinite(t)) return '';
       let want = '';

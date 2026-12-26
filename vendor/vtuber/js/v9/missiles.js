@@ -33,6 +33,7 @@
   const TIMING = Object.freeze({ rise: 850, scan: 350, lock: 500, spin: 600, arrive: 2300, retract: 600, idle: 3000, climb: 750, dive: 380, maxDt: 100, eatCool: 7400 });
   // ms between two launches, by tier: the small ones rattle out of the gatling, the big ones get room to be seen
   const CADENCE = [0, 140, 170, 260, 480, 700];
+  const AGED = 20000;      // ms a small gift waits behind bigger ones before it gets its turn
   // where the barrel is until the scene says (page pixels of 1080 x 1920): bottom-left, where the chat is, inside the
   // vertical safe zone (x 60-930, y 200-1436). SAFE is that zone as shares of the page (the scene lays the turret out in it)
   const MUZZLE = Object.freeze({ x: 430, y: 1010, z: 0 }), SAFE = Object.freeze({ x0: 60 / 1080, x1: 930 / 1080, y0: 200 / 1920, y1: 1436 / 1920 });
@@ -70,6 +71,7 @@
 
     let t = 0, seq = 0, turret = 'idle', turretAt = 0, lastLaunchAt = -1e9, nextLaunchAt = 0, lastEatAt = -1e9, changed = false;
     const waiting = [], flying = [], pending = [];
+    let lifted = false;      // the last launch was an aged one that went ahead of a bigger one
     let allHit = false;      // DEC 9, item 6: in a boss fight every turret missile lands (no auto eat / swat: those are his fight moves)
     const head = { x: 540, y: 710, scale: 400, R: I3.slice(), ok: false };
     let seen = false, fw = 1080;
@@ -153,7 +155,7 @@
       }
       if (a < 0) { const idx = waiting.map((w, i) => i).filter(ok).sort((p, q) => waiting[p].n - waiting[q].n); if (idx.length < 2) return false; a = idx[0]; b = idx[1]; }      // (fewer than 6 places)
       const keep = waiting[Math.min(a, b)], gone = waiting[Math.max(a, b)];
-      keep.n += gone.n; keep.tier = Math.max(keep.tier, gone.tier);
+      keep.n += gone.n; keep.tier = Math.max(keep.tier, gone.tier); keep.at = Math.min(keep.at, gone.at);
       for (const nm of gone.names) if (!keep.names.includes(nm)) keep.names.push(nm);
       keep.name = label(keep);
       waiting.splice(Math.max(a, b), 1);
@@ -164,7 +166,7 @@
      *  that of the units it carries; nobody's gift goes up under another name alone (review C1). */
     function enqueue(tier, count, viewer) {
       let left = count;
-      const one = (n) => ({ tier, n, viewer, name: viewer.name, names: [viewer.name] });
+      const one = (n) => ({ tier, n, viewer, name: viewer.name, names: [viewer.name], at: t });
       while (left > 0 && waiting.length < maxWaiting) { waiting.push(one(1)); left--; }
       if (left <= 0) return;
       let pool = waiting.filter((w) => w.viewer.id === viewer.id && w.tier === tier && w.names.length === 1);
@@ -181,6 +183,17 @@
       pool.sort((a, b) => a.n - b.n);
       const k = pool.length, base = Math.floor(left / k), rem = left % k;
       for (let i = 0; i < k; i++) pool[i].n += base + (i < rem ? 1 : 0);
+    }
+    /** the next warhead: the biggest that waits, first come first served within a tier. One that has waited AGED ms takes every
+     *  second launch at most, so a stream of big gifts cannot hold a small one back forever, nor old small ones a big one. */
+    function nextUp() {
+      let k = 0, old = -1;
+      for (let i = 0; i < waiting.length; i++) {
+        if (waiting[i].tier > waiting[k].tier) k = i;
+        if (t - waiting[i].at >= AGED && (old < 0 || waiting[i].at < waiting[old].at)) old = i;
+      }
+      lifted = !lifted && old >= 0 && waiting[old].tier < waiting[k].tier;
+      return waiting.splice(lifted ? old : k, 1)[0];
     }
     function gift(ev) {
       if (!ev || typeof ev !== 'object' || ev.type !== 'gift') return 0;
@@ -282,7 +295,7 @@
       const out = { launch: [], explode: [], defended: pending.splice(0, pending.length), t, turret: '', changed: false };
       turretStep();
       if (turret === 'firing' && ok && waiting.length && flying.length < maxFlying && t >= nextLaunchAt) {
-        const w = waiting.shift();
+        const w = nextUp();
         out.launch.push(launch(w));
         nextLaunchAt = t + CADENCE[w.tier];
       }

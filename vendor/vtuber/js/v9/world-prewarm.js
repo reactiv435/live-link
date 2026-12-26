@@ -15,7 +15,7 @@
   root.VTWorldPrewarm = api;
 })(typeof globalThis !== 'undefined' ? globalThis : self, function () {
   'use strict';
-  const MAX = 4;
+  const MAX = 1;
   /** which of `want` to warm: known 3D worlds only, no repeats, not the one on screen, not done / failed before; at most MAX */
   function plan(want, o) {
     const x = o || {}, known = x.known || [], seen = new Set(), out = [];
@@ -40,6 +40,9 @@
       idle(() => poll(id));
     }
     function poll(id) {
+      // An idle callback may have been posted in private and run on air.
+      // Leave the world eligible for a later private request.
+      if (o && o.allowed && !o.allowed()) { S.busy = ''; S.queue.length = 0; return; }
       let st = 'fail'; const [w, h] = size ? size() : [1080, 1920];
       try { st = host.state(id, w, h); } catch (e) { st = 'fail'; }
       if (st === 'wait') { setTimeout(() => idle(() => poll(id)), 250); return; }

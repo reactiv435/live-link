@@ -228,6 +228,7 @@
       if (A.playing.length > 10) return;
       try {
         if (A.ctx.state === 'suspended') A.ctx.resume();
+        root.RVPictureSound?.play(name, { gain: clamp(g, 0, 1.5) * gain(), rate: rate || 1 });      // (the picture is muted: LIVE Link's main window plays it)
         const src = A.ctx.createBufferSource(), gn = A.ctx.createGain(); src.buffer = A.buf[name]; src.playbackRate.value = rate || 1; gn.gain.value = clamp(g, 0, 1.5);
         src.connect(gn); gn.connect(A.out); src.start(now);
         A.last[name] = now; A.playing.push({ end: now + src.buffer.duration / (rate || 1), lv: clamp(g, 0, 1) * A.vol, src });
@@ -248,6 +249,7 @@
     const S = { W: 1080, H: 1920, D: 3583, ready: false, failed: '', loading: null, shown: false, renders: 0, ms: 0, msMax: 0, frames: 0, t: 0, shakeK: 0, shakeT: 0, flash: 0, gain: 1, gainMin: 1, smokeGain: 1, smokeGainMin: 1, quads: 0, maxQuads: 0, hits: 0, launches: 0, mouthHits: 0, mouthVolleys: 0 };
     let engine = null, scene = null, cam = null;
     let T = null, MSL = null, OCC = null, Q = null, LIGHTS = null;
+    let protect=null, eyeBox=null;
     const FG = flashGate(), GV = lightGov(), SG = lightGov({ get cap() { return boomSmoke(5, false) * GOV.ks; } });      // (the light, the smoke)
 
     // ================================================================ load
@@ -267,6 +269,7 @@
           await studio();
           Q = quads();
           OCC = occluder();
+          protect = eyeGuard();
           await Promise.all([turret(), missile()]);
           A.load();
           fontLoad();
@@ -292,11 +295,11 @@
     // ---------------------------------------------------------------- light: a warm key, a crimson rim, a muzzle flash, a studio to reflect
     function lights() {
       const amb = new B.HemisphericLight('msl-amb', new B.Vector3(0.2, 1, 0.4), scene);
-      amb.intensity = 0.38; amb.diffuse = new B.Color3(1.0, 0.86, 0.74); amb.groundColor = new B.Color3(0.16, 0.05, 0.04); amb.specular = new B.Color3(0, 0, 0);
+      amb.intensity = 0.9; amb.diffuse = new B.Color3(0.92, 0.9, 0.96); amb.groundColor = new B.Color3(0.16, 0.05, 0.04); amb.specular = new B.Color3(0, 0, 0);
       const key = new B.DirectionalLight('msl-key', new B.Vector3(-0.45, -0.62, -0.64), scene);
-      key.intensity = 2.6; key.diffuse = new B.Color3(1.0, 0.9, 0.8); key.specular = new B.Color3(1.0, 0.92, 0.84);
+      key.intensity = 7.5; key.diffuse = new B.Color3(1.0, 0.97, 0.95); key.specular = new B.Color3(1.0, 0.92, 0.84);
       const rim = new B.DirectionalLight('msl-rim', new B.Vector3(0.62, -0.22, 0.75), scene);
-      rim.intensity = 3.2; rim.diffuse = new B.Color3(1.0, 0.1, 0.13); rim.specular = new B.Color3(1.0, 0.2, 0.18);
+      rim.intensity = 6.5; rim.diffuse = new B.Color3(1.0, 0.1, 0.13); rim.specular = new B.Color3(1.0, 0.2, 0.18);
       const flash = new B.PointLight('msl-flash', new B.Vector3(0, 0, 0), scene);
       flash.intensity = 0; flash.diffuse = new B.Color3(1.0, 0.55, 0.2); flash.specular = new B.Color3(1.0, 0.7, 0.4); flash.range = 900;
       // T2: the rift's own light, from under the turret (crimson up its flanks), and a chrome kicker from behind its left shoulder:
@@ -304,7 +307,7 @@
       const rift = new B.PointLight('msl-rift', new B.Vector3(0, 0, 0), scene);
       rift.intensity = 0; rift.diffuse = new B.Color3(1.0, 0.12, 0.1); rift.specular = new B.Color3(1.0, 0.3, 0.24); rift.range = 1400;
       const kick = new B.DirectionalLight('msl-kick', new B.Vector3(0.7, -0.5, 0.35), scene);
-      kick.intensity = 3.0; kick.diffuse = new B.Color3(1.0, 0.94, 0.88); kick.specular = new B.Color3(1.0, 0.96, 0.92);
+      kick.intensity = 5.2; kick.diffuse = new B.Color3(1.0, 0.94, 0.88); kick.specular = new B.Color3(1.0, 0.96, 0.92);
       LIGHTS = { amb, key, rim, flash, rift, kick, keyBase: key.intensity, flashK: 0, boomK: 0 };
     }
     /** a small studio rendered once into a cube: what the chrome and the steel reflect (warm softboxes, crimson strips, a dark floor) */
@@ -378,6 +381,37 @@
       Q.prev = Q.used; Q.used = 0;
     }
 
+    // Keep the face readable on the avatar layer when an orbit passes
+    // in front or several impacts coincide. One small feathered rectangle
+    // in the existing transparent pass, no copy or readback of the portrait.
+    function eyeGuard(){
+      const m=new B.Mesh('msl-eyes',scene);
+      m.setVerticesData(B.VertexBuffer.PositionKind,[-1,-1,0,1,-1,0,1,1,0,-1,1,0],false,3);
+      m.setIndices([0,1,2,0,2,3]);
+      const mat=new B.ShaderMaterial('msl-eyes-mat',scene,{
+        vertexSource:'precision highp float; attribute vec3 position; uniform vec4 axes; uniform vec2 eye; varying vec2 local; void main(){ local=position.xy; gl_Position=vec4(eye+axes.xy*local.x+axes.zw*local.y,0.,1.); }',
+        fragmentSource:'precision mediump float; varying vec2 local; void main(){ float a=smoothstep(.58,1.,length(local)); gl_FragColor=vec4(a); }'
+      },{attributes:['position'],uniforms:['eye','axes'],needAlphaBlending:true});
+      // MIN keeps transparent pixels transparent and fades both premultiplied
+      // colour and alpha to zero inside the opening. Nothing behind the
+      // missiles is altered, including the independent portrait canvas.
+      mat.alphaMode=B.Constants.ALPHA_MIN;mat.backFaceCulling=false;
+      mat.disableDepthWrite=true;mat.depthFunction=B.Constants.ALWAYS;
+      m.material=mat;m.renderingGroupId=2;m.isPickable=false;
+      m.alwaysSelectAsActiveMesh=true;m.setEnabled(false);
+      const eye=new B.Vector2(0,0),axes=new B.Vector4(0,0,0,0);
+      return e=>{
+        m.setEnabled(!!e);eyeBox=null;
+        if(!e)return;
+        const c=Math.cos(e.tilt),s=Math.sin(e.tilt),rx=e.scale*1.44,ry=e.scale*1.24;
+        const x=e.x-.29*s*e.scale,y=e.y+.29*c*e.scale;
+        const w=2/S.W,h=2/S.H;
+        mat.setVector2('eye',eye.set(x*w-1,1-y*h));
+        mat.setVector4('axes',axes.set(rx*c*w,-rx*s*h,-ry*s*w,-ry*c*h));
+        eyeBox={x,y,rx,ry:Math.hypot(rx*s,ry*c)};
+      };
+    }
+
     // ---------------------------------------------------------------- his head, in depth only
     function occluder() {
       const m = B.MeshBuilder.CreateSphere('msl-head', { segments: 20, diameter: 2 }, scene);
@@ -441,7 +475,10 @@
       T = { rig, root: rootNode, N, rest, clips, barrels, order, meshes, mats, height: Math.max(0.2, hi - lo), lo, spin: 0, spinV: 0, kick: 0, heat: 0, aimK: 0, yaw: 0, pitch: 0, state: 'idle', age: 0, shown: false,
         muzzle: { x: 0, y: 0, z: 0 }, dir: { x: 0.3, y: -0.95, z: 0 }, laser: { x: 0, y: 0, z: 0 }, lockFrom: null, smokeT: 0, sweep: 0, sens: 0 };
       hull(meshes);
-      for (const mt of mats) { if ('environmentIntensity' in mt) mt.environmentIntensity = 1.7; if ('emissiveIntensity' in mt) mt.emissiveIntensity = 2.2; }
+      for (const mt of mats) { if ('environmentIntensity' in mt) mt.environmentIntensity = 3.4; if ('emissiveIntensity' in mt) mt.emissiveIntensity = 2.2;
+        // black chrome: a neutral dark body, solid, that mirrors the room; the ruby rim and rift lights draw its edges
+        if (typeof mt.metallic === 'number') mt.metallic *= 0.8; mt.alpha = 1; if ('transparencyMode' in mt) mt.transparencyMode = 0;
+        const q = mt.albedoColor, k = q && q.r > 0.5 && q.r < 0.9 ? 0.8 : 1.9; if (q) { q.r *= k; q.g *= k * 0.96; q.b *= k; } }
       rig.setEnabled(false);
       layout();
     }
@@ -454,7 +491,7 @@
     function hull(meshes) {
       const mat = new B.ShaderMaterial('msl-hull-mat', scene, { vertexSource: HVS, fragmentSource: HFS }, { attributes: ['position', 'normal'], uniforms: ['world', 'viewProjection', 'w', 'clip', 'col'] });
       mat.backFaceCulling = true; mat.cullBackFaces = O.hullFlip ? false : true;      // (the glb's meshes are mirrored by its root: THIS is the side that leaves the hull's far faces)
-      mat.setFloat('w', 0.012); mat.setVector4('clip', new B.Vector4(0, 0, 0, -1)); mat.setColor4('col', new B.Color4(1, 0.1, 0.14, 1));
+      mat.setFloat('w', 0.005); mat.setVector4('clip', new B.Vector4(0, 0, 0, -1)); mat.setColor4('col', new B.Color4(.85, .15, .12, 1));
       T.hull = { mat, list: [] };
       for (const m of meshes) {
         const h = new B.Mesh(m.name + '-hull', scene);
@@ -462,15 +499,11 @@
         T.hull.list.push(h);
       }
     }
-    // ---------------------------------------------------------------- T2: where it stands. Bottom-left, where the chat is, INSIDE the
-    // vertical safe zone (x 60-930, y 200-1436 of 1080 x 1920: a phone's own buttons cover the band under it). It stands in
-    // a rift: a disc tilted toward the camera (RIFT.tilt), at depth RIFT.z (in front of his head's occluder, which reaches
-    // z = +0.4 of an eye distance), and everything of the turret under the disc's plane is cut away (a clip plane), so it
-    // climbs OUT of the hole. Page points at a depth are scaled about the picture's centre: at(sx, sy, z) = the page point
-    // that is seen at (sx, sy).
-    /** when the last big (tier 4 / 5) blast went off, scene seconds: the layer's own glows give way to it */
+    // Let the largest impact take priority over the portal's glow.
     const BIG = { at: -9 };
-    const RIFT = { tilt: 0.5, z: 340, x: 0.228, y: 0.688, rx: 0.168, size: 0.172, sink: 0.52, open: 0, was: 0, t: 0, ember: 0, sealed: true, c: { x: 0, y: 0 }, r: 0 };
+    // The portal sits above LIVE comments and the floating gift notices.
+    // Keep the original animated asset, launch timing and sound design.
+    const RIFT = { tilt: 0.5, z: 340, x: 0.158, y: 0.605, rx: 0.165, size: 0.168, sink: 0.2, open: 0, was: 0, t: 0, ember: 0, sealed: true, c: { x: 0, y: 0 }, r: 0 };
     const persp = (z) => S.D / Math.max(1, S.D - z);
     const at = (sx, sy, z) => { const k = persp(z); return { x: S.W / 2 + (sx - S.W / 2) / k, y: S.H / 2 + (sy - S.H / 2) / k }; };
     const seen = (x, y, z) => { const k = persp(z); return { x: S.W / 2 + (x - S.W / 2) * k, y: S.H / 2 + (y - S.H / 2) * k }; };
@@ -487,7 +520,7 @@
       T.plane = new B.Plane(0, -ct, -st, d);
       for (const mt of T.mats) mt.clipPlane = T.plane;
       T.hull.mat.setVector4('clip', new B.Vector4(0, -ct, -st, d));
-      T.hull.mat.setFloat('w', 3.6 / (s * k));              // (4 px on the picture, whatever its size)
+      T.hull.mat.setFloat('w', 1.9 / (s * k));              // A narrow rim preserves the model's surface detail.
     }
     const Y = new B.Vector3(0, 1, 0), X = new B.Vector3(1, 0, 0), Z = new B.Vector3(0, 0, 1);
     // the logic's own times (js/v9/missiles.js TIMING, ms); LOCK_AT: the share of the lock by which the beam is ON his face (then the reticle snaps shut)
@@ -791,15 +824,18 @@
       LOCK.x = p.x; LOCK.y = p.y; LOCK.r = hs * rr * kz; LOCK.on = locked; LOCK.text = locked ? 'TARGET LOCKED' : 'ACQUIRING';
       LOCK.a = st === 'scanning' ? k : st === 'locking' ? 1 : st === 'spinning' ? 1 : st === 'firing' ? clamp(1 - age / 0.35, 0, 1) : 0;
     }
-    /** TARGET LOCKED / ACQUIRING under the reticle (Chakra Petch, crimson; the locked one blinks twice as it lands) */
+    /** LIVE uses the sender strip. Standalone scenes keep a steady label. */
     function lockLabel(x) {
+      if(root.RVStage?.cannonLabel){
+        root.RVStage.cannonLabel(LOCK.a>.02?LOCK.text:'');
+        return;
+      }
       if (!(LOCK.a > 0.02) || !LOCK.text) return;
       const px = Math.round(clamp(S.H * 0.019, 18, 44)), ty = LOCK.y + LOCK.r * 0.92 + px;
       x.save();
       x.font = '700 ' + px + 'px "MSL Chakra Petch", "Chakra Petch", Bahnschrift, "Segoe UI", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
       try { x.letterSpacing = Math.round(px * 0.14) + 'px'; } catch (e) { /* an older canvas: unspaced */ }
-      const blink = LOCK.on && T.state === 'locking' ? (Math.sin(S.t * 38) > -0.2 ? 1 : 0.62) : 1;      // (never under 0.6: it has to read on Heaven)
-      x.globalAlpha = clamp(LOCK.a, 0, 1) * blink;
+      x.globalAlpha = clamp(LOCK.a, 0, 1);
       const w = x.measureText(LOCK.text).width + px * 1.2;
       x.fillStyle = 'rgba(12,4,5,0.72)'; x.fillRect(LOCK.x - w / 2, ty - px * 0.78, w, px * 1.56);
       x.fillStyle = LOCK.on ? '#ff2a3c' : 'rgba(255,90,100,0.9)'; x.fillRect(LOCK.x - w / 2, ty - px * 0.78, 3, px * 1.56); x.fillRect(LOCK.x + w / 2 - 3, ty - px * 0.78, 3, px * 1.56);
@@ -880,6 +916,10 @@
       const lg = ctx.logic, b0 = performance.now(), dt = clamp(Number(dtMs) || 0, 0, 100), sec = dt / 1000;
       S.t += sec; S.frames++;
       resize(false);
+      const eyes=ctx.head?.eyes;
+      protect(eyes);
+      const gate=eyes ? .605 : .524;      // beside his body, under his face: over it the face guard rubs the launcher out
+      if(gate!==RIFT.y){RIFT.y=gate;layout();}
       // what happened in the logic this step
       for (const l of res.launch) { muzzleFlash(l.tier); play('launch', 0.42 + 0.06 * l.tier, 0.92 + rnd() * 0.18); S.launches++; MSL.vis.set(l.id, { born: S.t }); }
       for (const e of res.explode) { const bt = explode(e.x, e.y, e.z, e.tier, e.n, false); play(bt.sound, 0.75 + 0.05 * bt.tier, 0.97 + rnd() * 0.06); S.hits++; S.lastBoom = { tier: e.tier, shown: bt.tier, t: S.t }; if (bt.tier >= 4) BIG.at = S.t; if (DMG.f && e.face) { try { DMG.f.hit({ tier: bt.tier, n: e.n, face: e.face }, S.t * 1000); DMG.at = S.t; } catch (er) { /* the wound is a bonus */ } } if (ctx.hit) { try { ctx.hit(bt.tier === e.tier ? e : Object.assign({}, e, { tier: bt.tier })); } catch (er) { /* the Mask's reaction is a bonus */ } } }
@@ -966,7 +1006,7 @@
       S.flash = FG.level();
       if (S.flash > 0.01) quad(S.W / 2, -S.H / 2, 200, S.W * 0.6, 0, 0, S.H * 0.6, 1, 0.6, 0.48, S.flash * S.gain, 6, 0);      // (capped and warm: review M8)
       S.flash = FG.step(sec);
-      particlesDraw(sec, faceOnScreen(lg)); pm('parts');
+      particlesDraw(sec, eyeBox||faceOnScreen(lg)); pm('parts');
       const p0 = PROF.on ? performance.now() : 0;
       damageDraw(lg, sec);                                   // (T2: over the blasts' smoke, so a wound is seen the moment it is made)
       if (PROF.on) PROF.dmg.push(performance.now() - p0);
@@ -1033,6 +1073,13 @@
     function tagsDraw(lg, live) {
       const cv = O.tags; if (!cv) return;
       const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
+      // A tag can be mid-flight when Review begins. Clear now instead
+      // of letting a sender's name fade over the artist's clip.
+      if (root.RVStage?.hideGiftLabels?.()) {
+        seenTags.clear();
+        root.RVStage.cannonLabel('');
+        return;
+      }
       lockLabel(x);
       const list = live.concat(MSL.extra.filter((e) => e.kind === 'eat' ? e.age < 1.2 : e.age < 0.3));
       const by = new Map();
@@ -1044,11 +1091,17 @@
         if (!on && !t) continue;
         if (on) t = tagOf(m, pick.get(m));
         const k = S.D / Math.max(1, S.D - m.z), sx = S.W / 2 + (m.x - S.W / 2) * k, sy = S.H / 2 + (m.y - S.H / 2) * k;
-        const sz = TIER_LEN[m.tier] * k, qx = Math.round(clamp(sx - t.w / 2, 4, cv.width - t.w - 4)), qy = Math.round(clamp(sy - sz * 0.55 - t.h - 6, 4, cv.height - t.h - 4));
-        const hid = behindHead(lg, m.x, m.y, m.z) || tagOnFace(fe, qx, qy, t.w, t.h), want = on && !hid ? 1 : 0;      // (DEC 11 rehearsal: a name never sits on his face; it fades as its missile closes in)
+        const sz = TIER_LEN[m.tier] * k;
+        const live=root.RV27Review?.LIVE, scale=live?Math.min(cv.width/720,cv.height/1280):1;
+        const ox=(cv.width-720*scale)/2,oy=(cv.height-1280*scale)/2;
+        const fit=live?Math.min(scale,scale*(live.right-live.left)/t.w):1,w=t.w*fit,h=t.h*fit;
+        const qx=Math.round(clamp(sx-w/2,live?ox+live.left*scale:4,live?ox+live.right*scale-w:cv.width-w-4));
+        const qy=Math.round(clamp(sy-sz*.55-h-6,live?oy+255*scale:4,live?oy+live.bottom*scale-h:cv.height-h-4));
+        const hid = root.RVStage?.textBusy?.() || behindHead(lg, m.x, m.y, m.z) || tagOnFace(fe, qx, qy, w, h), want = on && !hid ? 1 : 0;      // (DEC 11 rehearsal: a name never sits on his face; it fades as its missile closes in)
+        if(tagOnFace(eyeBox,qx,qy,w,h)){t.a=0;continue;}
         t.a += (want - t.a) * 0.25;
         if (t.a < 0.03) continue;
-        x.globalAlpha = t.a; x.drawImage(t.c, qx, qy);
+        x.globalAlpha = t.a; x.drawImage(t.c, qx, qy, w, h);
       }
       x.globalAlpha = 1;
     }
@@ -1068,17 +1121,19 @@
     /** everything drawn once, unseen (the canvas is hidden), so the first gift of the show costs what the tenth does */
     async function warm() {
       T.rig.setEnabled(true); OCC.setEnabled(true); OCC.scaling.set(1, 1, 1);
+      protect({x:S.W*.5,y:S.H*.4,scale:4,tilt:0});
       putMissile(S.W / 2, S.H / 2, 0, 0, -1, 0, 100, 0); flushMissiles();
       for (let k = 0; k < 10; k++) quad(S.W / 2, -S.H / 2, 0, 40, 0, 0, 40, 1, 1, 1, 0.5, k, k === 4 ? 0.5 : 0.2);
       flush();
       await scene.whenReadyAsync();
       scene.render(); scene.render();      // (the studio stays where it is, 60000 px behind the page, far past the camera's far plane: a re-render of the probe still sees it)
+      protect(null);
       T.rig.setEnabled(false); OCC.setEnabled(false); MSL.mesh.setEnabled(false); Q.mesh.setEnabled(false);
       canvas.style.display = 'none';
     }
 
     /** everything in the air gone at once, the canvas hidden (the Mask switched off) */
-    function clear() { if (DMG.f) DMG.f.clear(); RIFT.open = 0; RIFT.sealed = true; LOCK.a = 0; parts.length = 0; if (MSL) MSL.extra.length = 0; S.flash = 0; FG.clear(); GV.clear(); S.gain = S.gainMin = 1; SG.clear(); S.smokeGain = S.smokeGainMin = 1; S.shakeK = 0; seenTags.clear(); if (S.ready) { if (Q) { Q.used = 0; flush(); } if (S.shown) hide(); } }
+    function clear() { root.RVStage?.cannonLabel?.(''); if (DMG.f) DMG.f.clear(); RIFT.open = 0; RIFT.sealed = true; LOCK.a = 0; parts.length = 0; if (MSL) MSL.extra.length = 0; S.flash = 0; FG.clear(); GV.clear(); S.gain = S.gainMin = 1; SG.clear(); S.smokeGain = S.smokeGainMin = 1; S.shakeK = 0; seenTags.clear(); if (S.ready) { if (Q) { Q.used = 0; flush(); } if (S.shown) hide(); } }
     function env() { return T ? { muzzle: T.muzzle, dir: T.dir, w: S.W, h: S.H } : { w: S.W, h: S.H }; }
     function stats() { return { mouthHits: S.mouthHits, mouthVolleys: S.mouthVolleys, ready: S.ready, failed: S.failed, shown: S.shown, renders: S.renders, ms: +S.ms.toFixed(2), msMax: +S.msMax.toFixed(2), quads: S.quads, maxQuads: S.maxQuads, particles: parts.length, launches: S.launches, hits: S.hits, t: +S.t.toFixed(3), lastBoom: S.lastBoom || null, flash: +S.flash.toFixed(3), gain: +S.gain.toFixed(3), gainMin: +S.gainMin.toFixed(3), smokeGain: +S.smokeGain.toFixed(3), smokeGainMin: +S.smokeGainMin.toFixed(3), govLight: +GV.total(S.t).toFixed(3), govCap: +GV.cap().toFixed(3), flashes: FG.recent().map((x) => +x.toFixed(3)), flashMost: FG.most(), flashRefused: FG.refused(), extra: MSL ? MSL.extra.map((e) => [e.kind, +e.age.toFixed(3)]) : [], size: [S.W, S.H], volume: A.stats().volume, giftSounds: A.stats().on, sounds: A.stats().sounds, studio: S.studioErr || 'ok', turret: T ? { state: T.state, yaw: +T.yaw.toFixed(3), pitch: +T.pitch.toFixed(3), muzzle: [Math.round(T.muzzle.x), Math.round(T.muzzle.y), Math.round(T.muzzle.z)], sweep: +T.sweep.toFixed(3), box: turretBox() } : null,
       damage: (() => { const d = DMG.f ? DMG.f.sample(S.t * 1000) : null; return { on: !!(d && d.on), heal: d ? +d.heal.toFixed(3) : 1, amount: d ? +d.amount.toFixed(4) : 0, wounds: d ? d.wounds.length : 0, drawn: DMG.drawn, quads: DMG.quads, since: +(S.t - DMG.at).toFixed(3) }; })(),

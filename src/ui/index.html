@@ -6,9 +6,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ReactivVibe LIVE Link</title>
 <link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="setup.css">
+<link rel="stylesheet" href="look-theme.css">
+<link rel="stylesheet" href="opening.css">
 </head>
 <body>
 <div class="app">
+  <section id="rv-opening" hidden aria-label="Starting LIVE Link">
+    <div class="rv-signature">
+      <div class="rv-instrument" aria-hidden="true">
+        <svg class="rv-groove" viewBox="0 0 640 200" preserveAspectRatio="none">
+          <path id="rv-peak"></path><path id="rv-overtone"></path><path id="rv-track"></path>
+        </svg>
+        <canvas id="rv-orbit" width="520" height="520"></canvas>
+        <div id="rv-static-mark" hidden></div>
+      </div>
+      <div class="rv-maker">ReactivVibe<span>AI</span></div>
+      <h1>LIVE <span>Link</span></h1>
+      <div class="rv-etch"><span id="rv-edition"></span></div>
+    </div>
+    <div class="rv-bootline" role="status">
+      <button type="button" disabled id="rv-opening-details" aria-controls="status">
+        <i aria-hidden="true"></i><span id="rv-opening-note">Opening LIVE Link</span>
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2l5 5-5 5"></path></svg>
+      </button>
+    </div>
+    <p class="rv-motto">Inspire the future of creation.</p>
+  </section>
   <header class="top">
     <div class="brand">
       <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
@@ -26,8 +50,9 @@
         <circle cx="8.6" cy="6.2" r="1.3" fill="#e0263f"/>
         <circle cx="11" cy="26.4" r="1.3" fill="#e0263f"/>
       </svg>
-      <div><b>LIVE Link</b><span>ReactivVibe</span></div>
+      <div><b>LIVE Link</b><span>ReactivVibe</span><small id="rv-app-build" hidden></small></div>
     </div>
+    <button type="button" id="setup-shortcut" class="hidden">Show check</button>
     <button class="icon-btn" id="gear" title="Settings" aria-label="Settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.9 4.6-.1-2.2 2-1.6-2-3.4-2.4.8a8 8 0 0 0-1.9-1.1L16 3h-4l-.5 2.6a8 8 0 0 0-1.9 1.1l-2.4-.8-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-.8a8 8 0 0 0 1.9 1.1L12 21h4l.5-2.6a8 8 0 0 0 1.9-1.1l2.4.8 2-3.4-2-1.6z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
     </button>
@@ -86,12 +111,17 @@
     <!-- PHONE LINK: the host's phone as the show's camera + tracker (core/phone-link.js phoneCard: one line, one button) -->
     <section class="phcard glass hidden" id="phcard" aria-labelledby="phcard-title">
       <div class="vtcard-head"><h2 id="phcard-title">Phone camera</h2><span class="vtcard-pill" id="phcard-pill">OFF</span></div>
-      <div class="phcard-stats hidden" id="phcard-stats" aria-hidden="true">
+      <div class="ph-power hidden" id="ph-power">
+        <span class="ph-battery" id="ph-battery"><i aria-hidden="true"></i><b id="ph-percent">—</b></span>
+        <span id="ph-plug"></span><span id="ph-profile"></span>
+      </div>
+      <div class="phcard-stats hidden" id="phcard-stats">
         <div class="phstat"><b id="ph-cam">0</b><span>camera / s</span></div>
         <div class="phstat"><b id="ph-face">0</b><span>face / s</span></div>
         <div class="phstat"><b id="ph-hands">0</b><span>hands / s</span></div>
+        <div class="phstat"><b id="ph-video">0</b><span>video / s</span></div>
         <div class="phstat"><b id="ph-delay">0</b><span>delay ms</span></div>
-        <div class="phstat" id="ph-heat-box"><b id="ph-heat">0</b><span>phone &deg;C</span></div>
+        <div class="phstat" id="ph-heat-box"><b id="ph-heat">0</b><span>batt. &deg;C</span></div>
       </div>
       <p class="vtcard-text" id="phcard-text" role="status" aria-live="polite"></p>
       <!-- the OBS helper: the camera page's exact address (core/phone-link.js phoneObs), one Copy button, one line. LIVE Link only shows it: you add the source in OBS. -->
@@ -247,7 +277,9 @@
     <div class="row static"><span>Version<small id="s-version">-</small></span><button class="ghost small" id="s-update-btn" type="button">Check for updates</button></div>
     <p class="note hidden" id="s-testserver"></p>
     <div class="drawer-actions">
-      <button class="ghost" id="open-guide" type="button">Open the setup guide</button>
+      <button class="ghost" id="open-guide" type="button">Show check &amp; calibration</button>
+      <button class="ghost" data-open="hostguide">Host guide</button>
+      <button class="ghost" data-open="aiguide">Guide for AI assistants</button>
       <button class="ghost" data-open="logs">Open log folder</button>
       <button class="ghost danger" id="unpair">Remove this computer from my account</button>
     </div>
@@ -265,17 +297,50 @@
     </div>
   </div>
 
-  <!-- 2.1.0: the setup guide (opens once per version while a step is left; Settings > Open the setup guide) -->
-  <div class="guide-ov hidden" id="guide" role="dialog" aria-labelledby="guide-title">
-    <div class="guide-card">
-      <span class="update-big-kicker" aria-hidden="true">SETUP</span>
-      <h2 id="guide-title">Get LIVE Link ready</h2>
-      <ol class="guide-steps" id="guide-steps"></ol>
-      <button class="update-big-btn" id="guide-btn" type="button">Next</button>
-      <button class="link" id="guide-close" type="button">Close</button>
+  <!-- Every host runs the same show. Keep devices inside the check that needs them. -->
+  <div class="hidden" id="guide" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <header id="setup-head">
+      <div id="setup-mark"></div><b>ReactivVibe<span>AI</span></b>
+      <small id="rv-setup-build" hidden></small>
+      <button type="button" id="guide-close" aria-label="Back to LIVE Link">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <section id="setup-dial">
+      <canvas id="setup-spectrum" width="1000" height="512" aria-hidden="true"></canvas>
+      <span id="setup-kicker">LIVE LINK</span>
+      <h2 id="guide-title" tabindex="-1">Show check</h2>
+      <div id="setup-track"><span id="setup-tally"></span><div id="setup-bars" aria-hidden="true"></div></div>
+    </section>
+    <dl id="setup-meters">
+      <div><dt>LIVE Link</dt><dd id="meter-link"></dd></div>
+      <div><dt>OBS</dt><dd id="meter-obs"></dd></div>
+      <div><dt>Recorder</dt><dd id="meter-rec"></dd></div>
+    </dl>
+    <div id="setup-content">
+      <div id="setup-next" aria-live="polite" aria-atomic="true">
+        <span id="setup-label"></span>
+        <h3 id="setup-fix"></h3><p id="setup-how"></p>
+        <div id="setup-route" aria-hidden="true"><b>OBS</b><i></i><span>Virtual Camera</span><i></i><b>TikTok</b></div>
+      </div>
+      <button id="guide-btn" type="button"></button>
+      <p id="setup-error" role="alert" hidden></p>
+      <div id="setup-extras">
+        <button type="button" id="setup-expand" aria-expanded="false" aria-controls="guide-steps">See all checks</button>
+        <button type="button" id="setup-redo" hidden>Recalibrate</button>
+        <button type="button" id="setup-phone" hidden aria-controls="setup-help" aria-expanded="false">Using RV Tracker?</button>
+        <button type="button" id="setup-remember" aria-pressed="true" title="After setup, restore this host’s show when the camera and scene match. You start Virtual Camera in OBS.">Restore on open · On</button>
+      </div>
+      <div id="setup-help" hidden><b>RV Tracker on Android</b>
+        <ol><li>Install RV Tracker from LIVE Link on your host dashboard.</li>
+        <li>On your own phone, enable USB debugging in Developer options. To reveal that menu, tap Build number seven times in About phone.</li>
+        <li>Connect a USB data cable. Approve only your own computer, then open RV Tracker.</li></ol>
+        <p id="setup-phone-info"></p><button id="setup-start" type="button"></button>
+      </div>
+      <ol id="guide-steps" hidden></ol>
     </div>
+    <footer id="setup-note"></footer>
   </div>
-
   <!-- 2.1.0: the pre-show check, 10 minutes before a scheduled show -->
   <div class="guide-ov hidden" id="preshow" role="alertdialog" aria-labelledby="preshow-title">
     <div class="guide-card">
@@ -297,6 +362,9 @@
     <div class="drawer-actions"><button class="ghost" id="rec-folder" type="button">Open recordings folder</button></div>
   </aside>
 </div>
+<script src="opening.js"></script>
+<script src="setup.js"></script>
+<script src="setup-view.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

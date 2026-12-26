@@ -72,11 +72,22 @@
   }
   const S = { state: 'off', cd: null, tf: Open.createTransform(), gl: null, card: null, showEl: null, cardEl: null, clock: null, beat: null, pulse: 0, face: null, queue: [], covers: new Map(), power: 0, style: 'classic', place: null, idle: 0, warmTried: false, queued: false, lastT: 0, error: '', fired: 0, cdFired: false, map: null, lastImpact: null, m2: null, card2: null, home: null, lastLive: null };
 
+  const mkEl = (canvas, id, z) => { const c = doc.createElement('canvas'); c.id = id; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none;z-index:' + z; (canvas.parentNode || doc.body).appendChild(c); return c; };
+  /** SPEED (Dec 25): the warm-up starts the show layer's programs and lets the picture go on; true once the layer can be made without waiting */
+  function prepared(canvas) {
+    if (!S.prep) {
+      let el = null;
+      try { el = mkEl(canvas, 'showc', 4); S.prep = { el, h: root.VTMaskShow.precompile(el) }; }
+      catch (e) { if (el) el.remove(); S.prep = null; return true; }      // (then the layer is made as before)
+    }
+    return S.prep.h.done();
+  }
   function layers(canvas) {
     if (S.gl) return true;
     try {
-      const mk = (id, z) => { const c = doc.createElement('canvas'); c.id = id; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none;z-index:' + z; (canvas.parentNode || doc.body).appendChild(c); return c; };
-      S.showEl = mk('showc', 4); S.cardEl = mk('showcard', 5);
+      const mk = (id, z) => mkEl(canvas, id, z), prep = S.prep; S.prep = null;
+      if (prep && prep.h.lost) prep.el.remove();
+      S.showEl = prep && !prep.h.lost ? prep.el : mk('showc', 4); S.cardEl = mk('showcard', 5);
       S.gl = root.VTMaskShow.create(S.showEl, { width: canvas.width, height: canvas.height });
       S.card = root.VTShowCard.create(S.cardEl, { width: canvas.width, height: canvas.height });
       S.gl.warm(canvas);                                   // every shader is used once, unseen: no stall at the first burn of a show
@@ -198,6 +209,7 @@
   function start3(m, mask, o, carry) {
     let ok = false;
     const OL = openingLook(), waker = OL.look === 'hatter' ? root.VTSkinMask : root.VTHostSkin;
+    if (!root.RVCast?.allows(OL.look) || !root.RVCast.allows(OL.then)) return false;
     try { ok = mask.setStyle(OL.look) !== false; } catch (e) { ok = false; }
     if (!ok) return false;                                  // this Mask has no Hatter: the older cards
     try {
@@ -268,7 +280,9 @@
   /** the opening has played: the live Hatter on his face, on black (THE VOID). Never his camera. */
   function toVoid(mask, canvas) {
     if (S.m3) S.m3.hands = false;      // (DEC 11 owner: the void is the Mask alone: no hands layer until his next pick)
-    const then = (S.m3 && S.m3.then) || VOID_STYLE;      // (DEC 11 owner: the look he selected; the Hatter for classic or none)
+    const requested = S.m3?.then || VOID_STYLE;
+    const then = root.RVCast?.allows(requested) ? requested : 'classic';
+    if (S.lookHold) S.lookHold.then = then;
     release2(); release3();
     S.cdFired = true; S.state = 'off'; S.opened = (S.opened || 0) + 1;      // (S.cd is kept: its zero stays readable; a new press or a stop replaces it)
     try { mask.setStyle(then); } catch (e) { /* the Mask as it is */ }
@@ -305,10 +319,11 @@
     }
     m3.face = { l: lx, r: rx, t: top, b: bot };      // (DEC 11 rehearsal: the head's box on the picture as drawn now; the WELCOME plates keep off it)
     const unp = (fr) => ((0.5 - fr - A.y) * 2) / A.zoom, px = W / 1080 / H;      // (the card is 1080 wide, drawn at the Mask's size)
-    // (DEC 11 owner: while the plates rotate the chin stays 3% over the plate's top, one size for the whole plate phase; the
-    //  last ten grow it to the hero size, eased: pk 1 = the plate phase, 0 = the last ten)
-    const c = Math.max(0, Math.min(1, +pk || 0)), low = FIT3_LOW + FIT3_GAP, plate = B.calloutTop * px - (0.03 - FIT3_GAP);
-    return fitFor(unp(top), unp(bot), { top: B.bottom * px, bot: low + (plate - low) * c });
+    // Keep the avatar under the rotating instruction card. Once the last
+    // ten start, gently enlarge it into the space that the card vacates.
+    const c=Math.max(0,Math.min(1,+pk||0));
+    const topEdge=(B.bottom+(B.plateBottom-B.bottom)*c)*px;
+    return fitFor(unp(top),unp(bot),{top:topEdge,bot:.72});
   }
   const lerpPlace = (a, b, k) => { const A = a || { zoom: 1, x: 0, y: 0 }, B = b || { zoom: 1, x: 0, y: 0 }; return { zoom: A.zoom + (B.zoom - A.zoom) * k, x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k }; };
   function draw3(mask, canvas, o, t, view) {
@@ -440,6 +455,7 @@
   function swap(fn) { if (S.state !== 'off' || S.tf.running) { fn(); return false; } if (S.swap) { try { S.swap(); } catch (e) { /* the newer one counts */ } } S.swap = fn; return true; }
   function afterDraw(mask, canvas, o) {
     const s0 = S.state;
+    S.drawAt = performance.now();      // (Dec 18: js/v9-show-any.js takes a countdown over when the Mask stops drawing; this says it still draws)
     if (S.swap) {
       const fn = S.swap; S.swap = null;
       const ok = s0 === 'off' && !S.tf.running && layers(canvas) && S.gl.snapshot(canvas);
@@ -451,7 +467,7 @@
     // here while it was still shown left its last picture of the Mask over the live Mask: "the tracking froze".
     if (s0 === 'off' && !S.tf.running && !S.up) {                             // the Mask as always: nothing of this file runs
       // ... except once, a second or so after the Mask's first picture: the show layer is made and warmed, hidden
-      if (!S.gl && !S.warmTried && ++S.idle > 45) { S.warmTried = true; layers(canvas); }
+      if (!S.gl && !S.warmTried && ++S.idle > 45 && prepared(canvas)) { S.warmTried = true; layers(canvas); }
       return false;
     }
     const t = mask.clock(), dt = Math.min(0.1, Math.max(0, t - S.lastT)); S.lastT = t;
@@ -513,8 +529,26 @@
     return true;
   }
   root.VTShowPage = {
+    prepareOffAir(canvas){
+      if(S.gl||S.warmTried||S.state!=='off'||S.tf.running||S.up)return;
+      S.warmTried=true;layers(canvas);
+    },
     cmd, event, audio, face, show, afterDraw, stop, rest, swap, holdsFace, beforeDraw, holdsLook,
+    /** Dec 18 (js/v9-show-any.js): give a running countdown away (the Mask stopped drawing, or he switched host): the seconds
+     *  left to the SAME zero and the taps / gifts so far; this page's card is put away, his look given back, its song plays on */
+    handOff() {
+      if (S.state !== 'card' || !S.cd || (S.view && S.view.done)) return null;
+      const P = root.VTMaskPage, mask = P && P.debug ? P.debug.mask : null, canvas = P && P.debug ? P.debug.canvas : null;
+      let t = null; try { t = mask ? mask.clock() : null; } catch (e) { t = null; }
+      if (!Number.isFinite(t)) t = S.lastT;
+      const remaining = S.cd.endAt - t, carry = carryOf() || { taps: S.cd.state.taps, gifts: S.cd.state.gifts, points: S.cd.state.points };
+      const M = S.music; S.music = null;
+      try { stop(mask, canvas); } finally { S.music = M; }
+      return { remaining, carry };
+    },
     /** THE HATTER COUNTDOWN: while it runs the room's events are its own (the tubes); the Mask's other gift / tap effects wait for the void */
+    hasReservedLook: lost => !!(S.m3 && (lost.includes(S.m3.look) || lost.includes(S.m3.then))) ||
+      !!(S.lookHold && lost.includes(S.lookHold.then)),
     ownsEvents: () => !!S.m3,
     // COUNTDOWN MUSIC: the Mask's ear while the song plays (js/mask-page.js), and a made engine for tools (an offline one)
     onMusic(fn) { S.musicSink = typeof fn === 'function' ? fn : null; },
@@ -525,7 +559,7 @@
     fire: () => { const P = root.VTMaskPage; const m = P && P.debug ? P.debug.mask : null, c = P && P.debug ? P.debug.canvas : null; return m && c ? toggle(m, c) : false; },
     /** camera mode's own picture -> page mapping (v9-cam), when it is there: (x, y, W, H) -> [x, y] */
     setCamMap(fn) { S.map = typeof fn === 'function' ? fn : null; },
-    status() { const v = S.cd && S.state === 'card' ? S.view || null : null; return { state: S.state, running: S.tf.running, queued: !!S.queued, warm: !!S.gl, left: v ? Math.ceil(v.remaining) : 0, meter: v ? Math.round(v.meter * 100) / 100 : Math.round(S.power * 100) / 100, taps: v ? v.taps : 0, gifts: v ? v.gifts : 0, beat: !!S.beat, queue: S.queue.length, ms: S.gl ? Math.round(S.gl.stats().drawMs * 100) / 100 : 0, error: S.error, opened: S.opened || 0, h3: S.m3 && S.m3.f ? { phase: S.m3.f.phase, life: Math.round(S.m3.f.life * 1000) / 1000, lid: Math.round(S.m3.f.lid * 100) / 100, spiral: Math.round(S.m3.f.spiral * 100) / 100, riders: S.m3.f.riders.length, viewers: S.m3.f.viewers, hold: S.m3.hold, tubes: S.tubes ? S.tubes.stats() : null } : null, land: S.lastImpact ? S.lastImpact.on : '', music: S.music ? S.music.status() : null, c2: S.m2 && S.m2.w ? { fill: Math.round(S.m2.w.fill * 1000) / 1000, rich: Math.round(S.m2.w.rich * 100) / 100, pulses: S.m2.w.pulses, taps: S.m2.w.taps, hold: S.m2.hold, alive: S.m2.w.alive } : null }; },
+    status() { const v = S.cd && S.state === 'card' ? S.view || null : null; return { state: S.state, running: S.tf.running, queued: !!S.queued, warm: !!S.gl, left: v ? Math.ceil(v.remaining) : 0, rest: v ? Math.round(v.remaining * 1000) / 1000 : 0, meter: v ? Math.round(v.meter * 100) / 100 : Math.round(S.power * 100) / 100, taps: v ? v.taps : 0, gifts: v ? v.gifts : 0, beat: !!S.beat, queue: S.queue.length, ms: S.gl ? Math.round(S.gl.stats().drawMs * 100) / 100 : 0, error: S.error, opened: S.opened || 0, h3: S.m3 && S.m3.f ? { phase: S.m3.f.phase, life: Math.round(S.m3.f.life * 1000) / 1000, lid: Math.round(S.m3.f.lid * 100) / 100, spiral: Math.round(S.m3.f.spiral * 100) / 100, riders: S.m3.f.riders.length, viewers: S.m3.f.viewers, hold: S.m3.hold, tubes: S.tubes ? S.tubes.stats() : null } : null, land: S.lastImpact ? S.lastImpact.on : '', music: S.music ? S.music.status() : null, c2: S.m2 && S.m2.w ? { fill: Math.round(S.m2.w.fill * 1000) / 1000, rich: Math.round(S.m2.w.rich * 100) / 100, pulses: S.m2.w.pulses, taps: S.m2.w.taps, hold: S.m2.hold, alive: S.m2.w.alive } : null }; },
     debug: S,
   };
   root.VTShowFire = root.VTShowPage.fire;

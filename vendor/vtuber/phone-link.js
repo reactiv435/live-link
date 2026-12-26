@@ -1,6 +1,5 @@
-// VENDORED from LIVE Link (repo D:/claude-cache/ll-dec9-phone, branch dec9-phone a612c68, src/core/phone-link.js), unchanged
-// below this line. Dec 11 2026: the released LIVE Link (2.5.0) has no phone link, so for the Dec 12 show the VTuber's
-// own process holds the phone (one-click.js, 'PHONE ON ITS OWN'). Keep the two copies the same.
+// Vendored from LIVE Link src/core/phone-link.js for the standalone VTuber.
+// Keep the connection and saver protocol identical to the embedded host.
 'use strict';
 // PHONE LINK (Dec 9 2026): the host's phone as the show's camera AND its face + hand tracker, in place of DroidCam.
 // The RV Tracker app on the phone (repo rv-phone-tracker, docs/PROTOCOL.md version 1) is the server; this file is the
@@ -11,7 +10,7 @@
 //    in; with exactly one authorised phone it runs `adb forward tcp:8795 tcp:8795` and `tcp:8796 tcp:8796` (harmless to
 //    repeat), then opens the two TCP connections to 127.0.0.1. Nothing listens on this PC; nothing leaves it.
 //    (opts.adb === false: no adb at all, connect straight to opts.host: a phone on Wi-Fi with its token, or a test.)
-//  * Keeps both connections: a connection that closes, or goes quiet for 3 s, is opened again (0.5 s, then up to 3 s
+//  * Keeps both connections: a connection that closes, or goes quiet for 3 s, is opened again (0.5 s, then up to 10 s
 //    apart). A phone that speaks another protocol version is not used.
 //  * Clock: PING twice a second; the PONG with the shortest round trip in the last 10 s gives "phone clock -> this PC's
 //    clock" (PROTOCOL.md, Time). Every FACE / HANDS / VIDEO_FRAME is stamped with its capture time on this PC's wall
@@ -44,7 +43,8 @@ const ADB_EVERY_MS = 2000, ADB_TIMEOUT_MS = 5000;
 const PING_EVERY_MS = 500, CLOCK_WINDOW_MS = 10000;
 const QUIET_MS = 3000;                                // a connection with nothing on it for this long is opened again
 const HELLO_WAIT_MS = 3000;
-const BACKOFF_MS = [500, 1000, 2000, 3000];
+const BACKOFF_MS = [500, 1000, 2000, 3000, 6000, 10000];
+const STABLE_MS = 10000;
 const RELAY_HEAD = 9;
 
 function frame(type, payload) {
@@ -145,22 +145,47 @@ function phoneCard(s) {
   if (s.problem === 'auth') return card('fix', 'The phone did not accept this computer. Pair again with the code on the phone.', stop);
   if (!s.live) return card('wait', s.adb === 'ok' && s.tries >= 2 ? 'Open RV Tracker on the phone (it starts sending by itself).' : 'Looking for the phone...', stop);
   const st = statsOf(s), warn = [];
+  if (st.stale) warn.push('Phone readings have stopped updating.');
+  if (st.battery !== null && st.battery <= 20) warn.push(st.battery <= 10 ? 'Battery very low.' : 'Battery low.');
   if (st.plugged === false) warn.push('The phone is not charging.');
+  else if (st.plugged && !st.full && st.charging === false) warn.push('Power connected. Charging paused.');
   if (st.thermal >= 2) warn.push('The phone is ' + THERMAL[Math.min(6, st.thermal)] + ': give it air.');
-  if (st.camFps !== null && st.camFps < 50) warn.push('The phone camera runs at ' + Math.round(st.camFps) + ' a second.');
+  // A saver or heat guard can change the requested rate after the startup handshake.
+  const askedFps = s.phone && Number(s.phone.fps) > 0 ? Number(s.phone.fps) : 30;
+  const wantFps = st.workLevel ? Math.min(30, askedFps) : askedFps;
+  if (st.camFps !== null && st.camFps < wantFps * 0.8) warn.push('The phone camera runs at ' + Math.round(st.camFps) + ' a second.');
   if (st.error) warn.push('The phone says: ' + String(st.error).slice(0, 80));
   const parts = ['camera ' + (st.camFps === null ? '?' : Math.round(st.camFps)) + ' a second', 'face ' + Math.round(st.face), 'hands ' + Math.round(st.hands)];
   if (st.video > 0) parts.push('video ' + Math.round(st.video));
   if (st.delayMs !== null) parts.push('delay ' + Math.round(st.delayMs) + ' ms');
   if (st.tempC !== null) parts.push(st.tempC.toFixed(0) + ' C');
-  const line = 'Phone connected: ' + parts.join(', ') + '.';
-  return card(warn.length ? 'fix' : 'on', warn.length ? line + ' ' + warn.join(' ') : line, stop);
+  if (s.slow?.text) warn.push(s.slow.text);
+  const summary = 'Phone connected: ' + parts.join(', ') + '.';
+  const line = warn.length ? warn.join(' ') : st.heatLevel ? 'Quality returns in steps as the phone cools.'
+    : st.saver ? 'Battery saver is on in the RV Tracker app. Your usual camera settings are saved.'
+    : !s.status ? 'Waiting for phone readings.' : '';
+  // Keep frequent changes in the readouts. Announce only a changed warning to a screen reader.
+  return { ...card(warn.length > (s.slow?.text ? 1 : 0) || s.slow?.text && !st.workLevel ? 'fix' : 'on', line ? summary + ' ' + line : summary, stop), notice: line };
 }
 function statsOf(s) {
-  const p = s.status || {}, num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const stale = s.statusStale === true;
+  const p = stale ? {} : (s.status || {});
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const bounded = (v, hi) => Number.isInteger(v) && v >= 0 && v <= hi ? v : null;
+  const plugged = typeof p.plugged === 'boolean' ? p.plugged : null;
+  const charging = typeof p.charging === 'boolean' ? p.charging : null;
+  const full = p.full === true && plugged === true;
+  const power = plugged === null ? 'Power unknown' : !plugged ? 'Unplugged' : full ? 'Full'
+    : charging === true ? 'Charging' : charging === false ? 'Charge paused' : 'Plugged in';
+  const saver = p.batterySaver === true, heatLevel = bounded(p.heatLevel, 2) || 0;
+  const workLevel = Math.max(heatLevel, saver ? 1 : 0, bounded(p.workLevel, 2) || 0);
+  const profile = heatLevel === 2 ? 'Heat guard · 10/s'
+    : heatLevel === 1 ? (p.thermal >= 2 ? 'Heat guard · 15/s' : 'Cooling · 15/s')
+    : saver ? 'Saver · 15/s' : '';
   return {
     camFps: num(p.camFps), face: s.rates.face, hands: s.rates.hands, video: s.rates.video, mbps: s.rates.mbps, delayMs: num(s.delayMs), rttMs: num(s.rttMs),
-    tempC: num(p.batteryC), thermal: num(p.thermal) || 0, battery: num(p.battery), plugged: typeof p.plugged === 'boolean' ? p.plugged : null,
+    tempC: num(p.batteryC), thermal: bounded(p.thermal, 6), battery: bounded(p.battery, 100), plugged, charging, full, power,
+    saver, heatLevel, workLevel, profile, stale, handsIdle: saver && p.handsActive === false,
     delegate: typeof p.delegate === 'string' ? p.delegate.slice(0, 12) : '', error: typeof p.error === 'string' ? p.error : '',
   };
 }
@@ -188,13 +213,14 @@ class PhoneLink extends EventEmitter {
     this.connect = opts.connect || ((port, host) => net.connect({ port, host }));
     this.wall = opts.wall || (() => Date.now());
     this.mono = opts.mono || (() => performance.timeOrigin + performance.now());
+    this.handsNeeded = true; this.lastNeedAt = -Infinity; this.lastNeed = null;
     this.on_ = false;
     this.obsPort = 0;                                 // the VTuber's place on this PC (for the OBS helper's address only)
     this.adb = this.useAdb ? 'idle' : 'direct';      // idle | missing | no-device | unauthorized | offline | many | ok | direct
     this.serial = '';
     this.forwarded = '';
     this.problem = null;                              // proto | auth
-    this.hello = null; this.status = null; this.videoConfig = null;
+    this.hello = null; this.status = null; this.statusAt = null; this.lastNeed = null; this.handWakePending = false; this.videoConfig = null;
     this.clock = new PhoneClock();
     // the phone's OTHER clock (PONG carries both: boot time and monotonic). A stream stamped on the clock HELLO does
     // not name (seen on the first real phone: the video encoder's stamps) lands hours off; it is then read on this one.
@@ -208,10 +234,11 @@ class PhoneLink extends EventEmitter {
     this.delayMs = null;
     this.total = { face: 0, hands: 0, video: 0, reconnects: 0, noClock: 0, sinkErrors: 0 };
     this.tries = 0;
-    this._timers = {};
+    this._timers = {}; this._run = 0;
     this._pingId = 0; this._pings = new Map();
     this._minute = { face: 0, hands: 0, video: 0, n: 0, delay: 0, delayN: 0 };
     this._cardKey = '';
+    this.slow = null; this._slowWatch = typeof opts.slowWatch === 'function' ? opts.slowWatch : null;      // why tracking runs under 30 a second: phone-rate.js watch()
     this._sticky = { hello: null, vcfg: null, csd: null };      // the newest of each, for a VTuber that starts later (replay)
   }
   _newConn(ch) { return { ch, sock: null, state: 'off', lastAt: 0, fails: 0, timer: null, gotHello: false, authed: false }; }
@@ -224,7 +251,9 @@ class PhoneLink extends EventEmitter {
       on: this.on_, obsPort: this.obsPort, adb: this.adb, serial: this.serial ? this.serial.slice(0, 4) + '...' : '', problem: this.problem, live: this.live, tries: this.tries,
       track: this.c.t.state, video: this.c.v.state, rates: { ...this.rates }, delayMs: this.delayMs, rttMs: this.clock.rtt, altClock: { ...this.altClock },
       status: this.status ? { ...this.status } : null,
+      statusStale: this.live && this.mono() - (this.statusAt ?? this.c.t.openedAt) > 5000,
       phone: this.hello ? { device: String(this.hello.device || '').slice(0, 40), version: String(this.hello.version || '').slice(0, 20), fps: this.hello.camera && this.hello.camera.fps, clock: this.hello.clock } : null,
+      slow: this.live ? this.slow : null,
       videoConfig: this.videoConfig ? { ...this.videoConfig } : null, total: { ...this.total },
     };
   }
@@ -240,7 +269,7 @@ class PhoneLink extends EventEmitter {
   // ---------------------------------------------------------------- on / off
   start() {
     if (this.on_) return;
-    this.on_ = true; this.problem = null; this.tries = 0;
+    this._run++; this.on_ = true; this.problem = null; this.tries = 0;
     this.log('info', 'Phone: switched on (' + (this.useAdb ? 'USB' : this.host) + ')');
     this._timers.sec = setInterval(() => this._second(), 1000);
     this._timers.ping = setInterval(() => this._ping(), PING_EVERY_MS);
@@ -253,8 +282,16 @@ class PhoneLink extends EventEmitter {
     if (!this.on_) return;
     this.on_ = false;
     for (const k of Object.keys(this._timers)) { clearInterval(this._timers[k]); delete this._timers[k]; }
-    for (const c of [this.c.t, this.c.v]) { clearTimeout(c.timer); c.timer = null; if (c.sock) { try { c.sock.destroy(); } catch { /* gone */ } } c.sock = null; c.state = 'off'; c.fails = 0; }
-    this.adb = this.useAdb ? 'idle' : 'direct'; this.forwarded = ''; this.hello = null; this.status = null; this.videoConfig = null;
+    for (const c of [this.c.t, this.c.v]) {
+      clearTimeout(c.timer); c.timer = null;
+      const sock = c.sock;
+      c.sock = null; c.state = 'off'; c.fails = 0; c.gotHello = false;
+      if (sock) { try { sock.destroy(); } catch { /* gone */ } }
+    }
+    this._sticky.hello = this._sticky.vcfg = this._sticky.csd = null;
+    this.n = { face: 0, hands: 0, video: 0, vbytes: 0, delaySum: 0, delayN: 0 };
+    this._minute = { face: 0, hands: 0, video: 0, n: 0, delay: 0, delayN: 0 };
+    this.adb = this.useAdb ? 'idle' : 'direct'; this.forwarded = ''; this.hello = null; this.status = null; this.statusAt = null; this.lastNeed = null; this.handWakePending = false; this.videoConfig = null;
     this.clock.reset(); this.clockAlt.reset(); this._pings.clear(); this.rates = { face: 0, hands: 0, video: 0, mbps: 0 }; this.delayMs = null;
     this._send('t', relay(T.BYE, 0, Buffer.from('{"reason":"off"}')));      // the tracker goes back to the PC camera at once
     this.log('info', 'Phone: switched off');
@@ -266,10 +303,11 @@ class PhoneLink extends EventEmitter {
   async _adbStep() {
     if (!this.on_ || this._adbBusy) return;
     if (this.c.t.state === 'open' && this.c.v.state !== 'off' && this.adb === 'ok') return;     // connected: adb is left alone
+    const run = this._run;
     this._adbBusy = true;
     try {
       const r = await this._adb(['devices']);
-      if (!this.on_) return;
+      if (!this.on_ || run !== this._run) return;
       let state;
       if (r.err && (r.err.code === 'ENOENT' || /ENOENT|not found|cannot find/i.test(String(r.err.message || '')))) state = 'missing';
       else {
@@ -281,11 +319,13 @@ class PhoneLink extends EventEmitter {
         else state = 'no-device';
       }
       if (state !== 'ok') { this.forwarded = ''; if (state !== this.adb) { this.adb = state; this.log('info', 'Phone: ' + state); this._changed(); } return; }
-      if (this.forwarded !== this.serial || this.c.t.fails > 0 || this.c.v.fails > 0) {
+      if (this.forwarded !== this.serial || this._renewForward) {
+        this._renewForward = false;
         // (again after a failed connection: a phone that was unplugged and plugged back in has lost its forwards)
         const a = await this._adb(['-s', this.serial, 'forward', 'tcp:' + this.trackPort, 'tcp:' + TRACK_PORT]);
+        if (!this.on_ || run !== this._run) return;
         const b = await this._adb(['-s', this.serial, 'forward', 'tcp:' + this.videoPort, 'tcp:' + VIDEO_PORT]);
-        if (!this.on_) return;
+        if (!this.on_ || run !== this._run) return;
         if (a.err || b.err) { this.forwarded = ''; this.log('warn', 'Phone: adb forward failed'); return; }
         if (this.forwarded !== this.serial) this.log('info', 'Phone: found, ports forwarded');
         this.forwarded = this.serial;
@@ -299,6 +339,7 @@ class PhoneLink extends EventEmitter {
   _open() { for (const c of [this.c.t, this.c.v]) if (c.state === 'off' && !c.timer) this._dial(c); }
   _dial(c) {
     if (!this.on_ || c.sock) return;
+    c.goodSince = null; c.goodAt = null;
     c.state = 'connecting'; c.gotHello = false; c.authed = false;
     let sock;
     try { sock = this.connect(c.ch === 't' ? this.trackPort : this.videoPort, this.host); }
@@ -322,13 +363,17 @@ class PhoneLink extends EventEmitter {
     if (sock && c.sock !== sock) return;
     const wasLive = c.state === 'open' && c.gotHello && c.ch === 't';
     c.sock = null; c.state = 'off';
-    if (c.ch === 't') { this.hello = null; this.status = null; this.clock.reset(); this.clockAlt.reset(); if (wasLive) { this.total.reconnects++; this.log('info', 'Phone: connection lost, trying again'); this._send('t', relay(T.BYE, 0, Buffer.from('{"reason":"lost"}'))); } }
+    if (c.ch === 't') { this.hello = null; this.status = null; this.statusAt = null; this.lastNeed = null; this.handWakePending = false; this.clock.reset(); this.clockAlt.reset(); if (wasLive) { this.total.reconnects++; this.log('info', 'Phone: connection lost, trying again'); this._send('t', relay(T.BYE, 0, Buffer.from('{"reason":"lost"}'))); } }
     else { this.videoConfig = null; this._sticky.vcfg = this._sticky.csd = null; }
     if (c.ch === 't') this._sticky.hello = null;
     if (!this.on_) return;
+    // Recheck forwards once per failed socket, not on every USB poll
+    // while waiting out a long backoff.
+    if (this.useAdb) this._renewForward = true;
     this.tries++;
     const wait = BACKOFF_MS[Math.min(c.fails, BACKOFF_MS.length - 1)];
-    c.fails++;
+    c.fails = Math.min(c.fails + 1, BACKOFF_MS.length - 1);
+    if (c.fails === 3) this.log('warn', 'Phone: ' + (c.ch === 't' ? 'tracking' : 'video') + ' keeps dropping, spacing retries up to 10 seconds');
     clearTimeout(c.timer);
     c.timer = setTimeout(() => { c.timer = null; if (!this.on_) return; if (this.useAdb && this.adb !== 'ok') return; this._dial(c); }, wait);
     if (c.timer.unref) c.timer.unref();
@@ -350,13 +395,34 @@ class PhoneLink extends EventEmitter {
     }
     return at;
   }
+  // A HELLO can arrive before every disconnect. Only sustained traffic on
+  // this socket earns back the fast retry. A headless/idle tracker may
+  // report STATUS without visible landmarks. A single video frame is not enough.
+  _traffic(c) {
+    if (!c.fails || !c.gotHello) return;
+    const now = c.lastAt;
+    if (c.goodSince === null || now < c.goodAt || now - c.goodAt > QUIET_MS) c.goodSince = now;
+    c.goodAt = now;
+    if (now - c.goodSince >= STABLE_MS) c.fails = 0;
+  }
   _message(c, type, p) {
     if (c.ch === 't') {
       if (type === T.FACE || type === T.HANDS) {
         if (!c.gotHello || p.length < 20) return;
+        this._traffic(c);
         const at = this.atOf(p.readBigInt64LE(4));
         if (at === null) { this.total.noClock++; return; }
-        if (type === T.FACE) { this.n.face++; this.total.face++; this.n.delaySum += this.wall() - at; this.n.delayN++; }
+        if (type === T.FACE) {
+          this.n.face++; this.total.face++;
+          // The relay needs wall time, but a duration must use one clock.
+          // Undo the wall offset after atOf has selected the phone clock.
+          // The midpoint estimate is uncertain by up to half a round trip.
+          const age = this.mono() - (at - this.wallDelta);
+          const uncertainty = (this.clock.rtt || 0) / 2 + 1;
+          if (age >= -uncertainty && age <= CLOCK_SANE_MS) {
+            this.n.delaySum += Math.max(0, age); this.n.delayN++;
+          }
+        }
         else { this.n.hands++; this.total.hands++; }
         this._send('t', relay(type, at, p));
       } else if (type === T.PONG) {
@@ -373,14 +439,14 @@ class PhoneLink extends EventEmitter {
         let h = null; try { h = JSON.parse(p.toString('utf8')); } catch { h = null; }
         if (!h || h.proto !== PROTO) { this.problem = 'proto'; this.log('warn', 'Phone: a protocol this LIVE Link does not speak'); this._drop(c); this._changed(); return; }
         if (h.auth === 'required' && !this.auth) { this.problem = 'auth'; this._drop(c); this._changed(); return; }
-        this.problem = null; this.hello = h; c.gotHello = true; c.fails = 0; this.tries = 0;
+        this.problem = null; this.hello = h; c.gotHello = true; this.tries = 0;
         this.log('info', 'Phone: connected (' + String(h.device || 'phone').slice(0, 40) + ', app ' + String(h.version || '?').slice(0, 20) + ', camera ' + (h.camera && h.camera.fps) + ' a second)');
         this._sticky.hello = relay(T.HELLO, 0, p);
         this._send('t', this._sticky.hello);
         this._changed();
       } else if (type === T.STATUS) {
         let s = null; try { s = JSON.parse(p.toString('utf8')); } catch { s = null; }
-        if (s && typeof s === 'object') { this.status = s; this._send('t', relay(T.STATUS, 0, p)); }
+        if (s && typeof s === 'object') { this._traffic(c); this.status = s; this.statusAt = this.mono(); this._syncHands(); this._send('t', relay(T.STATUS, 0, p)); }
       } else if (type === T.AUTH_OK) {
         let a = null; try { a = JSON.parse(p.toString('utf8')); } catch { a = null; }
         if (a && a.ok) { c.authed = true; if (a.token) this.emit('token', String(a.token)); }
@@ -393,7 +459,7 @@ class PhoneLink extends EventEmitter {
       if (p.length < 9) return;
       const at = this.atOf(p.readBigInt64LE(0), 'v');
       this.n.video++; this.n.vbytes += p.length - 9; this.total.video++;
-      c.fails = 0;
+      if (p.length > 9) this._traffic(c);
       this._send('v', relay(type, at === null ? 0 : at, p));
     } else if (type === T.VIDEO_CONFIG) {
       let v = null; try { v = JSON.parse(p.toString('utf8')); } catch { v = null; }
@@ -412,10 +478,45 @@ class PhoneLink extends EventEmitter {
   // ---------------------------------------------------------------- PC -> phone
   /** ask the phone for a key frame now (a page that just joined, or a decode error) */
   keyframe() { const s = this.c.v.sock; if (s && this.c.v.state === 'open') { try { s.write(frame(T.KEYFRAME_REQ)); return true; } catch { /* closing */ } } return false; }
+  // Only the new tracker's explicit saver status enables this hint. It is sent
+  // immediately on a mode change, then renewed every 3 s while hands are idle.
+  setHandsNeeded(needed) {
+    this.handsNeeded = needed !== false;
+    this._syncHands();
+  }
+  _syncHands() {
+    if (!this.live || this.status?.batterySaver !== true || typeof this.status?.handsActive !== 'boolean') {
+      this.lastNeed = null;
+      this.handWakePending = false;
+      return;
+    }
+    const need = this.handsNeeded, now = this.mono();
+    if (need && this.lastNeed) {
+      // One missed wake could leave fingers asleep until the 7 s saver
+      // lease expires. Only retry on a newer status that still says idle.
+      // No timers, extra connections, or work after acknowledgment.
+      if (!this.handWakePending || this.statusAt <= this.lastNeedAt) return;
+      if (this.status.handsActive || now - this.lastNeedAt >= QUIET_MS) {
+        this.handWakePending = false;
+        return;
+      }
+      if (this.statusAt - this.lastNeedAt < 800) return;
+      this.handWakePending = false;
+      this.config({ handsNeeded: true });
+      return;
+    }
+    if (!need && this.lastNeed === false && now - this.lastNeedAt < 3000) return;
+    if (this.config({ handsNeeded: need })) {
+      this.handWakePending = need;
+      this.lastNeed = need;
+      this.lastNeedAt = now;
+    }
+  }
   /** settings for the phone (PROTOCOL.md CONFIG keys); unknown keys are dropped here */
   config(patch) {
     const KEYS = ['fps', 'bitrate', 'exposure', 'shutterUs', 'iso', 'portrait', 'mesh', 'analysisLong', 'cameraId', 'videoHeight', 'delegate'], out = {};
     for (const k of KEYS) if (patch && patch[k] !== undefined) out[k] = patch[k];
+    if (typeof patch?.handsNeeded === 'boolean') out.handsNeeded = patch.handsNeeded;
     const s = this.c.t.sock;
     if (!Object.keys(out).length || !s || this.c.t.state !== 'open') return false;
     try { s.write(json(T.CONFIG, out)); return true; } catch { return false; }
@@ -434,6 +535,23 @@ class PhoneLink extends EventEmitter {
     if (this._pings.size > 40) this._pings.delete(this._pings.keys().next().value);
     try { c.sock.write(frame(T.PING, b)); } catch { /* closing */ }
   }
+  // The phone's own numbers about its speed: figures and yes / no only.
+  _phoneSays() {
+    const s = this.status || {}, n = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : '?');
+    return `camera ${n(s.camFps)}/s, phone read face ${n(s.faceFps)}/s ${n(s.faceMs)} ms hands ${n(s.handFps)}/s ${n(s.handMs)} ms, saver ${s.batterySaver === true ? 'on' : s.batterySaver === false ? 'off' : '?'} heat level ${n(s.heatLevel)} work level ${n(s.workLevel)}, ` +
+      `reason ${this.slow ? this.slow.code : 'none'}`;
+  }
+  _why(now) {
+    if (!this._slowWatch) return;
+    const s = this.status || {}, before = this.slow?.code || '';
+    this.slow = this._slowWatch(now, this.live ? { face: this.rates.face, hands: this.rates.hands, camFps: s.camFps, ownFace: s.faceFps, ownHands: s.handFps,
+      faceMs: s.faceMs, handMs: s.handMs, saver: s.batterySaver === true, heatLevel: s.heatLevel, workLevel: s.workLevel, thermal: s.thermal,
+      stale: !this.status || now - this.statusAt > 5000 } : null);
+    const code = this.slow?.code || '';
+    if (code === before) return;
+    if (code) this.log('warn', `Phone: tracking is slow (${code}). ${this.slow.text} ${this._phoneSays()}`);
+    else if (this.live) this.log('info', 'Phone: tracking is back to full speed');
+  }
   _second() {
     const now = this.mono(), n = this.n;
     this.rates = { face: n.face, hands: n.hands, video: n.video, mbps: Math.round(n.vbytes * 8 / 1e5) / 10 };
@@ -441,15 +559,16 @@ class PhoneLink extends EventEmitter {
     const m = this._minute;
     m.face += n.face; m.hands += n.hands; m.video += n.video; m.n++; if (n.delayN) { m.delay += n.delaySum / n.delayN; m.delayN++; }
     this.n = { face: 0, hands: 0, video: 0, vbytes: 0, delaySum: 0, delayN: 0 };
+    this._why(now);
     // a connection with nothing on it: the phone app froze, the cable is half out. Open it again.
     const t = this.c.t, v = this.c.v;
-    if (t.state === 'open' && now - t.lastAt > (t.gotHello ? QUIET_MS : HELLO_WAIT_MS)) this._drop(t);
+    if (t.state === 'open' && (t.gotHello ? now - t.lastAt > QUIET_MS : now - t.openedAt > HELLO_WAIT_MS)) this._drop(t);
     if (v.state === 'open' && this.videoConfig && now - v.lastAt > QUIET_MS) this._drop(v);
     if (v.state === 'open' && !this.videoConfig && now - v.openedAt > 15000 && now - v.lastAt > 15000) this._drop(v);      // (a phone that sends no video keeps the connection: asked again every 15 s)
     if (m.n >= 60) {
       if (this.live) {
         const s = this.status || {};
-        this.log('info', `Phone: rates face ${(m.face / m.n).toFixed(0)}/s hands ${(m.hands / m.n).toFixed(0)}/s video ${(m.video / m.n).toFixed(0)}/s delay ${m.delayN ? (m.delay / m.delayN).toFixed(0) : '?'} ms rtt ${this.clock.rtt === null ? '?' : this.clock.rtt.toFixed(1)} ms, phone ${s.batteryC === undefined ? '?' : s.batteryC} C thermal ${s.thermal === undefined ? '?' : s.thermal}`);
+        this.log('info', `Phone: rates face ${(m.face / m.n).toFixed(0)}/s hands ${(m.hands / m.n).toFixed(0)}/s video ${(m.video / m.n).toFixed(0)}/s delay ${m.delayN ? (m.delay / m.delayN).toFixed(0) : '?'} ms rtt ${this.clock.rtt === null ? '?' : this.clock.rtt.toFixed(1)} ms, phone ${s.batteryC === undefined ? '?' : s.batteryC} C thermal ${s.thermal === undefined ? '?' : s.thermal}, ${this._phoneSays()}`);
       }
       this._minute = { face: 0, hands: 0, video: 0, n: 0, delay: 0, delayN: 0 };
     }

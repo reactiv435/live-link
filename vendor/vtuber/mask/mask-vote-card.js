@@ -57,6 +57,8 @@
     /** the glass plate: warm black, a chrome hairline, a crimson spine on top, broadcast corner brackets */
     function plate(px, py, w, h, a, accent = CRIMSON) {
       const k = K();
+      // The rendered plaque, when its picture is in. Below, the drawn plate that stands in for it.
+      if (root.RVSignArt && root.RVSignArt.ready()) { x.save(); x.globalAlpha = a; const done = root.RVSignArt.frame(x, (px - 12) * k, (py - 8) * k, (w + 24) * k, (h + 18) * k, 0.86 * k); x.restore(); if (done) return; }
       x.save(); x.globalAlpha = a;
       rr(px, py, w, h, 22); x.fillStyle = INKA; x.shadowColor = 'rgba(0,0,0,0.75)'; x.shadowBlur = 14 * k; x.fill(); x.shadowBlur = 0;
       const sheen = x.createLinearGradient(0, py * k, 0, (py + h) * k); sheen.addColorStop(0, 'rgba(255,236,224,0.07)'); sheen.addColorStop(0.35, 'rgba(255,236,224,0)'); x.fillStyle = sheen; x.fill();

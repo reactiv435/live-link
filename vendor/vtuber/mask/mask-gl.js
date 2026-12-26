@@ -97,10 +97,9 @@
       return s;
     }
     function program(vs, fs) {
-      const p = gl.createProgram();
-      gl.attachShader(p, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
-      gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('mask program: ' + gl.getProgramInfoLog(p));
+      const early = create.ready ? create.ready(gl, vs, fs) : null, p = early || gl.createProgram();      // SPEED (Dec 24): finished before the show by js/host28/mask-ready.js
+      if (!early) { gl.attachShader(p, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); }
+      if (!early && !gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('mask program: ' + gl.getProgramInfoLog(p));
       const locs = new Map();
       const loc = (n) => { if (!locs.has(n)) locs.set(n, gl.getUniformLocation(p, n)); return locs.get(n); };
       return {
@@ -195,7 +194,118 @@
     }
     /** V8: back to the HDR scene target after drawing into a target of its own (mask-v8.js: the goo / fire field) */
     function bindScene() { gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo); gl.viewport(0, 0, W, H); }
-    return { gl, W, H, info, program, buffer, attrib, dataTex, beginScene, endScene, fsTri, bindTex, FS_TRI, target, bindScene, alpha: !!alpha };
+    // Called between the room and the first face pixel. Resolve MSAA once
+    // per cut, keep HDR in GPU memory and release the plate after the reveal.
+    // Nothing from a face, hand, cue, nameplate or camera enters this plate.
+    let oldRoom=null, veilProgram=null, veilUnavailable=false, tears=false;
+    const veilRes=new Float32Array([W,H]);
+    function veilWarm(){
+      if(veilProgram||veilUnavailable)return !!veilProgram;
+      const shared=root.RVSceneGlass?.glsl;
+      const prefix=`#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+in vec2 vUv;
+out vec4 o;
+uniform sampler2D uPlate;
+uniform vec2 uResolution;
+uniform float uProgress;
+uniform int uStyle;
+`;
+      // The Vanish spell's torn edge travels in the same program (uStyle 4).
+      const tear=root.RVSpellVanish?.TEAR;
+      if(typeof shared==='string'&&shared.includes('rvVeil(')&&typeof tear==='string'){
+        try{
+          veilProgram=program(FS_TRI,prefix+'uniform vec4 uHead;\nuniform vec2 uTear;\n'+shared+tear+'void main(){if(uStyle==4){float c=rvTear(vec2(vUv.x,1.0-vUv.y)*vec2(360.0,640.0),uHead,uTear.x,uTear.y);o=vec4(texture(uPlate,vUv).rgb*c,c);}else o=rvVeil(uPlate,vUv,uResolution,uProgress,uStyle); }');tears=true;
+        }catch(e){/* the program below has everything but the torn edge */}
+      }
+      if(!veilProgram&&typeof shared==='string'&&shared.includes('rvVeil(')){
+        try{
+          veilProgram=program(FS_TRI,prefix+shared+'\nvoid main(){o=rvVeil(uPlate,vUv,uResolution,uProgress,uStyle); }');
+        }catch(e){console.warn('Mask room shader unavailable. Using the soft dissolve.',e.message);}
+      }
+      if(!veilProgram){
+        try{veilProgram=program(FS_TRI,prefix+'void main(){o=texture(uPlate,vUv)*(1.0-smoothstep(0.0,1.0,uProgress));}');}
+        catch(e){veilUnavailable=true;}
+      }
+      return !!veilProgram;
+    }
+    function veilDrop(){
+      const plate=oldRoom;oldRoom=null;
+      if(!plate)return;
+      gl.deleteFramebuffer(plate.fbo);gl.deleteTexture(plate.tex);
+    }
+    function veilCapture(){
+      if(!veilWarm()||gl.isContextLost())return false;
+      let valid=false;
+      try{
+        gl.activeTexture(gl.TEXTURE0);
+        if(!oldRoom)oldRoom=target(W,H);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,msFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,oldRoom.fbo);
+        if(!oldRoom.tex||!oldRoom.fbo||gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)return false;
+        gl.blitFramebuffer(0,0,W,H,0,0,W,H,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+        // Additive world lights can leave HDR alpha above 1. The outgoing
+        // plate is opaque, including naturally dark parts of the room.
+        gl.colorMask(false,false,false,true);gl.clearColor(0,0,0,1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        // Allocation / resolve errors are GL flags, not JS exceptions.
+        // Check once per switch, never during continuous drawing.
+        valid=!gl.isContextLost()&&gl.getError()===gl.NO_ERROR;
+        return valid;
+      }catch(e){return false;}
+      finally{
+        gl.colorMask(true,true,true,true);gl.bindTexture(gl.TEXTURE_2D,null);
+        bindScene();if(!valid)veilDrop();
+      }
+    }
+    function veilPaint(progress,mode){
+      if(!veilProgram||!oldRoom)return false;
+      try{
+        bindScene();gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+        gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+        bindTex(0,oldRoom.tex);
+        veilProgram.use().ui('uPlate',0).u('uResolution',veilRes)
+          .u('uProgress',Math.max(0,Math.min(1,progress))).ui('uStyle',mode);
+        fsTri();
+        return true;
+      }finally{
+        gl.disable(gl.BLEND);gl.bindVertexArray(null);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,null);
+      }
+    }
+    // The Vanish spell: this one picture's empty room, kept before the performer
+    // is drawn and laid back over whatever was drawn since. One texture, made on
+    // first use; no reading back and no waiting, it runs on every fading picture.
+    let bare=null;
+    function roomKeep(){
+      if(bare===false||!veilWarm()||gl.isContextLost())return false;
+      gl.activeTexture(gl.TEXTURE0);
+      if(!bare){
+        const made=target(W,H);
+        if(!made.tex||!made.fbo||gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){bare=false;bindScene();return false;}
+        bare=made;
+      }
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,msFbo);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,bare.fbo);
+      gl.blitFramebuffer(0,0,W,H,0,0,W,H,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+      gl.bindTexture(gl.TEXTURE_2D,null);bindScene();
+      return true;
+    }
+    function roomLay(k,tear){
+      const torn=tears&&tear;
+      bindScene();gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+      gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);
+      if(torn)gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      else{gl.blendColor(0,0,0,k);gl.blendFunc(gl.CONSTANT_ALPHA,gl.ONE_MINUS_CONSTANT_ALPHA);}
+      bindTex(0,bare.tex);
+      const p=veilProgram.use().ui('uPlate',0).u('uResolution',veilRes).u('uProgress',0).ui('uStyle',torn?4:0);
+      if(torn)p.u('uHead',tear.head).u('uTear',[tear.k,tear.t]);
+      fsTri();
+      gl.bindVertexArray(null);gl.bindTexture(gl.TEXTURE_2D,null);
+      gl.blendFunc(gl.ONE,gl.ONE);gl.enable(gl.DEPTH_TEST);      // as the mask's own layers leave it
+    }
+    const worldVeil={warm:veilWarm,capture:veilCapture,paint:veilPaint,drop:veilDrop,keep:roomKeep,lay:roomLay};
+    return { gl, W, H, info, program, buffer, attrib, dataTex, beginScene, endScene, fsTri, bindTex, FS_TRI, target, bindScene, worldVeil, alpha: !!alpha };
   }
 
   // ---------------------------------------------------------------- small matrix helpers (column-major Float32Array(16))

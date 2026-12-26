@@ -72,7 +72,7 @@
 
   const TABS = Object.freeze([
     ['mic', 'Microphone'], ['tracking', 'Tracking'], ['framing', 'Framing'], ['keys', 'Keys'], ['obs', 'OBS link'],
-    ['colours', 'Colours'], ['sign', 'Show sign'], ['overlay', 'Live overlay (URL)'], ['gifts', 'Gifts'], ['try', 'Try the effects'],
+    ['colours', 'Colours'], ['sign', 'Show sign'], ['overlay', 'Hype & overlay'], ['gifts', 'Gifts'], ['try', 'Try the effects'],
   ]);
 
   /** LIVE Link's global keys (they work from any window). Shown on the deck; changed in LIVE Link, never here.
@@ -279,17 +279,21 @@
     obs: ['pwbox', 'remove', 'removeHint'],
     colours: ['colourCard'],
     sign: ['signCard'],
-    overlay: ['overlayCard'],
+    overlay: ['hypeBarCard', 'overlayCard'],
     gifts: ['giftSounds', 'mslCard', 'giftsHint', 'gifts', 'giftAdd', 'giftsNote'],
     try: ['tries', 'tryHint'],
   });
 
-  /** a hero face from a window key while Ryo or Melanie is picked: Q W E R T Y = the six faces, 0 = Auto; '' = not a face key */
+  /** a hero face from a window key while Ryo or Melanie is picked: I W E R T Y = the six faces, 0 = Auto; '' = not a face key.
+   *  (SHOW 3.1, 12-19, the owner's call: Q is the Clip show cue, which runs first and eats Q, so the first face moved from Q
+   *  to I: no show cue, puppet / boss / galaxy default, sign, smart camera, theme, tab, pin or LIVE Link key uses I. Q is
+   *  never a face key now.) */
+  const HERO_FACE_KEYS = 'IWERTY';
   function heroFaceForKey(code, faces) {
     if (code === 'Digit0' || code === 'Numpad0') return 'auto';
-    const m = /^Key([QWERTY])$/.exec(String(code || ''));
+    const m = /^Key([IWERTY])$/.exec(String(code || ''));
     if (!m || !Array.isArray(faces)) return '';
-    return faces['QWERTY'.indexOf(m[1])] || '';
+    return faces[HERO_FACE_KEYS.indexOf(m[1])] || '';
   }
   const HERO_FACE_HOLDS = Object.freeze([[0, 'until I change it'], [3000, '3 s'], [5000, '5 s'], [10000, '10 s']]);
 
@@ -375,5 +379,5 @@
     if (o.sound !== 'pc' && o.sound !== 'obs') return 'no music heard on this PC';
     return 'on the beat: ' + look;
   }
-  return { ROLLCALL, rollcallSecs, rollcallClock, rollcallReq, rollcallMinutes, strobeSays, rollcallWhy, rollcallSays, meltWhy, MELT_WHY, MELT_HOLD, meltOneClick, meltWait, MELT_ONE, MELT_ONE_SUB, MELT_WAIT_MS, STACK_BELOW, layoutFor, momentOf, openZoneFor, MOMENT_HOLD_MS, foldNew, foldTick, foldToggle, zoneOpen, ALERT_SHOW_MS, ALERT_HIDE_MS, alertNew, alertTick, clock, TABS, GLOBAL_KEYS, ATTACKS, TRANSFORMS, HOOKS, WAITS, INVENTORY, MOVED, heroFaceForKey, HERO_FACE_HOLDS, THEME_KEYS, themeKey, stepTheme };
+  return { ROLLCALL, rollcallSecs, rollcallClock, rollcallReq, rollcallMinutes, strobeSays, rollcallWhy, rollcallSays, meltWhy, MELT_WHY, MELT_HOLD, meltOneClick, meltWait, MELT_ONE, MELT_ONE_SUB, MELT_WAIT_MS, STACK_BELOW, layoutFor, momentOf, openZoneFor, MOMENT_HOLD_MS, foldNew, foldTick, foldToggle, zoneOpen, ALERT_SHOW_MS, ALERT_HIDE_MS, alertNew, alertTick, clock, TABS, GLOBAL_KEYS, ATTACKS, TRANSFORMS, HOOKS, WAITS, INVENTORY, MOVED, heroFaceForKey, HERO_FACE_KEYS, HERO_FACE_HOLDS, THEME_KEYS, themeKey, stepTheme };
 });

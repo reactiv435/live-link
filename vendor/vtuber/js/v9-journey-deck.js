@@ -20,6 +20,7 @@
   window.VTJourneyCard = {
     /** js/vtuber.js avatarMessage (the Mask's part): what he pressed last. Nothing pressed yet = nothing added. */
     fields(m) { if (J.n > 0) m.journey = { mode: J.mode, name: J.name, n: J.n }; },
+    holdWorld(){ J.mode='off';J.name='';J.n++;J.askedAt=now(); },
     state: () => ({ ...J }),
   };
   if (typeof document === 'undefined') return;

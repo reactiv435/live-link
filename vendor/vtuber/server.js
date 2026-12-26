@@ -10,6 +10,9 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('./vendor/ws');
+const { castPack } = require('./cast-pack');
+const { safeAvatar } = require('./cast-session');
+const { maskHasHands } = require('./js/logic.js');
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.VTUBER_PORT) || 8791;
@@ -113,14 +116,14 @@ function listSigns(dir) {
   const out = [];
   for (const n of names) {
     let st = null;
-    try { st = fs.statSync(path.join(dir, n)); } catch { continue; }
+    try { st = fs.lstatSync(path.join(dir, n)); } catch { continue; }
     if (!st.isFile()) continue;
     if (SIGN.isSignName(n)) out.push({ name: n, size: st.size, video: SIGN.signIsVideo(n), at: Math.round(st.mtimeMs) });
     else if (/^\.up-[a-f0-9]{12}\.tmp$/.test(n) && Date.now() - st.mtimeMs > 3600000) { try { fs.unlinkSync(path.join(dir, n)); } catch { /* still open */ } }   // an upload that died an hour ago
   }
   return out.sort((a, b) => a.at - b.at || (a.name < b.name ? -1 : 1));
 }
-function signsApi(req, res, dir) {
+function signsApi(req, res, dir, scoped=false) {
   const send = (code, obj, extra) => {
     const body = JSON.stringify(obj);
     res.writeHead(code, { ...NO_CACHE, ...extra, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'X-Content-Type-Options': 'nosniff' });
@@ -211,8 +214,10 @@ function signsApi(req, res, dir) {
     }));
   });
   const keep = (px) => {
-    fs.rename(tmp, path.join(dir, name), (err) => {
+    // Atomically publish only if no local adoption or simultaneous upload won the same name.
+    (scoped?fs.link:fs.rename)(tmp, path.join(dir, name), (err) => {
       if (err) { fs.unlink(tmp, () => {}); send(500, { error: 'could not save' }); return; }
+      if(scoped)fs.unlink(tmp, () => {});
       send(200, { name, size, w: px.w, h: px.h, signs: listSigns(dir) });
     });
   };
@@ -309,6 +314,10 @@ function resolveFile(urlPath) {
   const file = path.resolve(ROOT, rel);
   const inside = path.relative(ROOT, file);
   if (!inside || inside.startsWith('..') || path.isAbsolute(inside) || HIDDEN.test(inside)) return null;
+  // Never let a normalized URL, alternate casing or Windows suffix turn a
+  // private checkout file into a public static resource.
+  if (/:|~\d|[. ](?:[\\/]|$)/.test(inside) ||
+      /(?:^|[\\/])(?:cast(?:[\\/]|$)|(?:cast-(?:pack|session)|livelink-host|one-click)\.js$|(?:cat07|hatter15)\.(?:glb|jpg)$|hostmask-(?:conjure|hatter|neoncat|toxiccat)[.-]|style-(?:conjure|hatter|neoncat|toxiccat)\.webp$)/i.test(inside)) return null;
   return file;
 }
 
@@ -316,20 +325,25 @@ function resolveFile(urlPath) {
 // (vtuber.html frames tracking/tracker.html). A web page that sends its frame here (a redirect, or the frame moving
 // itself to http://127.0.0.1:<port>/...) is refused by the browser; avatar.html's own CSP (frame-src https:) refuses it too.
 const FRAME_ANCESTORS = "frame-ancestors 'self'";
-function handle(req, res, calibFile, api, headers, onMissing, pic, signDir) {
+function handle(req, res, calibFile, api, headers, onMissing, pic, signDir, cast) {
   if (!hostAllowed(req.headers.host)) { res.writeHead(403, NO_CACHE); res.end('Forbidden'); return; }
   if (api && api(req, res)) return;                    // the one-click app's own requests (one-click.js)
   if (pic && (req.url || '').split('?')[0] === '/api/pic') { pic.handle(req, res); return; }   // V8: a viewer's picture / a cover
   if ((req.url || '').split('?')[0] === '/api/calibration') { calibrationApi(req, res, calibFile || null); return; }
-  { const p = (req.url || '').split('?')[0]; if (p === '/api/signs' || p.startsWith('/api/signs/')) { signsApi(req, res, signDir || null); return; } }   // V9: the host's own show signs
+  { const p = (req.url || '').split('?')[0]; if (p === '/api/signs' || p.startsWith('/api/signs/')) { signsApi(req, res, typeof signDir==='function'?signDir(req):signDir || null,typeof signDir==='function'); return; } }   // V9: the host's own show signs
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, NO_CACHE); res.end(); return; }
+  if (cast(req,res)) return;
   const file = resolveFile(req.url || '/');
   if (!file) { res.writeHead(404, NO_CACHE); res.end('Not found'); return; }
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) { if (onMissing) { try { onMissing((req.url || '').split('?')[0].slice(0, 200)); } catch { /* the hook's problem */ } } res.writeHead(404, NO_CACHE); res.end('Not found'); return; }
     const type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
     const extra = headers ? headers(req) || {} : {};
-    const own = /^text\/html/.test(type) ? { 'Content-Security-Policy': FRAME_ANCESTORS } : null;      // V9: no other site may frame these pages
+    // Keep the fitted hook script on the same origin as the avatar page.
+    // It is a local app dependency, never an endpoint for sharing dances.
+    const own = /^text\/html/.test(type) ? { 'Content-Security-Policy': FRAME_ANCESTORS } :
+      /^js[\\/]host28[\\/]hook-dances\.js(?:[. ]*|:.*)$/i.test(path.relative(ROOT, file)) ?
+        { 'Cross-Origin-Resource-Policy': 'same-origin' } : null;
     res.writeHead(200, { ...NO_CACHE, ...extra, ...own, 'Content-Type': type, 'Content-Length': st.size, 'X-Content-Type-Options': 'nosniff' });
     if (req.method === 'HEAD') { res.end(); return; }
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
@@ -340,6 +354,36 @@ function handle(req, res, calibFile, api, headers, onMissing, pic, signDir) {
 function originAllowed(origin) {
   if (!origin) return true;
   try { const u = new URL(origin); return u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]'; } catch { return false; }
+}
+
+// Only detector policy crosses into the board's embedded tracker. Its
+// generic page fallback would turn every protected mask into a 3D host.
+// Keep the same permission decision as the picture, then omit mask names,
+// artwork, settings for the show, and any inactive character or hand map.
+function trackingControls(a) {
+  if (typeof a?.mirror !== 'boolean' || typeof a.on !== 'boolean') return { t:'avatar', on:false };
+  const m = { t:'avatar', on:a.on, mirror:a.mirror, mask:a.mask === true };
+  if (a.fitHands === true) m.fitHands = true;
+  if (a.mochiPickup === true) m.mochiPickup = true;
+  if (m.mask) {
+    if (a.camMode === true) m.camMode = true;
+    if (a.v8?.on !== false && a.v8?.hands === true) m.v8 = { hands:true };
+    if (a.galaxy?.on === true) m.galaxy = { on:true };
+    if (a.handFx === true || a.on && maskHasHands(a.maskStyle)) {
+      m.handFx = true;
+      if (a.handFx === true && a.handFxKind !== 'particle' && a.handPowers?.mode === 'flow') m.handPowers = { mode:'flow' };
+    }
+    for (const key of ['album','viz','hole','trails','fire']) {
+      if (a.camHands?.[key] === true) (m.camHands ||= {})[key] = true;
+    }
+  } else {
+    if (['cat07','hatter15','ryo','melanie'].includes(a.character)) m.character = a.character;
+    for (const key of ['guestHands','fullBody','fitFloor','fitWrists']) if (a[key] === true) m[key] = true;
+    if (a.guestHands === true && ['fire','flow','space'].includes(a.hostHandMode)) m.hostHandMode = a.hostHandMode;
+    if (a.posture === 'seated') m.posture = 'seated';
+    if (m.fitHands && Number.isFinite(a.fitDesktopAt) && a.fitDesktopAt > 0) m.fitDesktopAt = a.fitDesktopAt;
+  }
+  return m;
 }
 
 /**
@@ -353,16 +397,48 @@ function originAllowed(origin) {
  * that is not there (inside LIVE Link the copy holds only the files on runtime-files.json: a miss must be seen).
  */
 function start(port = PORT, opts = {}) {
+  // Private fittings use the existing loopback relay but no anonymous
+  // HTTP or WebSocket consumer (including old OBS pages) may join it.
+  const restricted = Number(port) === 18791 || Number(port) === 8797;   // 8797 = Show 3.1
+  if (restricted !== (typeof opts.privateAccess === 'function')) throw new Error('Invalid preview server configuration');
+  function allowed(req, socket) {
+    if (!restricted) return true;
+    try { return opts.privateAccess(req, socket) === true; } catch { return false; }
+  }
   const calibFile = opts.calibFile !== undefined ? opts.calibFile : calibFileFor(port);
   const pic = createPicProxy({ fetch: opts.picFetch, hosts: opts.picHosts });
   const signDir = opts.signDir !== undefined ? opts.signDir : signDirFor(port);      // V9: where the host's own show signs are kept (null = nowhere)
-  const server = http.createServer((req, res) => handle(req, res, calibFile, opts.api, opts.headers, opts.onMissing, pic, signDir));
+  const cast = castPack(opts.cast, NO_CACHE);
+  const server = http.createServer((req, res) => {
+    if (!allowed(req, false)) { req.resume(); res.writeHead(403, NO_CACHE); res.end(); return; }
+    if (restricted) res.setHeader('Referrer-Policy', 'no-referrer');
+    handle(req, res, calibFile, opts.api, opts.headers, opts.onMissing, pic, signDir, cast);
+  });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   // The newest settings messages are replayed to a page that joins later (an OBS source that reloads mid-show).
   const sticky = new Map();
   const STICKY = new Set(['avatar', 'hands-line', 'v8-show', 'v9-theme', 'v9-fxtune']);   // (v8-show: LIVE Link's newest show state, for a page that loads again)
   const PRIVATE = new Set(['mask-event']);
+  const TRACKER_SENDS = new Set(['perf','hands','face','v8-hands','wave']);
+  const castControl = kind => kind === 'cast-session' || kind === 'cast-access' || kind === 'cast-access-ack';
+  const basic = () => false;
+  function sendTo(peer, text, message) {
+    if (peer.readyState !== 1) return;
+    try {
+      if (peer.tracker) {
+        if (message?.t === 'avatar') text = JSON.stringify(trackingControls(safeAvatar(message,cast.can)));
+        else if (message?.t === 'hands-line') text = JSON.stringify({ t:'hands-line', on:message.on === true });
+        else if (message?.t === 'perf') text = JSON.stringify({ t:'perf', idle:message.idle === true });
+        else return;
+      } else if (message?.t === 'avatar' && !peer.castBoard && !peer.castViewer) {
+        const safe = safeAvatar(message,basic);
+        if (safe !== message) text = JSON.stringify(safe);
+      }
+      peer.send(text);
+    } catch { /* a closing socket cannot block other pages */ }
+  }
   server.on('upgrade', (req, socket, head) => {
+    if (!allowed(req, true)) { socket.destroy(); return; }
     const okPath = (req.url || '').split('?')[0] === '/ws';
     // ownOriginOnly (inside LIVE Link): a page served from another local port gets nothing at all; only this server's
     // own pages (the VTuber window, the avatar source in OBS) and local tools without an Origin may join
@@ -376,12 +452,28 @@ function start(port = PORT, opts = {}) {
     // who this page is (the one-click app takes messages only from its own pages; the v2 server takes them from all)
     let who = { kind: 'any' };
     if (opts.accept) { try { who = opts.accept(req); } catch { who = null; } }
-    for (const text of sticky.values()) { try { ws.send(text); } catch { /* closing */ } }
+    if (restricted && !who) { ws.terminate(); return; }
+    ws.tracker = restricted && who?.kind === 'tracker';
+    ws.castBoard = who?.castBoard === true;
+    ws.castViewer = who?.castViewer === true;
+    if (ws.castBoard || ws.castViewer) {
+      sendTo(ws, JSON.stringify(cast.snapshot()));
+      cast.activate().catch(() => {});
+    }
+    for (const [kind,text] of sticky) {
+      if (kind !== 'avatar') sendTo(ws,text,ws.tracker && kind === 'hands-line' ? JSON.parse(text) : null);
+      else {
+        const avatar = safeAvatar(JSON.parse(text),cast.can);
+        sendTo(ws,JSON.stringify(avatar),avatar);
+      }
+    }
     // ?bin=1: this page also wants the binary messages (the avatar page: the tracker's raw face results for the Mask)
-    ws.wantsBin = /[?&]bin=1(?:&|$)/.test(req.url || '');
+    ws.wantsBin = !ws.tracker && /[?&]bin=1(?:&|$)/.test(req.url || '');
     // a page the app did not recognise (any other local page may still join and watch the old messages) never gets
     // what is private: viewer names and comments (`mask-event`) and the owner's face points (binary)
     ws.known = !!who;
+    ws.hostBoard = who?.hostBoard === true;
+    ws.isAvatarOutput = who?.menuSource === true || (!opts.accept && ws.wantsBin);
     ws.on('message', (data, isBinary) => {
       if (!who) return;
       if (isBinary) {
@@ -393,27 +485,143 @@ function start(port = PORT, opts = {}) {
         }
         return;
       }
-      const text = data.toString();
+      let text = data.toString();
       let msg;
       try { msg = JSON.parse(text); } catch { return; }
       if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return;
+      if (castControl(msg.t)) return;
+      if (ws.tracker && !TRACKER_SENDS.has(msg.t)) return;
       if (who.only && !who.only.has(msg.t)) return;
+      if(msg.t==='v8-show'&&msg.s?.moments!==undefined)return; // only app.broadcast delivers a public award
+      if (msg.t === 'avatar') {
+        // Only the paired board may direct a reserved look. A second
+        // browser tab cannot replace a protected live selection.
+        if (!ws.castBoard && opts.cast?.access) {
+          if ([...wss.clients].some(peer => peer.castBoard && peer.readyState === 1)) return;
+          if (safeAvatar(msg,basic) !== msg) return;
+          const current = sticky.has('avatar') && JSON.parse(sticky.get('avatar'));
+          if (current && safeAvatar(current,basic) !== current) return;
+        }
+        msg = safeAvatar(msg, ws.castBoard ? cast.can : basic);
+        text = JSON.stringify(msg);
+      }
+      if (msg.t === 'host-dance') {
+        // One foreground board to its avatar renderers only. Never persist
+        // cues in the sticky avatar, the event history or the website feed.
+        if (data.length>512 || !ws.castBoard || !cast.can(msg.character) ||
+            !['cat07','hatter15'].includes(msg.character) ||
+            !['mamushi','sugar','pop','groove','wave','shuffle','stop'].includes(msg.cue) ||
+            !Number.isSafeInteger(msg.at) || Date.now()-msg.at>2400 || msg.at>Date.now()+450 ||
+            typeof msg.nonce!=='string' || !/^[a-zA-Z0-9_.:-]{1,96}$/.test(msg.nonce)) return;
+        const cue=JSON.stringify({t:'host-dance',character:msg.character,cue:msg.cue,nonce:msg.nonce,at:msg.at});
+        for (const other of wss.clients) {
+          if (other !== ws && other.castViewer && other.isAvatarOutput && other.readyState===1 && other.bufferedAmount<196608) {
+            try { other.send(cue); } catch { /* discard on disconnect */ }
+          }
+        }
+        return;
+      }
+      if (msg.t === 'camera-menu') {
+        // This is private controller feedback. Never relay it to the public
+        // picture, trackers, log hooks, sticky state or generic socket clients.
+        if (!who.menuSource || data.length > 512) return;
+        const integer = (value, max) => Number.isInteger(value) && value >= 0 && value <= max ? value : -1;
+        const cursor = JSON.stringify(msg.open === true ? {
+          t: 'camera-menu', open: true, fire: msg.fire === true,
+          x: integer(msg.x, 328), y: integer(msg.y, 144),
+          hot: integer(msg.hot, 5), selected: integer(msg.selected, 4), fill: integer(msg.fill, 100)
+        } : { t: 'camera-menu', open: false });
+        for (const other of wss.clients) {
+          if (other.hostBoard && other.readyState === 1 && other.bufferedAmount < 65536) {
+            try { other.send(cursor); } catch { /* board closing */ }
+          }
+        }
+        return;
+      }
+      if (msg.t === 'avatar-ack' && ws.isAvatarOutput) ws.draws = true;
       if (STICKY.has(msg.t)) sticky.set(msg.t, text);
       if (opts.onRelay) { try { opts.onRelay(msg, who); } catch { /* the hook's problem */ } }
+      // Show 3.1 test Mochis: relayed only when the owner of this server says yes (it refuses while the room is live).
+      if (msg.t === 'v8-cmd' && msg.action === 'test-mochi') {
+        let allowed = false;
+        try { allowed = typeof opts.testMochi === 'function' && opts.testMochi(msg, who) === true; } catch { /* refused */ }
+        if (!allowed) return;
+      }
+      // Practice cards (sample names on the picture): the same rule. Every other card command goes on as before.
+      if (msg.t === 'v8-cmd' && msg.action === 'review-card' && 'practice' in msg) {
+        let allowed = false;
+        try { allowed = msg.practice === true && typeof opts.practiceCard === 'function' && opts.practiceCard(msg, who) === true; } catch { /* refused */ }
+        if (!allowed) return;
+      }
+      // A practice song goes to the engine (practice-song.js), which tells the picture. It is never relayed from here.
+      if (msg.t === 'v8-cmd' && msg.action === 'practice-song') {
+        try { opts.practiceSong?.(msg, who); } catch { /* refused */ }
+        return;
+      }
+      // A run stamp authenticates the output to this process only. Do not
+      // forward it, or its monitor picture, to another tab on this computer.
+      if (who.kind === 'avatar' && 'run' in msg) {
+        const { run, ...pageMessage } = msg;
+        text = JSON.stringify(pageMessage);
+      }
       for (const other of wss.clients) {
-        if (other !== ws && other.readyState === 1 && (other.known || !PRIVATE.has(msg.t))) { try { other.send(text); } catch { /* closing */ } }
+        if (who.kind === 'avatar' && opts.cast?.access && !other.castBoard) continue;
+        if (other !== ws && (other.known || !PRIVATE.has(msg.t))) sendTo(other,text,msg);
       }
     });
     ws.on('error', () => { /* a page went away */ });
   });
+  // A public card is told once. While the picture is closed or still loading (Restart picture), what an artist was given and a
+  // boost are kept here, ten minutes at most, for the first show message after the new picture says that it draws.
+  let owed = [], owedRoom = 0;
+  const waits = m => m && ['badge','award','pass','gold','boost'].includes(m.kind) && Date.now() - m.at < 600000;
+  function handOver(obj) {
+    const room = obj.s?.context?.cardSerial || 0, now = Array.isArray(obj.s?.moments) ? obj.s.moments : [];
+    if (room !== owedRoom) { owed = []; owedRoom = room; }
+    if (![...wss.clients].some(c => c.isAvatarOutput && c.draws && c.readyState === 1)) {
+      if (now.some(waits)) owed = [...owed, ...now.filter(waits)].slice(-30);
+      return obj;
+    }
+    if (!owed.length) return obj;
+    const late = owed.filter(m => waits(m) && !now.some(x => x.id === m.id)); owed = [];
+    return late.length ? { ...obj, s:{ ...obj.s, moments:[...late, ...now].slice(0, 30) } } : obj;
+  }
   const broadcast = (obj) => {
+    if (castControl(obj.t)) return;
+    if (obj.t === 'v8-show') obj = handOver(obj);
+    if (obj.t === 'avatar') obj = safeAvatar(obj,cast.can);
     const text = JSON.stringify(obj);
-    if (STICKY.has(obj.t)) sticky.set(obj.t, text);
-    for (const c of wss.clients) { if (c.readyState === 1 && (c.known || !PRIVATE.has(obj.t))) { try { c.send(text); } catch { /* closing */ } } }
+    if (STICKY.has(obj.t)) {
+      // Restore the song, never the one-shot submission/grade/buzzer.
+      const memo=obj.t==='v8-show'&&obj.s?.moments ? JSON.stringify({...obj,s:{...obj.s,moments:undefined}}) : text;
+      sticky.set(obj.t,memo);
+    }
+    for (const c of wss.clients) if (c.known || !PRIVATE.has(obj.t)) sendTo(c,text,obj);
   };
+  function announceCast() {
+    const session = JSON.stringify(cast.snapshot());
+    for (const ws of wss.clients) if (ws.castBoard || ws.castViewer) sendTo(ws,session);
+    if (!sticky.has('avatar')) return;
+    const prior = JSON.parse(sticky.get('avatar')), fallback = safeAvatar(prior,cast.can);
+    if (fallback === prior) return;
+    broadcast(fallback);
+    try { opts.cast?.onFallback?.(fallback); } catch { /* keep the safe selection */ }
+  }
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, HOST, () => resolve({ server, wss, port: server.address().port, broadcast, pic }));
+    server.once('close', () => cast.close());
+    server.listen(port, HOST, () => {
+      cast.watch(announceCast);
+      resolve({ server, wss, port: server.address().port, broadcast, pic,
+        retireCastPicture() {
+          cast.retirePicture();
+          for (const ws of wss.clients) if (ws.castViewer) {
+            ws.castViewer = false;
+            try { ws.terminate(); } catch { /* gone */ }
+          }
+        },
+      });
+    });
   });
 }
 

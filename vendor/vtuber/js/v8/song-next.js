@@ -36,7 +36,7 @@
   /** 2-4 of them at random, never two songs of one artist (a fair vote between ARTISTS). null when fewer than 2 artists. */
   function pick(cands, rnd = Math.random, max = 4) {
     const byArtist = new Map();
-    for (const c of clean(cands)) { const k = c.artist.toLowerCase(); if (!byArtist.has(k)) byArtist.set(k, []); byArtist.get(k).push(c); }
+    for (const c of clean(cands)) { const k = c.artist === 'An artist' ? c.id : c.artist.toLowerCase(); if (!byArtist.has(k)) byArtist.set(k, []); byArtist.get(k).push(c); }
     const artists = [...byArtist.values()];
     if (artists.length < 2) return null;
     for (let i = artists.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [artists[i], artists[j]] = [artists[j], artists[i]]; }

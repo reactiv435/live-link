@@ -21,6 +21,7 @@
 //     shrug: [l, r],        0..1
 //     arms: { l: null | { wrist: [x,y,z], elbow: [x,y,z] | null, conf, src: 'hand' | 'pose' | 'edge' }, r: ... }
 //                           origin = that side's shoulder. `elbow` is null when his elbow is not reliably in the picture.
+//                           07/15: optional shoulder [x,y] is this origin relative to the shoulder midpoint, in head's frame.
 //                           V7: src 'edge' = a hand that is only partly in the picture, at its bottom or side edge (fingers
 //                           poking in, the wrist below the picture), or a wrist the pose model half sees right at the bottom
 //                           edge. The place is rougher than a whole hand's (the avatar follows it more softly) and there is
@@ -41,7 +42,9 @@
 //   * "Seen on two checks running" is counted in RUNS of the hand model, not in milliseconds: on a busy PC the body is
 //     checked 4 to 8 times a second and a rule in ms would never confirm a hand. `hands: null` = the hand model was not
 //     run for this frame (the tracker's load gate): no news, neither "a hand" nor "no hand".
-//   * An arm never STARTS from the pose model's wrist alone. The pose wrist drives an arm only where the hand model
+//   * In a portrait an arm never STARTS from the pose model's wrist alone. A verified full-length subject can
+//     supply visible elbows and wrists from a floor-locked body even when fingertips are too small to resolve.
+//     In a portrait, the pose wrist drives an arm only where the hand model
 //     also sees a hand at that wrist (two runs running for a new arm); after such evidence it may carry the arm on
 //     while it stays sure and moves on smoothly from where the arm was (2 s at most). With his hands out of view the
 //     pose model still reports wrists at 0.8+, jumping about: those never raise an arm.
@@ -164,6 +167,9 @@
     edgeWrist: 0.7, edgeWristVis: 0.3,   // ...or on confirmFrames when the pose model half sees that arm's wrist within this of it
     edgeShape: 10,         // with this many points inside the fingers are passed on as well (no named pose); with fewer, no hand shape
     edgeOut: 0.3,          // an edge wrist is never placed farther outside the picture than this (shoulder widths)
+    // BODY2 (phone only): how much of the face's size / place change moves the shoulders the arms are measured from
+    // (1 = all of it, the old way), and how slowly his resting face frame follows him (seconds).
+    phoneSteady: true, phoneFollow: [0.5, 0.5], phoneBaseS: 6, phoneMoveS: 40,
     // a wrist the pose model sees in the bottom band of the picture with no hand model detection at all. It must be
     // seen at edgePoseVis or more for edgePoseFrames checks running (0.27 s at full rate) and move smoothly (poseJump).
     // Measured as qualifying frames: cropped clips with his hand really up under the picture 526 kept of 919, cropped
@@ -177,6 +183,8 @@
   function create(options) {
     const P = Object.assign({}, DEFAULTS, options || {});
     let mirror = !!(options && options.mirror);
+    // Only native 07 / 15 consume contact, opposition and per-joint measurements.
+    let nativeHands = false;
     const debug = {};
     let S;
     const sideState = () => ({
@@ -184,6 +192,7 @@
       palm: new Euro3(P.fPalm[0], P.fPalm[1]), dir: new Euro3(P.fPalm[0], P.fPalm[1]), curl: [0, 1, 2, 3, 4].map(() => new OneEuro(P.fCurl[0], P.fCurl[1])),
       shrug: new OneEuro(P.fShrug[0], P.fShrug[1]), shrugBase: new Baseline(P.baselineS, 1.0), shrugPic: new Baseline(P.baselineS, 1.0),
       prev: null, prevT: -1e9, pose: null, cand: null, candN: 0, streak: 0, lastHandT: null, lastHandRun: -9, outT: null,
+      cached: null, known: null, joints: null,
       supStreak: 0, lastSupT: -1e9, lastSupRun: -9, evT: null, armT: null, armPx: null, epN: 0, epT: -1e9, epPx: null,
     });
     function reset() {
@@ -193,32 +202,164 @@
         L: sideState(), R: sideState(),
         tilt: new OneEuro(P.fTilt[0], P.fTilt[1]), twist: new OneEuro(P.fTwist[0], P.fTwist[1]), leanX: new OneEuro(P.fLean[0], P.fLean[1]), leanZ: new OneEuro(P.fLean[0] * 0.6, P.fLean[1]),
         head: new Euro3(P.fHead[0], P.fHead[1]),
+        shoulder: new Euro3(P.fWristHand[0], P.fWristHand[1]),
         bTilt: new Baseline(P.baselineS), bTwist: new Baseline(P.baselineS), bMid: new Baseline(P.baselineS), bUnit: new Baseline(P.baselineS), bHeadW: new Baseline(P.baselineS, 1.0),
         votes: { Left: { L: 1, R: 0 }, Right: { L: 0, R: 1 } },     // MediaPipe's label -> which arm it really was (learned from positions)
         dtAvg: null,                    // the usual time between two body checks (ms)
+        handAt: -Infinity, phoneLabels: 0, phoneVotes: 0, phonePair: null,
         runN: 0,                        // runs of the hand model so far
-        collapsed: false, lowT: null, lowRef: 0,
+        collapsed: false, lowT: null, lowRef: 0, wide: null,
         over: false, overT: -1e9, ofStreak: 0, ofT: -1e9, ofRun: -9,
       };
     }
     reset();
+
+    /** BODY2: the phone's resting face frame (slow), and the frame the arms are measured in (see phoneFollow). */
+    function steadyFrame(f, tMs, W, H) {
+      let b = S.pf;
+      if (b && (b.W !== W || b.H !== H || !(tMs - b.seen < 4000) || tMs < b.t - 1)) b = S.pf = null;
+      if (!f) return b ? { x: b.x, y: b.y, width: b.w } : null;
+      if (!b) { b = S.pf = { W, H, x: f.x, y: f.y, w: f.width, t: tMs, seen: tMs, age: 0 }; }
+      else {
+        const dt = clamp((tMs - b.t) / 1000, 0, 0.5);
+        // A lean (the face clearly nearer / farther / off its resting place) is not a new resting place: hold the
+        // baseline still so a lean held 20 s looks like a short one and sitting up is instant. Only a change that
+        // lasts phoneMoveS (he moved the chair or the phone) is taken as the new rest, at the normal rate.
+        const devOf = (r) => Math.max(Math.abs(Math.log(Math.max(1e-3, f.width / r.w))) / 0.12, Math.hypot(f.x - r.x, f.y - r.y) / (0.3 * r.w));
+        const dev = devOf(b);
+        const off0 = b.off || 0;
+        // A hand that stayed at its old image position through a long
+        // lean is evidence the chair and phone have not moved together.
+        // Only fresh tracked hands count. A chair move without that anchor
+        // still recenters, and explicit recalibration clears these samples.
+        let planted = false;
+        for (const side of ['L','R']) {
+          const a = S[side], p = a.armPx;
+          if (!p || a.wristSrc !== 'hand' || tMs - a.armT < 0 || tMs - a.armT > 250) continue;
+          if (dev <= .35 && b.age > 1.2) b[side] = p;
+          else if (b[side] && Math.hypot(p[0] - b[side][0], p[1] - b[side][1]) < .20 * b.w) planted = true;
+        }
+        b.off = dev > .35 && (!planted || off0 >= P.phoneMoveS) ? off0 + dt : 0;
+        if (off0 < P.phoneMoveS && b.off >= P.phoneMoveS && b.home) b.prev = b.home;   // remember where he sat before the move
+        const hold = clamp((dev - 0.15) / 0.2, 0, 1) * (b.off < P.phoneMoveS ? 1 : 0);
+        // back at his usual place (or where he sat before a move): take it again at once (no seconds of creep)
+        const back = dev > 0.35 && [b.home, b.prev].find((r) => r && devOf(r) < 0.35);
+        if (back) { b.x = back.x; b.y = back.y; b.w = back.w; b.off = 0; }
+        const k = b.age < 1.2 ? 1 - Math.exp(-dt / 0.35) : (1 - hold) * (1 - Math.exp(-dt / P.phoneBaseS));
+        b.x += (f.x - b.x) * k; b.y += (f.y - b.y) * k; b.w += (f.width - b.w) * k; b.age += dt; b.t = tMs; b.seen = tMs;
+        if (dev <= .35 && b.age > 1.2) b.home = { x: b.x, y: b.y, w: b.w };   // his usual (settled) place
+      }
+      const [fs, fp] = P.phoneFollow;
+      return { x: b.x + fp * (f.x - b.x), y: b.y + fp * (f.y - b.y), width: b.w * Math.pow(Math.max(1e-3, f.width / b.w), fs) };
+    }
+    function resetDistance(){
+      // Keep the host's tilt, deliberate turns and hand confirmations.
+      // These channels alone depend on where the camera is in the room.
+      S.pf = S.phonePair = null;
+      S.bUnit.reset(); S.bMid.reset(); S.bHeadW.reset(); S.shoulder.reset();
+      for(const side of ['L','R']){
+        S[side].shrugPic.reset(); S[side].shrugBase.reset();
+      }
+      S.lowT=null; S.collapsed=false; S.wide=null;
+    }
+
+    // Winding of the wrist and knuckles in measured 3D. A palm seen
+    // edge-on or only partly in frame cannot settle a side disagreement.
+    function palmWinding(c) {
+      const o=c.world[0], i=c.world[5], p=c.world[17];
+      const a=[i.x-o.x,i.y-o.y,i.z-o.z], b=[p.x-o.x,p.y-o.y,p.z-o.z];
+      const n=cross(a,b), area=len(n);
+      return area>.0003 && Math.abs(n[2])>.55*area ? Math.sign(n[2]) : 0;
+    }
+
+    // A pair can disappear below the crop and come back folded across the
+    // chest. Keep a brief reference from independently observed spread hands.
+    // Labels alone can flap. Palm winding alone reverses when palms turn over.
+    const completePalm=c=>!c.approximate&&!c.edge&&c.score>=.8&&
+      (c.label==='Left'||c.label==='Right')&&c.pts.every(p=>p.x>.012&&p.x<.988&&p.y>.012&&p.y<.988);
+    function phoneReturn(a,b,first,spreadPair,frame,at) {
+      const old=S.phonePair;
+      const labels=a.label==='Left'?1:-1;
+      const clear=a.label!==b.label&&completePalm(a)&&completePalm(b);
+      const winding=clear?palmWinding(a):0;
+      const pair=winding&&winding===-palmWinding(b)?winding:0;
+      // A momentary label reversal before loss must not rewrite the reference.
+      if(old?.count>=3&&!first&&!old.crossed&&labels!==old.labels&&S.phoneVotes<3)return null;
+      if(old?.count>=3&&(first||old.crossed)){
+        const flipped=labels!==old.labels;
+        const opposite=old.winding&&pair&&pair!==old.winding;
+        if(clear&&opposite&&flipped){
+          // Wait for a second independent observation before moving either
+          // arm. Never count a replay or a one-frame change in both labels.
+          if(first&&!(Number.isFinite(old.pending)&&at>old.pending&&at-old.pending<=220)){
+            old.pending=at;
+            return 'wait';
+          }
+          old.pending=null;old.disputed=false;old.crossed=true;old.at=at;
+          return 'crossed';
+        }
+        old.pending=null;
+        if(!clear||opposite||flipped){
+          // An unresolved pair does not refresh an absent hand. Keep the
+          // disagreement only while the conflicting detections continue.
+          if(clear)old.at=at;
+          return 'wait';
+        }
+        old.crossed=false;
+        spreadPair=true;
+      }
+      if(spreadPair&&clear){
+        const same=old&&old.labels===labels&&old.winding===pair&&at-old.at<=220;
+        S.phonePair={labels,winding:pair,at,count:same?Math.min(3,old.count+1):1,
+          x:frame.x,y:frame.y,width:frame.width,w:frame.w,h:frame.h};
+        return 'spread';
+      }
+      return null;
+    }
 
     function handFeatures(lm, world, side) {
       // world points: x right, y DOWN, z AWAY from the camera -> x right, y up, z toward the camera
       const w = (i) => [world[i].x, -world[i].y, -world[i].z];
       const p0 = w(0), v5 = sub(w(5), p0), v17 = sub(w(17), p0), v9 = sub(w(9), p0);
       const dir = norm(v9);
-      let palm = norm(cross(v5, v17));          // right hand: the palm faces this way
+      const area = cross(v5, v17);
+      let palm = norm(area);          // right hand: the palm faces this way
       if (side === 'L') palm = [-palm[0], -palm[1], -palm[2]];
-      const curl = [];
+      // Resolve flexion separately from spread on the two fitted hands.
+      // Positive splay is always toward the thumb, also after mirroring.
+      // These measurements decorate the render. They never feed labelOf.
+      const crossHand=cross(palm,dir);
+      const solve=nativeHands&&len(v9)>1e-5&&len(area)>1e-8&&len(crossHand)>.82;
+      const across=solve?norm(crossHand):null;
+      const sign=solve&&dot(across,sub(v5,v17))<0?-1:1;
+      const normal=solve?norm(cross(dir,across)):null;
+      const curl=[],joints=solve?[]:null,fan=solve?[]:null;
       for (let f = 0; f < 5; f++) {
         const c = FINGERS[f], a = w(c[0]), b = w(c[1]), d = w(c[2]), e = w(c[3]);
-        if (f === 0) curl.push(clamp((angle(sub(b, a), sub(d, b)) + angle(sub(d, b), sub(e, d)) - 25) / 70, 0, 1));
-        else curl.push(clamp((angle(sub(a, p0), sub(b, a)) + angle(sub(b, a), sub(d, b)) + angle(sub(d, b), sub(e, d)) - 35) / 190, 0, 1));
+        const base=sub(b,a),middle=sub(d,b),end=sub(e,d);
+        const mid=angle(base,middle),tip=angle(middle,end);
+        if (f === 0) curl.push(clamp((mid+tip-25)/70,0,1));
+        else curl.push(clamp((angle(sub(a,p0),base)+mid+tip-35)/190,0,1));
+        if(!solve)continue;
+        if(!f){
+          // The thumb's base opposes the palm, not a fifth knuckle in line.
+          joints.push(curl[0],clamp((mid-11)/40,0,1),clamp((tip-7)/38,0,1));
+          continue;
+        }
+        const proximal=norm(base);
+        const front=dot(dir,proximal),sideways=sign*dot(across,proximal);
+        const flex=DEG*Math.atan2(dot(normal,proximal),Math.hypot(front,sideways));
+        joints.push(clamp((flex-4)/67,0,1),clamp((mid-5)/86,0,1),clamp((tip-4)/54,0,1));
+        // Don't infer which way the fingers fan when aiming into the palm.
+        const visible=clamp((front-.22)/.42,0,1);
+        fan.push(clamp(DEG*Math.atan2(sideways,Math.max(front,.22))/32,-1,1)*visible);
       }
+      if(solve)joints.push(...fan);
       // thumb held away from the hand (for "thumb"): its tip far from the index knuckle, in palm lengths
       const thumbOut = len(sub(w(4), w(5))) / (len(v9) || 1);
-      return { dir, palm, curl, thumbOut };
+      // Wrist, index and pinky nearly collinear. Their normal can flip
+      // on a one-pixel shift when a phone sends only image landmarks.
+      return { dir, palm, curl, thumbOut, joints, weakRoll: len(area) < .10 * dot(v9, v9) };
     }
     function labelOf(curl, thumbOut) {
       const [t, i, m, r, p] = curl;
@@ -241,14 +382,33 @@
         // the real time between body checks: 33 ms on a free PC, 130 to 250 ms on a busy one
         if (gap > 0 && gap <= 1000) S.dtAvg = S.dtAvg === null ? clamp(gap, 10, 500) : S.dtAvg + 0.3 * (clamp(gap, 10, 500) - S.dtAvg);
         // a pause: nothing that was "running" before it is still running after it
-        if (gap > 1000) { for (const k of ['L', 'R']) { const st = S[k]; st.streak = 0; st.supStreak = 0; st.armT = null; st.evT = null; st.lastHandT = null; } S.ofStreak = 0; S.over = false; }
+        if (gap > 1000) {
+          S.phonePair=null;
+          for (const k of ['L', 'R']) {
+            const st = S[k];
+            st.streak = st.supStreak = 0; st.armT = st.evT = st.lastHandT = null;
+            if (nativeHands) {
+              st.outT = st.cached = st.known = st.pose = st.cand = null; st.candN = 0;
+              st.lastSupT = st.prevT = -1e9;
+            }
+          }
+          S.ofStreak = 0; S.over = false;
+        }
       }
       const dt = S.t === null ? 1 / 30 : clamp((tMs - S.t) / 1000, 0.001, 0.25);
       S.t = tMs;
-      const poseRes = input && input.pose, handRes = input && input.hands;
-      // `hands: null` = the hand model was not run for this frame (the tracker runs it less often on a busy PC)
-      const handRan = !!handRes;
-      if (handRan) S.runN++;
+      const poseRes = input && input.pose, result = input && input.hands;
+      // The fast hand worker runs independently of Pose. An unchanged capture
+      // is still the same measurement, even if a new pose has arrived. Never
+      // vote twice, reassign it to the other arm, advance its curl filters, or
+      // turn one ghost detection into a confirmed hand. An actual zero-hand
+      // result is a new observation. Null means the detector did not run.
+      const handAt = nativeHands && Number.isFinite(input?.handAt) ? input.handAt : tMs;
+      const aligned = !nativeHands || Math.abs(tMs - handAt) <= 180;
+      const replay = nativeHands && !!result && aligned && handAt === S.handAt;
+      const handRan = !!result && aligned && (!nativeHands || handAt > S.handAt);
+      const handRes = handRan ? result : null;
+      if (handRan) { S.runN++; S.handAt = handAt; }
       const dtB = S.dtAvg === null ? 33 : S.dtAvg;
       const gapOk = Math.max(P.confirmGapMs, 2.5 * dtB);      // "a moment ago", in the body's own rhythm
       const lm = poseRes && poseRes.landmarks && poseRes.landmarks[0] || null;
@@ -256,6 +416,27 @@
       const px = (p) => [p.x * W, p.y * H];
       const vis = (i) => (lm[i].visibility == null ? 1 : lm[i].visibility);
       const d2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      // Phone v1 has no shoulder or elbow observations. Keep the measured
+      // hand stream independent of Pose and give the native IK solver a
+      // shoulder-relative target in the same units as its desktop input.
+      // This frame is local to the phone. A missing desktop skeleton never
+      // opts into it and it cannot supply legs or trigger a body calibration.
+      const handset = nativeHands && input?.phone === true && W > 1 && H > 1;
+      const frame = handset && input.armFrame;
+      const framed = !!frame && frame.w === W && frame.h === H &&
+        Number.isFinite(frame.x+frame.y+frame.width) && frame.width > 0 &&
+        tMs - frame.at >= -155 && tMs - frame.at <= 540;
+      const scoreOnly = handset && Number.isFinite(input.scoreOnlyAt) &&
+        tMs-input.scoreOnlyAt>=-125 && tMs-input.scoreOnlyAt<220;
+      // BODY2 (Dec 19 playtest: "as I move closer and farther the arms go crazy"): the phone's shoulders are placed from
+      // his FACE. Taken frame by frame, a lean toward the lens grew the span and pulled the shoulders down onto still
+      // hands (wrist -0.93 -> -0.27 shoulder widths for a 22 degree lean): the arms rose. The shoulders now follow the
+      // face only partly (phoneFollow = [scale, place]) around his slow resting frame (phoneBaseS), and keep that
+      // resting frame through a short face loss instead of jumping to a fixed guess. phoneSteady:false = as before.
+      const steady = handset && P.phoneSteady ? steadyFrame(framed ? frame : null, tMs, W, H) : null;
+      const phoneSpan = handset ? clamp(steady ? steady.width*2.32 : framed ? frame.width*2.32 : Math.min(.66*W,.48*H),
+        .16*Math.min(W,H),1.6*Math.min(W,H)) : 0;
+      const phoneX = steady ? steady.x : framed ? frame.x : .5*W, phoneY = steady ? steady.y : framed ? frame.y : .35*H;
 
       // ---------------------------------------------------------------- the body frame (un-mirrored picture, his own L / R)
       let bodyOk = !!(lm && lm.length >= 25 && vis(11) >= P.shoulderVis && vis(12) >= P.shoulderVis);
@@ -277,6 +458,22 @@
       let tiltRaw = 0;
       if (bodyOk) {
         tiltRaw = Math.atan2(sL[1] - sR[1], sL[0] - sR[0]) * DEG;          // + = picture-right shoulder (his left) lower = clockwise
+        // A desk calibration must not suppress arms for five seconds
+        // when the performer steps back to dance. Require the same frame's
+        // verified legs, a believable shoulder projection at their distance
+        // and two distinct, stable observations. One squeezed shoulder or
+        // an unobserved foot can never lift the ordinary close-up guard.
+        const scale = nativeHands && input?.fullBodyScale;
+        const ratio = scale > 0 ? unit / (swWorld * scale) : 0;
+        const candidate = ratio >= .68 && ratio <= 1.44 && S.bUnit.b > 0 &&
+          unit < .79 * S.bUnit.b && Math.abs(tiltRaw) < P.tiltGarbage &&
+          Math.abs(twistRaw) < 54 && inPic(lm[11],.012) && inPic(lm[12],.012);
+        if (candidate) {
+          const old = S.wide;
+          if (old && tMs > old.at && tMs-old.at <= clamp(3*dtB,160,355) &&
+              Math.abs(unit/old.unit-1) < .16 && Math.abs(scale/old.scale-1) < .16) resetDistance();
+          else if (!old || tMs > old.at) S.wide = { at:tMs, unit, scale };
+        } else S.wide = null;
         const base = S.bUnit.b;
         let bad = Math.abs(tiltRaw) > P.tiltGarbage;
         if (!bad && base !== null && S.bUnit.age >= 1) bad = unit < P.collapse[S.collapsed ? 1 : 0] * base;
@@ -294,6 +491,35 @@
         if (bad) { bodyOk = false; unit = base || 0; }      // hands are still measured against his usual shoulder width
       }
 
+      if (!bodyOk && (!lm || !input?.fullBodyScale)) S.wide=null;
+      // An unreliable skeleton must not erase valid phone wrists.
+      const phone = handset && !bodyOk;
+      if (phone) unit=0;
+      // In compact phone mode the saved camera frame can locate the
+      // shoulders without inventing a current head. A real frame, even
+      // the steady one carried through a brief loss, always wins.
+      const rest = phone && P.phoneSteady && !framed && input.armRest;
+      const calibrated = rest && rest.w === W && rest.h === H &&
+        Number.isFinite(rest.x+rest.y+rest.width+rest.at) && handAt-rest.at >= -125 && handAt-rest.at < 220 &&
+        rest.x > 0 && rest.x < W && rest.y > 0 && rest.y < H &&
+        rest.width*2.32 >= .16*Math.min(W,H) && rest.width*2.32 <= 1.6*Math.min(W,H);
+      const fitted = calibrated && !steady;
+      const armSpan = fitted ? rest.width*2.32 : phoneSpan;
+      // The wrist is relative to its own shoulder, but the ears are measured
+      // from the midpoint. Preserve the actual half-span for near-face IK.
+      // Use this Pose picture, before subtracting the host's resting tilt.
+      // Keep a single symmetric pair, filtered on the same clock as the wrist.
+      let shoulder = null;
+      if (nativeHands && bodyOk) {
+        const trust = inPic(lm[11], .01) && inPic(lm[12], .01) ? clamp(Math.min(
+          (Math.min(vis(11), vis(12)) - P.shoulderVis) / .25,
+          (P.tiltGarbage - Math.abs(tiltRaw)) / 16, (62 - Math.abs(twistRaw)) / 20
+        ), 0, 1) : 0;
+        const k = trust * trust * (3 - 2 * trust);
+        const dx = clamp((sL[0] - sR[0]) / (2 * unit), .28, .5);
+        const dy = clamp((sR[1] - sL[1]) / (2 * unit), -.23, .23);
+        shoulder = S.shoulder.filter([.5 + k * (dx - .5), k * dy, 0], tMs);
+      } else if (nativeHands) S.shoulder.reset();
       // ---------------------------------------------------------------- hands: which arm is each one on
       const cands = [];
       const dets = [];        // every detection of the hand model that has the size of a hand: also those that cannot drive an arm
@@ -338,7 +564,17 @@
         }
         const det = { k, pts, cand: null, out: false };
         dets.push(det);
-        if (!hw[k] || hw[k].length < 21) continue;
+        // Older phones can omit world points. In that case image z, like
+        // image x, is in picture widths. Use the observed proportions for
+        // finger bending, but never call this a verified contact for effects.
+        let world = hw[k], approximate = false;
+        if (!world || world.length < 21) {
+          if (!phone) continue;
+          approximate = true;
+          world = pts.map(p=>({x:p.x,y:p.y*H/W,z:p.z || 0}));
+        }
+        if (phone && (Math.max(d2(wrist,mid),d2(px(pts[5]),px(pts[17]))) < .045*phoneSpan ||
+          Math.hypot(world[9].x-world[0].x,world[9].y-world[0].y,world[9].z-world[0].z)<1e-5)) continue;
         let inside = 0, cx = 0, cy = 0, above = 0;
         for (const p of pts) { if (inPic(p, 0)) inside++; else if (p.y < RG[1]) above++; cx += p.x * W; cy += p.y * H; }
         // V7: a hand half out of the picture at its bottom or side edge is still his hand (see `edgeHands` in the tuning)
@@ -348,7 +584,7 @@
         // cen = the middle of the 21 points; len = wrist to middle knuckle to middle fingertip
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
         for (const p of pts) { const x = p.x * W, y = p.y * H; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-        det.cand = { k, wrist, mid, cen: [cx / 21, cy / 21], len: d2(wrist, mid) + d2(mid, px(pts[12])), box: [x0, y0, x1, y1], label: cat ? cat.categoryName : null, score: cat && cat.score != null ? cat.score : 0.5, pts, world: hw[k], det, twinOf: null, edge: edgeHand, inside };
+        det.cand = { k, wrist, mid, cen: [cx / 21, cy / 21], len: d2(wrist, mid) + d2(mid, px(pts[12])), box: [x0, y0, x1, y1], label: cat ? cat.categoryName : null, score: cat && cat.score != null ? cat.score : 0.5, pts, world, approximate, det, twinOf: null, edge: edgeHand, inside };
         cands.push(det.cand);
       }
       // The same hand found twice: keep one. It happens when a hand is blurred or half out of the picture (two
@@ -356,7 +592,7 @@
       // large hand AND a smaller one inside it, often with different labels. The second copy must never become the
       // OTHER arm's hand (three of three drinks sent the wrong hand to the mouth).
       {
-        const ref0 = unit || 0.3 * W;
+        const ref0 = unit || (phone ? Math.min(.30*W,phoneSpan) : .30*W);
         // which copy is the hand: the one at a pose wrist the model is sure of, else the larger, else the surer
         const fit = (c) => { let f = 9; if (bodyOk) for (const wi of [15, 16]) if (vis(wi) >= 0.5) f = Math.min(f, d2(c.wrist, px(lm[wi])) / ref0); return f; };
         for (let a = 0; a < cands.length; a++) for (let b = a + 1; b < cands.length; b++) {
@@ -390,9 +626,98 @@
       const labelSide = (label) => { const v = S.votes[label]; if (!v) return null; return v.L >= v.R ? 'L' : 'R'; };
       const labelTrust = (label) => { const v = S.votes[label]; if (!v) return 0; const n = v.L + v.R; return Math.abs(v.L - v.R) / n; };
       const assign = { L: null, R: null };
-      const ref = unit || 0.5 * W;
+      const ref = unit || phoneSpan || 0.5 * W;
+      // A model's handedness is a hint, not the arm's identity. In the
+      // unmirrored picture the host's right shoulder starts on image left.
+      // Learn the phone's convention from a spread pair *before* a cross.
+      // Do not relearn it from crossed palms, a lone label or an occlusion.
+      const recent = s => S[s].prev && tMs-S[s].prevT < Math.min(285,gapOk);
+      // The phone's fingers and PC pose worker use independent clocks.
+      // A delayed pose can describe the previous beat, with wrists at the
+      // opposite heights. It still locates the shoulders, but must not veto
+      // or exchange newer high-confidence hand observations.
+      const lagPose=handset && bodyOk && Number.isFinite(input.poseAt) &&
+        Math.abs(handAt-input.poseAt)>55;
+      const midX=handset && bodyOk ? .5*(sL[0]+sR[0]) : phoneX;
+      let spreadPair=false,recoveredLeft=null,waitForPair=false;
+      // Use the actual wrist chain whenever available. A pose-only update
+      // between two phone observations cannot cast another vote.
+      const prior=S.phonePair, noWrists=!bodyOk||lagPose||
+        [15,16].every(i=>vis(i)<.5||!inPic(lm[i],.01));
+      const canCompare=handset&&framed&&noWrists;
+      if(prior&&(tMs-prior.at>1550||W!==prior.w||H!==prior.h||
+          handRan&&(!canCompare||Math.abs(Math.log(frame.width/prior.width))>.24||
+            Math.hypot(frame.x-prior.x,frame.y-prior.y)>.82*prior.width)))S.phonePair=null;
+      else if(prior&&handRan&&cands.length!==2)prior.pending=null;
+      if (handset && cands.length===2) {
+        const [a,b] = cands[0].wrist[0]<cands[1].wrist[0] ? cands : [cands[1],cands[0]];
+        const first = !recent('L') && !recent('R');
+        const spread = a.wrist[0]<midX-.16*ref && b.wrist[0]>midX+.16*ref;
+        // If two wrists are spread on their own sides in both pictures,
+        // a simultaneous up/down swap is not evidence that both arms
+        // crossed. Camera changes can also flip every classifier label.
+        // Reacquiring with folded arms must not teach the opposite hand
+        // convention. A fresh, visible chain on *both* sides can prove a
+        // crossing. Stale pose, uncertain elbows or near-touching wrists
+        // still use the ordinary continuity and spread checks.
+        const crossed=spread && bodyOk && Number.isFinite(input.poseAt) && !lagPose &&
+          [0,1].every(i=>{
+            const elbow=px(lm[13+i]), wrist=px(lm[15+i]);
+            return vis(13+i)>.7 && vis(15+i)>.75 &&
+              inPic(lm[13+i],.01) && inPic(lm[15+i],.01) &&
+              d2(elbow,i?sR:sL)<1.22*ref && d2(elbow,wrist)<1.22*ref &&
+              d2((i?b:a).wrist,wrist)<.14*ref;
+          });
+        spreadPair=spread && !crossed && (first || (recent('R') && recent('L') &&
+          S.R.prev[0]<midX-.12*ref && S.L.prev[0]>midX+.12*ref));
+        if(canCompare&&spread&&!crossed){
+          const result=phoneReturn(a,b,first,spreadPair,frame,handAt);
+          if(result==='crossed')recoveredLeft=a;
+          if(result==='wait'){waitForPair=true;S.phonePair.disputed=true;}
+          if(result)spreadPair=result==='spread';
+        }
+        if (spreadPair && a.label && b.label && a.label!==b.label && Math.min(a.score,b.score)>=.72) {
+          const next=a.label==='Left'?1:-1;
+          if (first || !S.phoneLabels || next===S.phoneLabels || ++S.phoneVotes>=4) {
+            S.phoneLabels=next; S.phoneVotes=0;
+          }
+        } else S.phoneVotes=0;
+      } else if (handset) S.phoneVotes=0;
+      // A solo return cannot resolve an earlier disagreement by proximity.
+      // A clear label on its own side may resume immediately. A single
+      // detection never extends the pair's lifetime, even if it persists.
+      let singleSide=null;
+      const pair=S.phonePair;
+      if(canCompare&&(pair?.crossed||pair?.disputed)&&cands.length===1){
+        const c=cands[0], right=(c.label==='Left')===(pair.labels>0);
+        const home=right?c.wrist[0]<midX-.16*ref:c.wrist[0]>midX+.16*ref;
+        const matches=pair.winding&&palmWinding(c)===(right?pair.winding:-pair.winding);
+        if(completePalm(c)&&(pair.disputed?home&&(!pair.winding||matches):matches)){
+          singleSide=right?'R':'L';
+        }else waitForPair=true;
+      }
+      const handPriority=!!recoveredLeft||!!singleSide||phone || lagPose || spreadPair;
       const cost = (c, side) => {
         let s = 0, n = 0;
+        if (handPriority) {
+          if(singleSide)return side===singleSide?0:1;
+          if(recoveredLeft)return (c===recoveredLeft)===(side==='L')?0:1;
+          const expected = S.phoneLabels && c.label ?
+            (c.label==='Left') === (S.phoneLabels>0) ? 'R':'L' : null;
+          const wrong = (side === 'R' ? 1 : -1) * (c.wrist[0]-midX)/ref;
+          const continuing = recent(side);
+          if (spreadPair) return wrong>0?1:0;
+          // Fast vertical movement and skipped frames are common while
+          // dancing. Preserve horizontal identity instead of rewarding
+          // a jump to the other arm at exactly the same height.
+          const prior=S[side].prev;
+          const dx=continuing ? (c.wrist[0]-prior[0])/ref : 0;
+          const dy=continuing ? (c.wrist[1]-prior[1])/ref : 0;
+          const follow=continuing ? Math.min(.59,Math.hypot(dx,.64*dy))+
+            .27*clamp((Math.abs(dx)-.15)/.46,0,1) : .29;
+          const label=expected && expected!==side ? .30*clamp((c.score-.56)/.36,0,1) : 0;
+          return follow + label + (continuing ? .12 : .65)*clamp(.5+wrong*2,0,1);
+        }
         if (bodyOk) {
           const wi = side === 'L' ? 15 : 16, ei = side === 'L' ? 13 : 14;
           const pw = px(lm[wi]), v = vis(wi);
@@ -410,7 +735,8 @@
       };
       // may this hand belong to this arm at all?
       const allowed = (c, side) => {
-        if (!bodyOk) return true;
+        if (waitForPair) return false;
+        if (!bodyOk || handPriority) return true;
         const st = S[side];
         if (st.prev && tMs - st.prevT < gapOk && d2(c.wrist, st.prev) / ref < P.stickGate) return true;
         const wi = side === 'L' ? 15 : 16;
@@ -433,10 +759,22 @@
         if (full(cands[best.a], 'L') < P.matchMax + P.stickiness) assign.L = cands[best.a];
         if (full(cands[best.b], 'R') < P.matchMax + P.stickiness) assign.R = cands[best.b];
       }
+      // Judge a crossing against the previous capture, before either arm
+      // updates its history. Keep the pose visible for two-handed actions.
+      if (nativeHands && (bodyOk || phone)) for (const side of ['L', 'R']) {
+        const c = assign[side]; if (!c) continue;
+        const other = side === 'L' ? 'R' : 'L', b = assign[other];
+        const near = b ? d2(c.wrist, b.wrist) / ref < .53 :
+          bodyOk && vis(15) > .38 && vis(16) > .38 && d2(px(lm[15]), px(lm[16])) / ref < .48;
+        if (near) {
+          const alt = full(c, other) - full(c, side) + (b ? full(b, side) - full(b, other) : 0);
+          c.ambiguous = alt < (b ? .25 : .135);
+        }
+      }
       // learn what MediaPipe's label means from clear cases (a hand right at one pose wrist and far from the other)
-      if (bodyOk) for (const side of ['L', 'R']) {
+      if (bodyOk && !lagPose) for (const side of ['L', 'R']) {
         const c = assign[side];
-        if (!c || !c.label || !S.votes[c.label]) continue;
+        if (!c || c.ambiguous || !c.label || !S.votes[c.label]) continue;
         const near = d2(c.wrist, px(lm[side === 'L' ? 15 : 16])) / ref, far = d2(c.wrist, px(lm[side === 'L' ? 16 : 15])) / ref;
         if (near < 0.3 && far > 0.7 && vis(side === 'L' ? 15 : 16) > 0.6) { const v = S.votes[c.label]; v[side] = Math.min(400, v[side] + 1); }
       }
@@ -445,16 +783,19 @@
       const sideOut = { L: { arm: null, hand: null }, R: { arm: null, hand: null } };
       for (const side of ['L', 'R']) {
         const st = S[side], o = sideOut[side];
-        let c = assign[side];
+        const reused = replay && bodyOk && st.cached?.at === handAt &&
+          st.cached.width === W && st.cached.height === H ? st.cached : null;
+        let c = reused ? reused.c : assign[side];
+        if (nativeHands && (handRan || !bodyOk || tMs - S.handAt > 180)) st.cached = null;
         const si = side === 'L' ? 11 : 12, ei = side === 'L' ? 13 : 14, wi = side === 'L' ? 15 : 16;
         // A hand that appears from nothing must be there on two checks running before it is believed: the hand model
         // now and then reports a "hand" for a single frame (a shirt print, the other hand seen twice). A hand that was
         // just there needs no second look. "Running" is counted in runs of the hand model: the previous run, whenever
         // that was (4 checks a second on a busy PC are 250 ms apart), or within 120 ms as before at full rate.
         if (handRan) {
-          const just = st.lastHandT != null && (tMs - st.lastHandT < P.confirmWithinMs || (st.lastHandRun === S.runN - 1 && tMs - st.lastHandT <= P.runGapMs));
-          if (c) { st.streak = just ? st.streak + 1 : 1; st.lastHandT = tMs; st.lastHandRun = S.runN; }
-          else if (st.lastHandT == null || tMs - st.lastHandT >= P.confirmWithinMs) st.streak = 0;
+          const just = st.lastHandT != null && (handAt - st.lastHandT < P.confirmWithinMs || (st.lastHandRun === S.runN - 1 && handAt - st.lastHandT <= P.runGapMs));
+          if (c) { st.streak = just ? st.streak + 1 : 1; st.lastHandT = handAt; st.lastHandRun = S.runN; }
+          else if (st.lastHandT == null || handAt - st.lastHandT >= P.confirmWithinMs) st.streak = 0;
         }
         let needRuns = P.confirmFrames;
         if (c && c.edge) {
@@ -462,27 +803,165 @@
           const near = bodyOk && vis(wi) >= P.edgeWristVis && d2(c.wrist, px(lm[wi])) <= P.edgeWrist * unit;
           if (!near) needRuns = P.edgeConfirm;
         }
-        if (c && (st.outT == null || tMs - st.outT > gapOk) && st.streak < needRuns) { st.prev = c.wrist; st.prevT = tMs; c = null; }
-        if (c) { st.outT = tMs; c.det.out = true; }
-        if (c) {
-          st.prev = c.wrist; st.prevT = tMs;
-          const f = handFeatures(c.pts, c.world, side);
-          const palm = norm(st.palm.filter(f.palm, tMs)), dir = norm(st.dir.filter(f.dir, tMs));
-          const curl = f.curl.map((v, i) => clamp(st.curl[i].filter(v, tMs), 0, 1));
-          const lab = c.edge ? null : labelOf(curl, f.thumbOut);      // V7: half a hand names no pose
-          if (lab === st.pose) { st.cand = null; st.candN = 0; }
-          else if (lab === st.cand) { if (++st.candN >= P.poseHoldFrames) { st.pose = lab; st.cand = null; st.candN = 0; } }
-          else { st.cand = lab; st.candN = 1; }
-          if (!c.edge || c.inside >= P.edgeShape) o.hand = { palm, dir, curl, pose: st.pose, conf: c.score, open: 1 - (curl[1] + curl[2] + curl[3] + curl[4]) / 4 };
+        if (c && !reused && (st.outT == null || tMs - st.outT > gapOk) && st.streak < needRuns) { if (!c.ambiguous) { st.prev = c.wrist; st.prevT = tMs; } c = null; }
+        if (reused) o.hand = reused.hand;
+        else if (c) {
+          st.outT = tMs; c.det.out = true;
+          if (nativeHands && c.ambiguous) {
+            // A meeting still has a reliable pair of points. Do not teach
+            // either side the other hand's roll, grip or handedness.
+            st.cand=null;st.candN=0;
+            const old=st.known;
+            if(old && handAt>=old.at && handAt-old.at<175 && !c.edge){
+              o.hand={...old,conf:Math.min(old.conf,c.score),ambiguous:true};
+            }
+          } else {
+            st.prev = c.wrist; st.prevT = tMs;
+            const f = handFeatures(c.pts, c.world, side);
+            const palm = norm(st.palm.filter(f.palm, handAt)), dir = norm(st.dir.filter(f.dir, handAt));
+            const curl = f.curl.map((v, i) => clamp(st.curl[i].filter(v, handAt), 0, 1));
+            const lab = c.edge ? null : labelOf(curl, f.thumbOut);      // V7: half a hand names no pose
+            if (lab === st.pose) { st.cand = null; st.candN = 0; }
+            else if (lab === st.cand) { if (++st.candN >= P.poseHoldFrames) { st.pose = lab; st.cand = null; st.candN = 0; } }
+            else { st.cand = lab; st.candN = 1; }
+            if (!c.edge || c.inside >= P.edgeShape) o.hand = { palm, dir, curl, pose: st.pose, conf: c.score, open: 1 - (curl[1] + curl[2] + curl[3] + curl[4]) / 4 };
+            if (nativeHands && o.hand) {
+              if (phone && c.approximate && f.weakRoll) o.hand.weakRoll = true;
+              o.hand.thumbOut=Math.round(clamp(f.thumbOut,0,2)*1000)/1000;
+              if(!c.edge&&c.score>=.62&&f.joints?.length===19&&f.joints.every(Number.isFinite)){
+                // Bends 0..100 then four signed spread angles in units of .32°.
+                // No landmarks leave this worker. Filter just once per exposure.
+                st.joints??=f.joints.map((_,i)=>i<15?new OneEuro(3.4,3.5):new OneEuro(2.1,2.8));
+                o.hand.joints=f.joints.map((x,i)=>Math.round(100*st.joints[i].filter(x,handAt)));
+              }
+            }
+          }
+          if (nativeHands && o.hand) {
+            // Same world-distance ratio and clear margin as js/v9/hand-gestures.js.
+            // A cropped or repeated hand can never be counted as a new whole hand.
+            const dist = (u, v) => Math.hypot(u.x - v.x, u.y - v.y, u.z - v.z);
+            const palmLength = dist(c.world[0], c.world[9]);
+            const gap = palmLength > 1e-5 ? dist(c.world[4], c.world[8]) / palmLength : NaN;
+            o.hand.at = Math.round(handAt * 10) / 10;
+            o.hand.whole = !c.edge && !c.approximate && (!phone || framed || (scoreOnly && c.score>=.78)) && Number.isFinite(gap) && c.pts.every(p => inPic(p, 0.012));
+            if (Number.isFinite(gap)) o.hand.gap = Math.round(gap * 1000) / 1000;
+            // The finger that draws: fingertip, palm and wrist in an upright phone picture, on a 360 by 640 stage. An
+            // avatar's arm cannot follow a finger in front of the face, so a spell is read here and only shown at the
+            // avatar's own fingertip. Three places, never the other landmarks.
+            if (phone && !c.ambiguous && H > W && W > 1) {
+              const at = (...q) => q.reduce((a, i) => [a[0] + c.pts[i].x / q.length, a[1] + c.pts[i].y / q.length], [0, 0]);
+              o.hand.pen = [at(8), at(0, 5, 9, 13, 17), at(0)].flatMap(([x, y]) => [Math.round((mirror ? 1 - x : x) * 3600) / 10, Math.round(y * 6400) / 10]);
+            }
+            // Cut by the side or the bottom, and what is seen of it points: the same rule as aimsAtEdge in
+            // js/v9/hand-gestures.js. Only a drawn spell asks. Everything else still needs a whole hand.
+            if (phone && framed && !o.hand.whole && !c.edge && !c.approximate && !c.ambiguous && c.score >= .62 && Number.isFinite(gap)) {
+              const seen = c.pts.map(p => inPic(p, .004)), all = (a, n) => seen.slice(a, a + n).every(Boolean);
+              const reach = (b) => dist(c.world[b], c.world[b + 3]) /
+                ((dist(c.world[b], c.world[b + 1]) + dist(c.world[b + 1], c.world[b + 2]) + dist(c.world[b + 2], c.world[b + 3])) || 1e-6);
+              const rest = [9, 13, 17].filter(b => all(b, 4)).map(reach);
+              if (all(5, 4) && (seen[9] || seen[17]) && rest.length && reach(5) > .86 && Math.max(...rest) < .74 && (!all(3, 2) || gap >= .22)) o.hand.aim = true;
+            }
+            // Some phones send all image joints without metric coordinates.
+            // Mark only evidence suitable for a projected Mochi pinch. It
+            // cannot certify a 3D pose, fire a power or calibrate a hand.
+            if (phone && c.approximate && !hw[c.k]?.length && !c.edge && !c.ambiguous &&
+                c.score >= .82 && c.score <= 1 && c.pts.length === 21 &&
+                (c.label === 'Left' || c.label === 'Right') &&
+                (scoreOnly || framed && Math.abs(frame.at-handAt) <= 225) &&
+                c.pts.every(p => inPic(p,.018) && Number.isFinite(p.x+p.y+p.z)) &&
+                cands.length === hl.length && cands.every(other => other===c ||
+                  other.label!==c.label && d2(c.wrist,other.wrist)>.55*phoneSpan)) {
+              const length=d2(c.wrist,c.mid), across=d2(px(c.pts[5]),px(c.pts[17]));
+              const straight=o.hand.curl.slice(2).every(bend => bend < .4);
+              if (straight && length>.09*phoneSpan && length<.70*phoneSpan &&
+                  across>.25*length && across<1.45*length && Number.isFinite(gap))
+                o.hand.guest2d=true;
+            }
+            if (bodyOk || phone) {
+              if (c.ambiguous) o.hand.ambiguous = true;
+              else if (o.hand.whole && c.score >= .62) st.known=o.hand;
+              if (bodyOk) st.cached = {at:handAt, width:W, height:H, c, hand:o.hand};
+            }
+          }
         } else {
-          st.palm.reset(); st.dir.reset(); st.curl.forEach((x) => x.reset()); st.pose = null; st.cand = null; st.candN = 0;
+          // A skipped hand check must not tear down the filter between two
+          // real samples. A fresh empty detection still clears it immediately.
+          if (!nativeHands || handRan || tMs - S.handAt > 250) {
+            st.known=null; st.palm.reset(); st.dir.reset(); st.curl.forEach((x) => x.reset()); st.joints=null; st.pose = null; st.cand = null; st.candN = 0;
+          }
           if (tMs - st.prevT > gapOk) st.prev = null;
+        }
+        if (phone && c && handRan && !c.ambiguous) {
+          const sign = side === 'L' ? 1 : -1, span = armSpan;
+          const sx = (fitted ? rest.x : phoneX) + sign*.5*span, sy = (fitted ? rest.y : phoneY) + .55*span;
+          // Perspective from palm scale. Match the same projected bones
+          // in both spaces so a turning palm does not look like a thrust.
+          let depth = .34;
+          if ((framed || steady) && !c.approximate && !c.edge) {
+            let pixels = 0, metres = 0;
+            // At the edges, a tipping palm changes apparent size even
+            // with a planted wrist. Track the part of each bone's image
+            // displacement correlated with its change in depth.
+            let zz=0,xx=0,uu=0,xz=0,yz=0,uz=0,vz=0;
+            for (const [i,j] of [[0,5],[0,9],[0,17],[5,17]]) {
+              const x=c.world[i].x-c.world[j].x,y=c.world[i].y-c.world[j].y,z=c.world[i].z-c.world[j].z;
+              const u=(c.pts[i].x-c.pts[j].x)*W,v=(c.pts[i].y-c.pts[j].y)*H;
+              xx+=x*x+y*y;uu+=u*u+v*v;zz+=z*z;
+              xz+=x*z;yz+=y*z;uz+=u*z;vz+=v*z;
+              pixels += Math.hypot(u,v);
+              metres += Math.hypot(x,y);
+            }
+            if (metres>.035 && pixels>4) {
+              // BODY2: palm size against the face as it is NOW (his own depth), not the steady frame, so a lean that
+              // carries the hand does not read as a push.
+              const faceSpan = framed ? clamp(frame.width*2.32,.16*Math.min(W,H),1.6*Math.min(W,H)) : span;
+              let ratio=pixels/metres;
+              if(zz>.0004){
+                // Project out that component in both spaces before
+                // comparing lengths. Degenerate projections use the
+                // original scale, as do small differences from it.
+                const m=xx-(xz*xz+yz*yz)/zz,p=uu-(uz*uz+vz*vz)/zz;
+                if(m>.0012&&p>16){
+                  const dz=(c.world[5].z+c.world[9].z+c.world[17].z)/3-c.world[0].z;
+                  // The knuckles can be closer than the wrist. Undo that
+                  // offset with a typical phone focal length in pixels,
+                  // bounded because the stream does not include intrinsics.
+                  const wrist=1/(Math.sqrt(m/p)-dz/(.68*Math.max(W,H)));
+                  if (wrist > 0 && Number.isFinite(wrist)) {
+                    const confidence=clamp((zz-.0004)/.0016,0,1)*clamp((Math.abs(wrist/ratio-1)-.065)/.115,0,1);
+                    ratio+=(wrist-ratio)*confidence;
+                  }
+                }
+              }
+              const scale = clamp(ratio*.34/faceSpan, .62, 3);
+              depth = clamp(.34+1.16*(1-1/scale), .12, 1.12);
+              st.zSeen = depth; st.zSeenT = handAt;
+            }
+          }
+          // BODY2: a hand reaching toward the lens often touches the picture edge, where its size can't be read. It used
+          // to snap back to the resting depth (.34) there: the reach jerked backwards just before a Mochi pick-up. Hold
+          // the last measured depth for a moment, easing toward rest.
+          else if (P.phoneSteady && st.zSeen != null && Number.isFinite(handAt - st.zSeenT) && handAt >= st.zSeenT && handAt - st.zSeenT < 900) {
+            depth = clamp(.34 + (st.zSeen - .34) * (1 - (handAt - st.zSeenT) / 900), .12, 1.12);   // the same range as a measured depth
+          }
+          const x = clamp((c.wrist[0]-sx)/span,-1.58,1.58);
+          const y = clamp((sy-c.wrist[1])/span,-1.58,1.58);
+          const src = c.edge ? 'edge' : 'hand';
+          const w = st.wrist.filter([x,y,0],handAt);
+          const z = st.wz.filter(depth,handAt);
+          st.wristSrc = src; st.armT = handAt; st.armPx = c.wrist;
+          st.evT = handAt; st.lastWrist = w;
+          // The avatar's own two-bone solver chooses an outward elbow
+          // pole and respects its real limb lengths, reach and head limits.
+          o.arm = {wrist:[w[0],w[1],z],shoulder:[sign*.5,0],elbow:null,src,
+            conf:c.edge ? c.score*.6 : c.score};
+          continue;
         }
         // no body (not seen, or collapsed): no arm, and nothing of an arm carries over to when it is back
         if (!bodyOk) { st.wrist.reset(); st.wz.reset(); st.elbow.reset(); st.wristSrc = null; st.supStreak = 0; st.armT = null; st.evT = null; continue; }
         const sh = side === 'L' ? sL : sR;
         // the wrist: from the hand when one is matched (precise), else from the pose when it is clearly in the picture
-        let wp = null, src = null, conf = 0;
+        let wp = null, src = null, conf = 0, measuredWrist = false;
         if (c && c.edge) {
           // V7: an edge hand. Where the pose model clearly sees this wrist inside the picture, at the hand, that is the
           // better place (as before this round: `pose`); else the hand model's own guess for a wrist that is outside
@@ -490,8 +969,12 @@
           const p = lm[wi], pw = px(p), lim = P.edgeOut * unit;
           if (vis(wi) >= P.wristVis && inPic(p, P.edge) && d2(c.wrist, pw) <= P.edgeWrist * unit) { wp = pw; src = 'pose'; conf = vis(wi) * 0.6; }
           else { wp = [clamp(c.wrist[0], RG[0] * W - lim, RG[2] * W + lim), Math.min(c.wrist[1], RG[3] * H + lim)]; src = 'edge'; conf = c.score * 0.6; }
-          st.evT = tMs;
-        } else if (c) { wp = c.wrist; src = 'hand'; conf = c.score; st.evT = tMs; }
+          if (!reused) st.evT = tMs;
+        } else if (c) {
+          const tied=c.ambiguous && vis(wi)>=P.wristVis && inPic(lm[wi], P.edge) && d2(px(lm[wi]),c.wrist)<.4*unit;
+          wp=tied ? px(lm[wi]) : c.wrist;
+          src='hand';conf=c.score;if(!reused && !c.ambiguous)st.evT=tMs;
+        }
         else {
           // No hand matched to this arm. The pose model's wrist may stand in for it (his raised fist half out of the
           // picture, a hand too blurred to match), but never on its own word: with his hands in his lap it still
@@ -515,15 +998,29 @@
             }
           }
           if (handRan) {
-            const just = tMs - st.lastSupT < P.confirmWithinMs || (st.lastSupRun === S.runN - 1 && tMs - st.lastSupT <= P.runGapMs);
-            if (sup) { st.supStreak = just ? st.supStreak + 1 : 1; st.lastSupT = tMs; st.lastSupRun = S.runN; }
-            else if (tMs - st.lastSupT >= P.confirmWithinMs) st.supStreak = 0;
+            const just = handAt - st.lastSupT < P.confirmWithinMs || (st.lastSupRun === S.runN - 1 && handAt - st.lastSupT <= P.runGapMs);
+            if (sup) { st.supStreak = just ? st.supStreak + 1 : 1; st.lastSupT = handAt; st.lastSupRun = S.runN; }
+            else if (handAt - st.lastSupT >= P.confirmWithinMs) st.supStreak = 0;
           }
           const live = st.armT != null && tMs - st.armT <= gapOk;
           const evid = sup && (live || st.supStreak >= P.confirmFrames);
           const carry = !evid && live && st.evT != null && tMs - st.evT <= P.poseCarryMs
             && d2(pw, st.armPx) / unit <= P.poseJump[0] + P.poseJump[1] * (tMs - st.armT) / 1000;
-          if (sure && (evid || carry)) { wp = pw; src = 'pose'; conf = vis(wi) * 0.6; if (evid) st.evT = tMs; }
+          // At dancing distance a palm can be only a few pixels wide. A
+          // floor-locked, visible shoulder–elbow–wrist chain is enough to
+          // move an arm and its silk. It never supplies fingers or powers.
+          const chain = nativeHands && input.fullBodyScale>0 && vis(si)>.72 &&
+            inPic(p,P.edge) && inPic(lm[ei],.012) &&
+            d2(px(lm[ei]),pw)<1.32*unit && d2(px(lm[ei]),sh)<1.35*unit &&
+            Number.isFinite(input.poseAt) && Math.abs(tMs-input.poseAt)<160;
+          measuredWrist = chain && vis(wi)>.56 && vis(ei)>.44;
+          // An arm passing behind the other can lose confidence briefly.
+          // Follow only a continuous wrist, with no renewed contact time.
+          const passing = chain && carry && tMs-st.evT<235 && vis(wi)>.42 && vis(ei)>.31;
+          if (measuredWrist || passing || (sure && (evid || carry))) {
+            wp = pw; src = 'pose'; conf = vis(wi)*(measuredWrist ? .91 : .6);
+            if (evid || measuredWrist) st.evT = tMs;
+          }
           // V7: no hand model evidence at all, but the pose model half sees this wrist in the bottom band of the picture
           // (his hand is just under it), check after check, moving smoothly: an edge arm
           if (!wp && P.edgeHands) {
@@ -541,8 +1038,10 @@
         if (!wp) { st.wrist.reset(); st.wz.reset(); st.elbow.reset(); st.wristSrc = null; continue; }
         // depth: the pose model's own guess, and (with a hand) how big the hand looks against how big the shoulders look
         let z = 0, zn = 0;
-        if (wl && wl[wi] && wl[si]) { z += (1 - (c ? P.handDepth : 0)) * (-(wl[wi].z - wl[si].z) / swWorld); zn += 1 - (c ? P.handDepth : 0); }
-        if (c) {
+        const detached=handPriority && c && d2(c.wrist,px(lm[wi]))>.48*unit;
+        const handDepth=c && !c.ambiguous ? P.handDepth : 0;
+        if (!detached && wl && wl[wi] && wl[si]) { z += (1-handDepth)*(-(wl[wi].z-wl[si].z)/swWorld); zn += 1-handDepth; }
+        if (handDepth) {
           let a = 0, b = 0;
           for (const [i, j] of [[0, 5], [0, 17], [5, 17], [0, 9], [9, 13], [5, 9]]) {
             a += d2(px(c.pts[i]), px(c.pts[j]));
@@ -560,12 +1059,17 @@
         st.lastWrist = [wxy[0], wxy[1], 0];
         let elbow = null;
         const pe = lm[ei];
-        if (vis(ei) >= P.elbowVis && inPic(pe, P.elbowEdge)) {
+        if (!detached && vis(ei) >= P.elbowVis && inPic(pe, P.elbowEdge)) {
           const e = px(pe);
           const ez = wl && wl[ei] && wl[si] ? clamp(-(wl[ei].z - wl[si].z) / swWorld, -1, 1.2) : 0;
           elbow = st.elbow.filter([(e[0] - sh[0]) / unit, -(e[1] - sh[1]) / unit, ez], tMs);
         } else st.elbow.reset();
         o.arm = { wrist: [wxy[0], wxy[1], wz], elbow, conf, src };
+        if (measuredWrist) o.arm.poseAt=Math.round(input.poseAt*10)/10;
+        if (shoulder) {
+          const sign = side === 'L' ? 1 : -1;
+          o.arm.shoulder = [sign * shoulder[0], sign * shoulder[1]];
+        }
       }
 
       // ---------------------------------------------------------------- torso
@@ -603,6 +1107,13 @@
           shrug[side] = clamp(st.shrug.filter(clamp((cue - P.shrugDead) / P.shrugFull, 0, 1), tMs), 0, 1);
         }
         body = { tilt, twist, lean: [leanX, leanZ], shrug: [shrug.R, shrug.L], arms: { l: sideOut.R.arm, r: sideOut.L.arm }, head, sw: unit / W };
+      } else if (phone && (sideOut.R.arm || sideOut.L.arm)) {
+        const reach = a => a ? .27*clamp((a.wrist[1]-.08)/.76,0,1) : 0;
+        body = { tilt:0,twist:0,lean:[0,0],shrug:[reach(sideOut.R.arm),reach(sideOut.L.arm)],
+          arms:{l:sideOut.R.arm,r:sideOut.L.arm},sw:armSpan/W,
+          head:framed ? (steady ? [(frame.x-phoneX)/phoneSpan,(phoneY+.55*phoneSpan-frame.y)/phoneSpan,clamp(frame.width/phoneSpan,.29,.61)] :
+            [0,.55,clamp(frame.width/phoneSpan,.29,.61)]) : null,
+          ...(calibrated ? { fittedArms:true } : null) };
       }
       // ---------------------------------------------------------------- a hand over the lower face (for the face side)
       // Any detection that passed as a hand counts, also one refused as an arm driver (a second copy of one hand, a
@@ -611,27 +1122,39 @@
       if (handRan) {
         let over = false, sureNow = false;
         if (face) for (const d of dets) if (onFace(d.pts, P.overFace) >= P.overFaceMin) { over = true; if (d.out) sureNow = true; }
-        const just = tMs - S.ofT < P.confirmWithinMs || (S.ofRun === S.runN - 1 && tMs - S.ofT <= P.runGapMs);
-        if (over) { S.ofStreak = just ? S.ofStreak + 1 : 1; S.ofT = tMs; S.ofRun = S.runN; }
-        else if (tMs - S.ofT >= P.confirmWithinMs) S.ofStreak = 0;
+        const just = handAt - S.ofT < P.confirmWithinMs || (S.ofRun === S.runN - 1 && handAt - S.ofT <= P.runGapMs);
+        if (over) { S.ofStreak = just ? S.ofStreak + 1 : 1; S.ofT = handAt; S.ofRun = S.runN; }
+        else if (handAt - S.ofT >= P.confirmWithinMs) S.ofStreak = 0;
         S.over = over && (sureNow || S.ofStreak >= P.confirmFrames);
-        S.overT = tMs;
-      } else if (tMs - S.overT > gapOk) S.over = false;          // the hand model was not run: its last word stands for a moment
+        S.overT = handAt;
+      } else if (tMs - S.overT > (nativeHands ? 180 : gapOk)) S.over = false;          // the hand model was not run: its last word stands for a moment
       const hands = { l: sideOut.R.hand, r: sideOut.L.hand, overFace: S.over };
+      if (nativeHands) hands.observedAt = Math.abs(tMs - S.handAt) <= 180 ? Math.round(S.handAt * 10) / 10 : null;
       debug.unit = unit; debug.cands = cands.length; debug.dets = dets.length; debug.assign = { L: assign.L ? assign.L.k : null, R: assign.R ? assign.R.k : null }; debug.votes = S.votes;
       debug.rho = { L: sideOut.L.rho, R: sideOut.R.rho }; debug.collapsed = S.collapsed; debug.dtAvg = dtB;
+      // BODY2: the "Natural body" switch off (tracker window) also tells the avatar to use the old rest and lift
+      if (body && P.phoneSteady === false) body.nat = false;
       if (!mirror) return { body, hands };
       // ---------------------------------------------------------------- the mirror, once
       const fx = (v) => (v ? [-v[0], v[1], v[2]] : v);
-      const fa = (a) => (a ? { wrist: fx(a.wrist), elbow: fx(a.elbow), conf: a.conf, src: a.src } : null);
+      const fa = (a) => (a ? { wrist: fx(a.wrist), elbow: fx(a.elbow), conf: a.conf, src: a.src,
+        ...(a.shoulder ? { shoulder: [-a.shoulder[0], a.shoulder[1]] } : null),
+        ...(Number.isFinite(a.poseAt) ? {poseAt:a.poseAt} : null) } : null);
       const fh = (h) => (h ? Object.assign({}, h, { palm: fx(h.palm), dir: fx(h.dir) }) : null);
       return {
-        body: body && { tilt: -body.tilt, twist: -body.twist, lean: [-body.lean[0], body.lean[1]], shrug: [body.shrug[1], body.shrug[0]], arms: { l: fa(body.arms.r), r: fa(body.arms.l) }, head: body.head && [-body.head[0], body.head[1], body.head[2]], sw: body.sw },
-        hands: { l: fh(hands.r), r: fh(hands.l), overFace: hands.overFace },
+        body: body && { tilt: -body.tilt, twist: -body.twist, lean: [-body.lean[0], body.lean[1]], shrug: [body.shrug[1], body.shrug[0]], arms: { l: fa(body.arms.r), r: fa(body.arms.l) }, head: body.head && [-body.head[0], body.head[1], body.head[2]], sw: body.sw, ...(body.fittedArms ? { fittedArms:true } : null), ...(body.nat === false ? { nat: false } : null) },
+        hands: { ...hands, l: fh(hands.r), r: fh(hands.l), overFace: hands.overFace },
       };
     }
 
-    return { process, reset, setMirror(v) { mirror = !!v; }, get mirror() { return mirror; }, params: P, debug };
+    return { process, reset, resetDistance, setMirror(v) { if (mirror!==!!v) S.phonePair=null; mirror = !!v; },
+      setNativeHands(v) {
+        if (nativeHands === (v === true)) return;
+        S.phonePair=null;
+        nativeHands = v === true; S.handAt = -Infinity; S.L.cached = S.R.cached = S.L.known = S.R.known = null;
+        S.L.joints=S.R.joints=null; S.shoulder.reset();
+      },
+      get mirror() { return mirror; }, params: P, debug };
   }
 
   /** One frame of tmp/raw/<clip>.json -> the shape MediaPipe returns. */

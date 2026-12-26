@@ -1,0 +1,179 @@
+/* SHOW 3.1 STUDIO PERFORM (js/host28/studio-perform.js): GPT's Perform layout. The frame (rail, song header, transport) is the
+   Review board itself; the page rules of the Review frame are re-used by the script (style#spFrame, placed just above this
+   sheet). This sheet styles only the four pad groups, the More row, the More drawer and the footer cue strip.
+   Colour coded by job: dance = rose, worlds = teal, hand effects = blue, Mochi = amber. Rounded, padded, glassy. */
+
+/* pieces that exist only in the Studio layout */
+#rdLive:not([data-studio=on]) :is(.sp-head,.sp-extra,.sp-shade){display:none}
+#rdLive .mx-layout [data-layout=studio] svg{stroke:currentColor;fill:none}
+
+/* ---------- the monitor column: SHOW PREVIEW ---------- */
+#rdLive[data-page=perform][data-layout=studio] .rd-monitor .pp-score{display:flex;justify-content:space-between;margin:8px 2px 0;font-size:12px}
+#rdLive[data-page=perform][data-layout=studio] .rd-monitor .rvb-meter{display:none}
+#rdLive[data-page=perform][data-layout=studio] .rd-monitor [data-do=obs]{display:inline-flex}
+#rdLive[data-page=perform][data-layout=studio] .rd-monitor .rvb-quick button[aria-pressed=true]{border-color:#ff7288;color:#fff}
+/* SHOW 3.1 ONE-CLICK SOUND (#rdSoundOn, desk-instruments.js): under the portrait, beside Start portrait, in every layout. Sound = amber. */
+#rdLive .rd-monitor #rdSoundOn{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;margin:8px 0 0;padding:6px 14px;flex:none;border-radius:14px;
+  border:1px solid #ffbd6399;background:linear-gradient(#ffcf8a2e,#ff9f3a14),#1c1712;box-shadow:inset 0 1px 0 #ffffff30,0 6px 16px -10px #ffad4a;color:#ffe2b8;text-align:left;cursor:pointer}
+#rdLive .rd-monitor #rdSoundOn svg{width:20px;height:20px;flex:none;color:#ffbd63}
+#rdLive .rd-monitor #rdSoundOn span{display:flex;flex-direction:column;gap:2px;min-width:0}
+#rdLive .rd-monitor #rdSoundOn b{font:700 15px/1.1 'Chakra Petch',system-ui,sans-serif;letter-spacing:.02em}
+#rdLive .rd-monitor #rdSoundOn small{font-size:11px;color:#d9c3a3}
+#rdLive .rd-monitor #rdSoundOn:hover{border-color:#ffd18f;filter:brightness(1.08)}
+#rdLive .rd-monitor #rdSoundOn[data-on=true]{border-color:#63ddca;background:linear-gradient(#5ee6cd30,#1d6f6214),#111a18;color:#c9fff3;box-shadow:inset 0 -3px #63ddca,0 6px 16px -10px #5ee6cd}
+#rdLive .rd-monitor #rdSoundOn[data-on=true] svg{color:#6fe6d9}
+#rdLive .rd-monitor #rdSoundOn[data-on=true] small{color:#9fd9cc}
+#rdLive[data-page=review] .rd-monitor #rdSoundOn{display:none}
+
+/* ---------- the footer: Run my show + the six show cues, always on screen ---------- */
+#rdLive[data-studio=on] .rd-bottom>.bk-cues{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;margin:0;padding:0 0 0 10px;border:0;background:none;justify-content:flex-end}
+#rdLive[data-studio=on] .rd-bottom>.bk-cues>b{font:700 10px/1 'Chakra Petch',system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#a9a6b2;white-space:nowrap;margin-right:2px}
+#rdLive[data-studio=on] .rd-bottom>.bk-cues .bk-cue{flex:0 1 auto;min-width:0;min-height:34px;padding:0 10px;border-radius:10px;white-space:nowrap}
+#rdLive[data-studio=on][data-page=review] .rd-bottom>.bk-cues{display:none}
+#rdLive[data-studio=on]:not([data-page=perform]):not([data-page=review]) .rd-bottom>.bk-cues{display:none}
+
+/* ---------- the pad grid (slotted into the board; it is zoomed with the board, so sizes are the concept's px) ---------- */
+#rdLive #rvStudio{grid-column:1/-1;grid-row:1/-1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) 40px;gap:6px;min-height:0;min-width:0;height:100%;font:13px/1.25 'Segoe UI',system-ui,sans-serif;color:#f8f5f5}
+#rdLive #rvStudio .sp-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:10px;min-height:0}
+#rdLive #rvStudio .sp-group{--job:#ff6f8d;position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:10px 12px 12px;border-radius:14px;
+  border:1px solid color-mix(in srgb,var(--job) 22%,#34353e);background:linear-gradient(165deg,color-mix(in srgb,var(--job) 9%,#1d1e26),#14151b 58%);
+  box-shadow:inset 0 1px #ffffff1c,0 8px 22px #0006}
+#rdLive #rvStudio .sp-worlds{--job:#3fd8c4}
+#rdLive #rvStudio .sp-fx{--job:#56b4ff}
+#rdLive #rvStudio .sp-mochi{--job:#ffb85c}
+#rdLive #rvStudio .sp-group::before{content:'';position:absolute;left:14px;right:14px;top:0;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--job),transparent 70%);opacity:.9}
+/* the moved tiles lose their own tile chrome inside a group */
+#rdLive #rvStudio .sp-group>:is(.rd-tile,.pp-group){display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;gap:8px;overflow:visible;width:auto;height:auto;grid-area:auto}
+#rdLive #rvStudio .sp-group>:is(.rd-tile,.pp-group)::before,#rdLive #rvStudio .sp-group>:is(.rd-tile,.pp-group)::after{content:none}
+#rdLive #rvStudio .sp-group :is(h2,h3){display:flex;align-items:center;gap:10px;flex:none;margin:0;padding:0;min-height:26px;border:0;background:none;font:700 15px/1 'Chakra Petch',system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#fff}
+#rdLive #rvStudio .sp-group :is(h2,h3) small{font:600 10px/1 Consolas,'Cascadia Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:#a7a8b7;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#rdLive #rvStudio .sp-group h2 .rd-flat{margin-left:0;flex:none;min-height:26px;height:26px;padding:0 9px;border-radius:9px;font-size:11px}
+#rdLive #rvStudio .sp-mochi .pp-h-host{display:none}
+
+/* shared pad look: the three 6-pad groups use perform-pads' picture pad */
+#rdLive #rvStudio .pp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:8px;flex:1 1 auto;min-height:0}
+#rdLive #rvStudio .pp-pad{min-height:0;height:auto;padding:8px 8px 12px;border-radius:14px;gap:4px}
+#rdLive #rvStudio .pp-art svg{width:min(100%,104px);max-height:48px}
+#rdLive #rvStudio .pp-name{font:600 14px/1.15 'Segoe UI',system-ui,sans-serif;letter-spacing:0}
+#rdLive #rvStudio .pp-sec{font-size:10px}
+#rdLive #rvStudio .sp-mochi .pp-pad{--hue:#ffb85c}
+
+/* DANCE PADS: six fitted dances, the two host pads, Stop dance */
+#rdLive #rvStudio .sp-dance .rd-dance h2::after{content:'TOGGLE TO RELEASE';font:600 10px/1 Consolas,'Cascadia Mono',monospace;letter-spacing:.1em;color:#a7a8b7;white-space:nowrap}
+#rdLive #rvStudio .sp-dance .rd-dance h2 small{margin-left:0;color:#ffc2cf}
+#rdLive #rvStudio .sp-dance .rd-dance h2::after{margin-left:auto}
+#rdLive #rvStudio .sp-dance .rd-pads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:7px;flex:1 1 auto;min-height:0;margin:0;padding:0;height:auto}
+#rdLive #rvStudio .sp-dance .rd-pads>button{position:relative;min-width:0;min-height:0;height:auto;margin:0;border-radius:13px}
+#rdLive #rvStudio .sp-dance .rd-pads>.rd-pad{padding:6px 10px 8px}
+#rdLive #rvStudio .sp-dance .rd-pads>.rd-pad span{font:600 13px/1.1 'Segoe UI',system-ui,sans-serif}
+#rdLive #rvStudio .sp-dance .rd-pads>.pp-pad{--hue:#39d0c0;grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:center;justify-items:start;padding:4px 10px 6px;gap:8px}
+#rdLive #rvStudio .sp-dance .rd-pads>.pp-pad .pp-art{width:34px}
+#rdLive #rvStudio .sp-dance .rd-pads>.pp-pad .pp-art svg{max-height:30px;width:34px}
+#rdLive #rvStudio .sp-dance .rd-pads>[data-do=dance-stop]{display:flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;border:1px solid #ff6b7a66;background:linear-gradient(160deg,#3a1820,#1b1418);color:#ffd6dc;font:600 13px/1 'Segoe UI',system-ui,sans-serif;cursor:pointer}
+#rdLive #rvStudio .sp-dance .rd-pads>[data-do=dance-stop]:disabled{border-color:#ffffff14;background:#ffffff08;color:#8f8d98;cursor:default}
+#rdLive #rvStudio .sp-dance .rd-pads>[data-do=dance-stop] svg{width:16px;height:16px;flex:none}
+
+/* WORLDS: ON SCREEN / NEXT cards, transition select, Take */
+#rdLive #rvStudio .sp-worlds .rd-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex:1 1 auto;min-height:0;margin:0;padding:0;height:auto}
+#rdLive #rvStudio .sp-worlds .rd-place{position:relative;display:block;min-width:0;min-height:0;height:auto;padding:0;border-radius:13px;overflow:hidden;border:1px solid #ffffff26;background:#101116}
+#rdLive #rvStudio .sp-worlds .rd-place img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}
+#rdLive #rvStudio .sp-worlds .rd-place>span{position:absolute;left:0;right:0;bottom:0;padding:18px 9px 7px;text-align:left;background:linear-gradient(transparent,#000c);font:600 14px/1.15 'Segoe UI',system-ui,sans-serif;color:#fff}
+#rdLive #rvStudio .sp-worlds .rd-place>span small{display:block;font:600 9px/1.4 Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:#d7d5de}
+#rdLive #rvStudio .sp-worlds .rd-place>svg{display:none}
+#rdLive #rvStudio .sp-worlds .rd-place .pp-badge{top:6px;left:6px;right:auto;font-size:9px}
+#rdLive #rvStudio .sp-worlds .rd-place[data-pp-tag=on]{border-color:#3fd8c4;box-shadow:0 0 0 1px #3fd8c488,0 0 16px #3fd8c433}
+#rdLive #rvStudio .sp-worlds .rd-place[data-pp-tag=next]{border-color:#ffd24a;box-shadow:0 0 0 1px #ffd24a88,0 0 16px #ffd24a33}
+#rdLive #rvStudio .sp-worlds .pp-take{flex:none;margin:0;gap:8px;grid-template-columns:auto minmax(0,1fr) minmax(120px,auto)}
+#rdLive #rvStudio .sp-worlds .pp-take .pp-route{font-size:11px}
+#rdLive #rvStudio .sp-worlds .pp-take select{height:36px;border-radius:10px;font:500 14px 'Segoe UI',system-ui,sans-serif}
+#rdLive #rvStudio .sp-worlds .pp-take button{height:36px;border-radius:10px;font:600 14px 'Segoe UI',system-ui,sans-serif;letter-spacing:0}
+#rdLive #rvStudio .sp-worlds .pp-take p{font-size:11px}
+
+/* YOUR LOOK: what is on camera, and the five ways to change it */
+#rdLive #rvStudio .sp-look{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,minmax(0,1fr)) minmax(0,1.5fr);gap:8px;min-width:0;min-height:52px;padding:0;background:none;box-shadow:none}
+#rdLive #rvStudio .sp-look strong{display:flex;flex-direction:column;justify-content:center;gap:3px;min-width:0;padding-left:4px;font:700 max(16px,calc(13px/var(--k,1)))/1.1 'Chakra Petch',system-ui,sans-serif;color:#fff}
+#rdLive #rvStudio .sp-look small{font:600 max(13px,calc(12px/var(--k,1)))/1.15 'Segoe UI',system-ui,sans-serif;color:#ffd79a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rdLive #rvStudio .sp-look button{--job:#ff6f8d;min-width:0;min-height:0;padding:0 6px;border-radius:12px;border:1px solid color-mix(in srgb,var(--job) 60%,#34353e);background:linear-gradient(165deg,color-mix(in srgb,var(--job) 30%,#1d1e26),#17181f 80%);color:#fff;font:700 max(15px,calc(13px/var(--k,1)))/1.1 'Segoe UI',system-ui,sans-serif;cursor:pointer;box-shadow:inset 0 1px #ffffff24}
+#rdLive #rvStudio .sp-look button[hidden]{display:none}
+#rdLive #rvStudio .sp-look button::after,#rdLive #rvStudio .sp-look button i{content:none;display:none}
+#rdLive #rvStudio .sp-look [data-sp-open=masks]{--job:#ffb85c}
+#rdLive #rvStudio .sp-look [data-sp-open=hosts]{--job:#c9a2ff}
+#rdLive #rvStudio .sp-look [data-sp-open=worlds]{--job:#3fd8c4}
+#rdLive #rvStudio .sp-look [data-make-yours]{--job:#56b4ff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;white-space:nowrap}
+#rdLive #rvStudio .sp-look [data-make-yours] small{display:flex;align-items:center;gap:6px;max-width:100%}
+#rdLive #rvStudio .sp-look [data-make-yours] small span{overflow:hidden;text-overflow:ellipsis}
+#rdLive #rvStudio .sp-look [data-make-yours] small i{content:'';display:block;flex:none;width:1.5em;height:.85em;border-radius:.25em;background:linear-gradient(116deg,var(--ya) 0 55%,var(--yb) 55%);box-shadow:inset 0 0 0 1px #fff5}
+#rdLive #rvStudio .sp-look [data-make-yours][data-wait=yes] small i{display:none}
+#rdLive #rvStudio .sp-look button:is(:hover,[aria-pressed=true]){border-color:var(--job);filter:brightness(1.15)}
+/* the More row: one direct opener per bank and tray */
+/* At the board's .62 minimum zoom a 40px control stays at least 24px.
+   Use the existing gap and remove header-nav chrome, leaving the pads intact.
+   The top nav's 12px invisible hit extension would overlap both neighbours. */
+#rdLive #rvStudio .sp-more{display:flex;gap:5px;min-width:0;align-self:stretch;align-items:stretch;padding:0;background:none;box-shadow:none}
+#rdLive #rvStudio .sp-more button::after{content:none}
+#rdLive #rvStudio .sp-more button{--job:#b9bac8;flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;border-radius:10px;border:1px solid #3c3e4b;background:linear-gradient(180deg,#2b2c35,#1c1d25);color:#eceaf0;font:600 12.5px/1 'Segoe UI',system-ui,sans-serif;white-space:nowrap;overflow:hidden;cursor:pointer;box-shadow:inset 0 1px #ffffff14}
+#rdLive #rvStudio .sp-more button i{width:7px;height:7px;border-radius:50%;background:var(--job);flex:none;box-shadow:0 0 8px var(--job)}
+#rdLive #rvStudio .sp-more button span{overflow:hidden;text-overflow:ellipsis}
+#rdLive #rvStudio .sp-more button:hover{border-color:#8a8da0}
+#rdLive #rvStudio .sp-more button[aria-pressed=true]{border-color:var(--job);background:linear-gradient(180deg,color-mix(in srgb,var(--job) 26%,#23242c),#1c1d25);color:#fff}
+#rdLive #rvStudio .sp-more [data-sp-open=all]{--job:#ff5d7a;flex:1.25 1 0;border-color:#ff5d7a88;background:linear-gradient(180deg,#5a1d2b,#2a151b);font-weight:700}
+#rdLive #rvStudio .sp-more [data-sp-kind=shelf]{--job:#c9a2ff}
+#rdLive #rvStudio .sp-more [data-sp-open=hands]{--job:#56b4ff}
+#rdLive #rvStudio .sp-more [data-sp-open=look]{--job:#ff93d9}
+#rdLive #rvStudio .sp-more [data-sp-open=lights]{--job:#ffd24a}
+#rdLive #rvStudio .sp-more [data-sp-open=crowd]{--job:#ffb85c}
+#rdLive #rvStudio .sp-more [data-sp-open=show]{--job:#ff6f8d}
+#rdLive #rvStudio .sp-more [data-sp-open=boss]{--job:#ff5a3c}
+#rdLive #rvStudio .sp-more [data-sp-open=sounds]{--job:#67e2c4}
+#rdLive #rvStudio .sp-more [data-sp-open=mix]{--job:#8fd2ff}
+
+/* ---------- the More drawer: the whole classic deck, over the board, beside the preview ---------- */
+#rdLive[data-page=perform][data-layout=studio] .rd-deck{display:none}
+#rdLive[data-page=perform][data-layout=studio] .rd-book{position:relative}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .sp-shade{display:block;grid-column:1;grid-row:1;z-index:4;background:#05060acc;border-radius:inherit;backdrop-filter:blur(3px)}
+#rdLive[data-page=perform][data-layout=studio]:not([data-more=open]) .sp-shade{display:none}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck{display:grid;grid-column:1;grid-row:1;z-index:5;align-self:stretch;justify-self:stretch;min-width:0;min-height:0;margin:10px;padding:12px;gap:10px;
+  grid-template-columns:minmax(240px,.95fr) minmax(0,2.3fr) minmax(210px,.8fr);grid-template-rows:auto minmax(0,1fr);overflow:hidden;
+  border-radius:18px;border:1px solid #585b6c;background:linear-gradient(170deg,#23242dF2,#13141af7);box-shadow:0 24px 70px #000c,inset 0 1px #ffffff26;backdrop-filter:blur(16px)}
+#rdLive[data-studio=on] .sp-head{grid-column:1/-1;display:flex;align-items:center;gap:12px;min-width:0}
+#rdLive[data-studio=on] .sp-head b{font:700 15px/1 'Chakra Petch',system-ui,sans-serif;letter-spacing:.1em;color:#fff;white-space:nowrap}
+#rdLive[data-studio=on] .sp-head small{color:#a9a6b2;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}
+#rdLive[data-studio=on] .sp-head-keys{display:flex;gap:6px;flex:none}
+#rdLive[data-studio=on] .sp-head button{min-height:32px;padding:0 12px;border-radius:10px;border:1px solid #454856;background:linear-gradient(180deg,#32333c,#23242c);color:#f4f2f6;font:600 12.5px 'Segoe UI',system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+#rdLive[data-studio=on] .sp-head [data-sp-close]{border-color:#ff6b7a;background:linear-gradient(#e0193a,#a80f28);color:#fff}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck>:is(.rd-library,.rd-board,.sp-extra){grid-row:2;min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;grid-template-rows:none;grid-template-columns:none;max-height:none;height:auto}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck>.rd-library{grid-column:1}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck>.rd-board{grid-column:2}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck>.sp-extra{grid-column:3;padding:10px}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck>:is(.rd-library,.rd-board)>*{flex:none;max-height:none;min-height:0;grid-area:auto}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck .mx-performance{flex:1 0 auto}
+#rdLive[data-studio=on] .sp-extra .rd-short{display:flex;flex-direction:column;gap:8px;width:auto}
+#rdLive[data-studio=on] .sp-extra h2{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0 0 4px}
+#rdLive[data-studio=on] [data-bankbody=dance].pp-bank:empty::before{content:'The dance pads, Host wave, Hold pose and the Mochi pads are on the main desk.';display:block;padding:14px;color:#a9a6b2;font-size:.86em}
+/* the part the opener asked for wears a light ring */
+#rdLive[data-more=open][data-more-at=mix] .mx-console,#rdLive[data-more=open]:is([data-more-at=hosts],[data-more-at=masks],[data-more-at=worlds],[data-more-at=camera]) .mx-picker{box-shadow:0 0 0 2px #8fd2ff88}
+/* the More row: a coloured underline instead of the dot, so the labels fit at 1366 */
+#rdLive #rvStudio .sp-more :is([data-sp-open=camera],[data-sp-open=look]){flex-grow:1.34}
+#rdLive #rvStudio .sp-more button{gap:0;padding:0 3px;font-size:13px;line-height:1.2;border-bottom:2px solid color-mix(in srgb,var(--job) 70%,transparent)}
+#rdLive #rvStudio .sp-more button i{display:none}
+/* the drawer's mixer keeps its twin-deck height (in a scrolling column it would otherwise stretch to the whole drawer) */
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck .mx-console{height:clamp(250px,32vh,330px)!important;max-height:330px;flex:none}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck .mx-fast{height:clamp(110px,14vh,150px)!important;flex:none}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck{grid-template-columns:minmax(290px,1fr) minmax(0,2.3fr) minmax(210px,.8fr)}
+/* the drawer's bank tabs wrap at 1366 instead of hiding Boss / SFX / All behind a scroll */
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck .mx-performance>.mx-tabs{display:flex;flex-wrap:wrap;height:auto;overflow:visible}
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck .mx-performance>.mx-tabs>button{flex:1 0 auto}
+
+/* A compressed twin deck uses icon / label pairs so neither covers the other. */
+/* Borrow header padding above and below the switch. Keep the six pads
+   aligned with Hand effects, including when the caption changes to OFF. */
+#rdLive #rvStudio .sp-group .pp-pickup{flex:none;box-sizing:border-box;min-height:40px;min-width:114px;margin-block:-8px -6px;padding-inline:10px;font-size:14px;letter-spacing:.04em;white-space:nowrap}
+#rdLive #rvStudio :is(.sp-fx,.sp-mochi) .pp-pad{grid-template-rows:1fr;grid-template-columns:30px minmax(0,1fr);text-align:left;align-items:center;justify-items:start;gap:5px;padding:4px 8px 7px;border-radius:9px}
+#rdLive #rvStudio :is(.sp-fx,.sp-mochi) .pp-art{width:30px;height:30px;place-items:center}
+#rdLive #rvStudio :is(.sp-fx,.sp-mochi) .pp-art :is(img,svg,canvas){max-height:30px;width:30px;object-fit:contain}
+#rdLive #rvStudio :is(.sp-fx,.sp-mochi) .pp-name{white-space:normal;line-height:1.06;overflow-wrap:normal}
+#rdLive #rvStudio .sp-dance .rd-pads>.rd-pad{padding:4px 7px 6px;border-radius:9px}
+#rdLive #rvStudio .sp-dance .rd-pads>.rd-pad span{font-size:13px;white-space:normal;line-height:1.1}
+
+#rdLive #rvStudio .sp-fx h3 button.pp-stop {flex:none;box-sizing:border-box;height:40px;min-height:40px;min-width:96px;line-height:1.2;padding:2px 10px;margin-block:-6px}
+#rdLive #rvStudio .sp-worlds .pp-take button{min-height:40px}

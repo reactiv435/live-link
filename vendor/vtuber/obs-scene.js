@@ -106,7 +106,35 @@ function sameTransform(have, want) {
  * Everything the choice needs, read from OBS: { canvas, program, scenes: [{ name, items }], groups: { name: items },
  * inputs: [{ name, kind }] }. An item: { id, index, source, enabled, isGroup, transform }.
  */
-async function readCollection(link) {
+// Only a local RV Tracker source with its exact app-owned address qualifies.
+// A browser source named Chat or Alerts must never become a camera.
+const PHONE_INPUT='Phone Camera';
+const isPhoneUrl=u=>/^http:\/\/127\.0\.0\.1:\d{4,5}\/phone-cam\.html$/.test(u);
+async function identifyPhone(link,inputs,url){
+  if(!isPhoneUrl(url))return;
+  const i=inputs.find(i=>i.name===PHONE_INPUT&&i.kind==='browser_source');
+  if(!i)return;
+  try{
+    const {inputSettings:s}=await link.call('GetInputSettings',{inputName:PHONE_INPUT});
+    if(s?.url===url&&s.is_local_file!==true)i.kind='rv_phone';
+  }catch{ /* missing, renamed, or unavailable */ }
+}
+// Only called by the host's explicit setup click. Never replace an input, change scenes or start a stream.
+async function addPhone(link,program,url,isReady){
+  if(!isPhoneUrl(url)||typeof program!=='string'||!program||!isReady())return 'offline';
+  const current=await readCollection(link,url);
+  if(current.program!==program)return 'scene';
+  if(current.inputs.some(i=>i.name.toLowerCase()===PHONE_INPUT.toLowerCase()))return 'exists';
+  try{
+    const status=await Promise.all(['GetStreamStatus','GetRecordStatus','GetVirtualCamStatus'].map(k=>link.call(k)));
+    if(status.some(s=>s?.outputActive!==false))return 'live';
+    if(!isReady())return 'offline';
+    await link.call('CreateInput',{sceneName:program,inputName:PHONE_INPUT,inputKind:'browser_source',
+      inputSettings:{url,width:1080,height:1920,shutdown:false,restart_when_active:false},sceneItemEnabled:true});
+    return 'added';
+  }catch{return 'manual';}
+}
+async function readCollection(link,phoneUrl) {
   const [video, list, inputs] = await Promise.all([link.call('GetVideoSettings'), link.call('GetSceneList'), link.call('GetInputList')]);
   const item = (it) => ({ id: it.sceneItemId, index: it.sceneItemIndex, source: it.sourceName, enabled: it.sceneItemEnabled !== false, isGroup: it.isGroup === true, transform: it.sceneItemTransform || {} });
   const scenes = [], groups = {};
@@ -120,11 +148,13 @@ async function readCollection(link) {
       catch { groups[it.source] = []; }
     }
   }
+  const sources=(inputs.inputs || []).map(i=>({name:i.inputName,kind:kindOf(i)}));
+  await identifyPhone(link,sources,phoneUrl);
   return {
     canvas: { w: Number(video.baseWidth) || 0, h: Number(video.baseHeight) || 0 },
     program: list.currentProgramSceneName || '',
     scenes, groups,
-    inputs: (inputs.inputs || []).map((i) => ({ name: i.inputName, kind: kindOf(i) })),
+    inputs: sources,
   };
 }
 
@@ -152,7 +182,7 @@ function placementsOf(col, sourceName) {
 /** The cameras he could mean: droidcam_obs inputs first, then other camera kinds; each with its placements. */
 function cameraList(col) {
   const list = [];
-  for (const kinds of [CAMERA_KINDS, OTHER_CAMERA_KINDS]) {
+  for (const kinds of [CAMERA_KINDS, OTHER_CAMERA_KINDS, ['rv_phone']]) {
     for (const i of col.inputs) {
       if (!kinds.includes(i.kind)) continue;
       const placements = placementsOf(col, i.name);
@@ -289,6 +319,6 @@ async function removeAvatar(link, items) {
 }
 
 module.exports = {
-  AVATAR_INPUT, CAMERA_KINDS, OTHER_CAMERA_KINDS, isOwnAvatarUrl, itemBox, groupedItemBox, viewOf, renderSize, coverTransform, readCollection, placementsOf, onCanvas,
+  PHONE_INPUT, identifyPhone, addPhone, AVATAR_INPUT, CAMERA_KINDS, OTHER_CAMERA_KINDS, isOwnAvatarUrl, itemBox, groupedItemBox, viewOf, renderSize, coverTransform, readCollection, placementsOf, onCanvas,
   cameraList, chooseCamera, mainPlacement, syncAvatar, setAvatarEnabled, removeAvatar,
 };

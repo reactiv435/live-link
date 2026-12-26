@@ -24,10 +24,11 @@ const STOP_WAIT_MS = 9000;       // the VTuber switches the avatar off in OBS (u
 // work, which is reported on its own), so this only covers the process starting and loading its files; 90 s leaves
 // room for a weak or virus-scanned PC. A slow OBS, or a slow window list, can no longer run into this wait.
 const START_WAIT_MS = 90000;
+const CAST_ACK_MS = 1500;
 const NAMES = { ryo: 'Ryo', melanie: 'Melanie', mask: 'the Mask' };
 // V9 ROLL CALL: what the VTuber window may ask of LIVE Link ({ t: 'request', req }), by name; anything else is dropped
 // unread (the VTuber repo's one-click.js HOST_REQUESTS is the same list). main.js answers 'rollcall-start' (core/rollcall.js).
-const REQUESTS = ['rollcall-start', 'songnext-candidates', 'songnext-move'];      // DEC 9: the song-next vote's two (with one checked argument)
+const REQUESTS = ['show-refresh', 'rollcall-start', 'songnext-candidates', 'songnext-move', 'viewer-hide', 'viewer-show'];      // DEC 9: the song-next vote's two (with one checked argument)
 // OBS CONTROL (Dec 10): may the VTuber's show board switch the host's OBS scenes? The host's own switch (Settings,
 // "OBS control"), OFF until he turns it on. LIVE Link keeps the choice and writes it to ONE small file in the VTuber's
 // data folder; the VTuber (its obs-control.js) only ever READS that file, each time its board asks, so a flip here
@@ -43,10 +44,58 @@ const CHILD_ENV = { VTUBER_PHONE: '0' };
 // DEC 9: ... and 'rollcall-start-<seconds>' (30 .. 900): the roll call's length is the host's (core/rollcall.js lengthOf)
 const requestOk = (req) => typeof req === 'string' && (REQUESTS.includes(req) || require('./rollcall').lengthOf(req) !== null);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WRIST_COLOURS = new Set(['crimson','blue','pink','violet','gold','mint','granite','aurora','gradient','lime','copper','ivory']);
+const LOOK_THEMES = new Set(['crimson','blue','pink','violet','gold','mint','granite','aurora',
+  'ember','orchid','pine','lime','copper','broadcast','crown','field','sepia','sunset','frost','voltage']);
+// Both the incoming request and an old on-disk record cross this boundary.
+// These are appearance memories, independent of the hand calibration selector.
+// A legacy one-color memory has no ribbon preference. Leave both wrists
+// at the board default and seed only the first of the three host looks.
+function themeLook(theme) {
+  return { active:1, slots:[theme,'crimson','crimson'].map(ui => ({
+    ui, panel:'match', left:'crimson', right:'crimson', split:false
+  })) };
+}
+function cleanLook(value, theme) {
+  if (![1,2,3].includes(value?.active) || !Array.isArray(value.slots) || value.slots.length !== 3) return null;
+  const slots = [];
+  for (const row of value.slots) {
+    const { ui, panel, left, right, split } = row || {};
+    if (!LOOK_THEMES.has(ui) || (panel !== 'match' && !LOOK_THEMES.has(panel)) ||
+        !WRIST_COLOURS.has(left) || !WRIST_COLOURS.has(right) ||
+        typeof split !== 'boolean') return null;
+    slots.push({ ui, panel, left, right, split });
+  }
+  return slots[value.active - 1].ui === theme ? { active:value.active, slots } : null;
+}
+const TIMER_GAP_MS = 4000, TIMER_CHECKPOINT_MS = 8000;
+function cleanTimer(value, now) {
+  const { id, duration, state, end, left, sound, cue = 'bell', show, position, x, y } = value || {};
+  if (!Number.isInteger(duration) || duration < 1000 || duration > 359999000 ||
+      !['idle','paused','running'].includes(state) || typeof sound !== 'boolean' || typeof show !== 'boolean' ||
+      !['bell','brass'].includes(cue) || !['auto','left','right','below','custom'].includes(position)) return null;
+  if (state === 'idle' ? id !== '' : typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return null;
+  if (state === 'running' ? !Number.isFinite(end) || end <= 0 || end > now + duration : end !== 0) return null;
+  if (state === 'paused' ? !Number.isFinite(left) || left <= 0 || left > duration : left !== 0) return null;
+  const timer = { id, duration, state, end, left, sound, cue, show, position };
+  // Private recovery policy only. Never store a TikTok room or account ID.
+  if (state !== 'idle' && value.roomRequired === true) timer.roomRequired = true;
+  if (position === 'custom') {
+    if (![x,y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return null;
+    timer.x = x; timer.y = y;
+  }
+  return timer;
+}
+// Only this recovery snapshot can reach disk. The live deadline stays in RAM.
+function timerSnapshot(timer, end, now) {
+  const left = Math.max(0, Math.min(timer.duration, end - now));
+  return { ...timer, id:left ? timer.id : '', state:left ? 'paused' : 'idle', end:0, left };
+}
 /** a request's argument, checked again here (the VTuber checked it too): null = the request is dropped */
 function requestArg(req, arg) {
-  if (req === 'rollcall-start' || (typeof req === 'string' && require('./rollcall').lengthOf(req) !== null)) return {};
+  if (req === 'show-refresh' || req === 'rollcall-start' || (typeof req === 'string' && require('./rollcall').lengthOf(req) !== null)) return {};
   if (!arg || typeof arg !== 'object') return null;
+  if (req === 'viewer-hide' || req === 'viewer-show') return typeof arg.uid === 'string' && /^[1-9]\d{0,31}$/.test(arg.uid) ? { uid: arg.uid } : null;
   if (req === 'songnext-candidates') return typeof arg.ask === 'string' && /^[a-z0-9-]{1,24}$/.test(arg.ask) ? { ask: arg.ask } : null;
   if (req === 'songnext-move') return UUID_RE.test(String(arg.vote)) && UUID_RE.test(String(arg.song)) ? { vote: String(arg.vote).toLowerCase(), song: String(arg.song).toLowerCase() } : null;
   return null;
@@ -73,20 +122,26 @@ function vtuberCard(h, { enabled = true, platform = process.platform } = {}) {
   }
   const s = h.vt || {};
   const show = 'Show VTuber';
-  if (s.obs === 'closed') return card('fix', 'VTuber needs OBS. Open OBS: it puts the character on top of your camera there.', show);
-  if (s.obs === 'off') return card('fix', 'OBS has its remote control switched off. In OBS click Tools, then WebSocket Server Settings, tick "Enable WebSocket server" and click OK.', show);
-  if (s.obs === 'password') return card('fix', 'OBS asks for its password. Paste it in the VTuber window: in OBS click Tools, WebSocket Server Settings, Show Connect Info, and copy the password.', show);
-  if (s.obs === 'ok' && !s.camera && s.cameraAsk) return card('fix', 'OBS has more than one camera. In the VTuber window, click the picture that shows you.', show);
-  if (s.obs === 'ok' && !s.camera) return card('fix', 'VTuber could not find a camera it knows in OBS. It works with DroidCam and Video Capture Device sources.', show);
+  if (s.obs === 'closed') return card('fix', 'Open OBS and choose your usual show scene. LIVE Link will reconnect.', show);
+  if (s.obs === 'off') return card('fix', 'In OBS, open Tools → WebSocket Server Settings. Enable the WebSocket server and click OK.', show);
+  if (s.obs === 'password') return card('fix', 'Use Show Connect Info in OBS WebSocket Server Settings. Paste the password in the private camera check.', show);
+  if (s.obs === 'ok' && s.delivery?.waitingForIdle) return card('wait', s.delivery.active ?
+    'OBS is already in use. Your current picture stays as it is.' : 'Checking whether OBS is available.', show);
+  if (s.obs === 'ok' && !s.camera && s.cameraAsk) return card('fix', 'Choose the picture that shows you in the private check.', show);
+  if (s.obs === 'ok' && !s.camera) return card('fix', 'Show your camera in OBS. You can use a Video Capture Device, DroidCam or RV Tracker.', show);
   const av = s.avatar || {};
   if (av.problem === 'name-taken') return card('fix', 'OBS already has something else called "VTuber Avatar". Rename or delete it in OBS, then press Open VTuber.', show);
   if (av.problem === 'not-visible') return card('fix', 'Your camera is hidden in every OBS scene. Show your camera in the scene you stream, and the character goes on top of it.', show);
   if (av.problem === 'failed') return card('fix', 'VTuber could not add the character to OBS. Close the VTuber window and press Open VTuber again.', show);
   if (av.removed) return card('fix', 'VTuber was taken out of OBS. In the VTuber window open More and press "Add VTuber to OBS".', show);
   if (s.on && av.silent) return card('fix', 'OBS is not showing the character. In OBS right-click "VTuber Avatar" and click Refresh.', show);
-  if (s.on) return card('on', `VTuber is ON: your viewers see ${NAMES[s.character] || 'your character'} instead of your camera. Press OFF in the VTuber window, or close it, to show your camera again.`, show);
-  if (!s.pageEver) return card('wait', 'Opening the VTuber window...', show);
-  return card('ok', 'VTuber is ready. In the VTuber window pick Ryo, Melanie or the Mask and press ON.', show);
+  if (s.on && s.delivery?.sceneReady === false) return card('fix', 'Select your show scene in OBS to see the overlay.', show);
+  if (s.on && s.delivery?.pictureReady === false) return card('wait', 'Waiting for the show picture in OBS. Keep Virtual Camera off until your picture appears.', show);
+  if (s.on && s.delivery?.virtual === false && s.delivery?.idle) return card('on', 'Your show is in OBS. Check your voice and music, then press Start Virtual Camera in OBS.', show);
+  if (s.on) return card('on', 'Your show overlay is on. OBS controls the virtual camera.', show);
+  if (!s.pageEver) return card('wait', 'Opening the VTuber window…', show);
+  if (s.setup && s.setup !== 'launched') return card('ok', 'Finish the private show check in LIVE Link.', 'Show camera check');
+  return card('ok', 'Open the controls to choose your look and turn on the show overlay.', show);
 }
 
 /** the site's switch for the card: a missing switch means ON; only an explicit vtuber.enabled === false turns it off */
@@ -123,6 +178,20 @@ class VtuberHost extends EventEmitter {
     this.startWaitMs = opts.startWaitMs || START_WAIT_MS;
     this.stopWaitMs = opts.stopWaitMs || STOP_WAIT_MS;
     this.child = null;
+    this.avatarAccess = opts.avatarAccess;
+    this.restHosts = Array.isArray(opts.restHosts) ? opts.restHosts : [];   // show31.config.json "melanie3d": hosts kept off the show
+    this._castGeneration = 0;
+    this._castWait = null;
+    this.avatarAccess?.on('change', () => this._sendCast());
+    // Private control board. None of these are in getState(), events or the OBS scene.
+    this.lookProof = this.lookScope = this._sentLookScope = '';
+    this.lookTheme = this.savedLook = null;
+    this.readLook = opts.readLook;
+    this.writeLook = opts.writeLook;
+    this.readTimer = opts.readTimer;
+    this.writeTimer = opts.writeTimer;
+    this.savedTimer = this.timerWait = null;
+    this.timerEnd = this.timerSeen = this.timerStored = 0;
     this.status = 'idle';            // idle | starting | running | stopping
     this.problem = null;             // why the last start or run ended badly: STANDALONE | NO_PORT | ERROR | CRASH | TEST
     this.port = 0;
@@ -141,6 +210,18 @@ class VtuberHost extends EventEmitter {
       this._wire = v;
     }
     return this._wire;
+  }
+
+  // Early v2 releases do not understand the dedicated HERE/guest route.
+  // A mixed-version checkout must continue to deliver ordinary comments.
+  get audienceWire() {
+    if (this._audienceWire === undefined) {
+      try {
+        const wire = fs.readFileSync(path.join(this.dir || '', 'js', 'mask-wire.js'), 'utf8');
+        this._audienceWire = /\bcleanAudience\b/.test(wire) && /\bgreetBatched\b/.test(wire);
+      } catch { this._audienceWire = false; }
+    }
+    return this._audienceWire;
   }
 
   get entry() { return path.join(this.dir || '', 'livelink-host.js'); }
@@ -179,6 +260,111 @@ class VtuberHost extends EventEmitter {
   }
   _emit() { this.emit('state', this.getState()); }
 
+  setLookScope(value) {
+    const scope = typeof value === 'string' && /^[0-9a-f]{32}$/.test(value) ? value : '';
+    if (scope !== this.lookScope) {
+      this.pauseTimer();
+      this.lookScope = scope;
+      this.lookTheme = this.savedLook = null;
+      this.savedTimer = null;
+      if (scope) {
+        try {
+          const timer = cleanTimer(this.readTimer?.(scope), Date.now());
+          if (timer && timer.state !== 'running') this.savedTimer = timer;
+        } catch { /* a missing timer never blocks an appearance restore */ }
+      }
+      try {
+        const record = scope && this.readLook?.(scope);
+        if (LOOK_THEMES.has(record?.theme)) {
+          this.savedLook = record.look == null ? themeLook(record.theme) : cleanLook(record.look, record.theme);
+          if (this.savedLook) this.lookTheme = record.theme;
+        }
+      } catch { /* keep the defaults for this host */ }
+    }
+    if (!this.running || !this.lookProof || this._sentLookScope === scope) return;
+    try {
+      this.child.post({ t:'look-scope', scope, savedLook:this.savedLook, savedTimer:this.savedTimer, timerLive:!!this.timerEnd });
+      this._sentLookScope = scope;
+    } catch { /* retry on the next controller update */ }
+  }
+
+  _saveLook({ scope, theme, look }) {
+    if (!this.running || !this.lookProof || !this.lookScope || this.lookScope !== scope) return 409;
+    if (!LOOK_THEMES.has(theme)) return 400;
+    if (look === undefined) {
+      // A theme-only request must not discard the wrist settings or other memories.
+      look = this.savedLook || themeLook(theme);
+      look = { active:look.active, slots:look.slots.map((row,i) => i === look.active - 1 ? { ...row, ui:theme } : row) };
+    } else {
+      look = cleanLook(look, theme);
+      if (!look) return 400;
+    }
+    if (this.lookTheme === theme && JSON.stringify(this.savedLook) === JSON.stringify(look)) return 200;
+    if (!this.writeLook?.(scope, { theme, look })) return 503;
+    this.lookTheme = theme;
+    this.savedLook = look;
+    return 200;
+  }
+
+  _watchTimer() {
+    if (this.timerWait) this.clearTimeout(this.timerWait);
+    this.timerWait = this.timerEnd ? this.setTimeout(() => this.pauseTimer(), TIMER_GAP_MS) : null;
+    this.timerWait?.unref?.();
+  }
+
+  _saveTimer({ scope, timer }) {
+    if (!this.running || !this.lookProof || !this.lookScope || this.lookScope !== scope) return 409;
+    const now = Date.now(), value = cleanTimer(timer, now);
+    if (!value) return 400;
+    const snapshot = value.end ? timerSnapshot(value, value.end, now) : value;
+    if (!this.writeTimer?.(scope, snapshot)) {
+      if (value.state !== 'running') this.pauseTimer();
+      return 503;
+    }
+    this.savedTimer = snapshot;
+    this.timerEnd = snapshot.left ? value.end : 0;
+    this.timerStored = this.timerSeen = now;
+    this._watchTimer();
+    return 200;
+  }
+
+  _timerSnapshotToBoard() {
+    if (!this.running || !this.lookProof || !this.lookScope) return;
+    try {
+      this.child.post({ t:'timer-snapshot', scope:this.lookScope, savedTimer:this.savedTimer, timerLive:!!this.timerEnd });
+    } catch { this._sentLookScope = null; }
+  }
+
+  // Disconnects freeze at the last confirmed board pulse, never at the time
+  // a timeout fires. On abrupt power loss the last disk checkpoint is paused.
+  pauseTimer() {
+    if (!this.timerEnd) return;
+    this.timerEnd = 0;
+    this._watchTimer();
+    try { this.writeTimer?.(this.lookScope, this.savedTimer, true); } catch { /* prior paused snapshot survives */ }
+    this._timerSnapshotToBoard();
+  }
+
+  _timerPulse({ scope, run, closing, at }) {
+    if (!this.running || !this.lookProof || !this.timerEnd || this.lookScope !== scope || this.savedTimer?.id !== run) return;
+    const now = Date.now();
+    if (closing === true || now < this.timerSeen || now - this.timerSeen >= TIMER_GAP_MS) return this.pauseTimer();
+    // Only the active board supplies both its run and the last point confirmed
+    // by the picture. A passive tab polling status must not advance the clock.
+    if (!Number.isSafeInteger(at) || at > now || now - at >= TIMER_GAP_MS ||
+        at <= this.timerEnd - this.savedTimer.left || at >= this.timerEnd) return;
+    // The watchdog measures time since receipt. The persisted remaining time
+    // is based on the confirmed frame, which can be one poll older.
+    this.timerSeen = now;
+    this.savedTimer = timerSnapshot(this.savedTimer, this.timerEnd, at);
+    if (now - this.timerStored >= TIMER_CHECKPOINT_MS) {
+      this.timerStored = now;
+      try { this.writeTimer?.(scope, this.savedTimer); } catch { /* try again at the next checkpoint */ }
+    }
+    this._watchTimer();
+    this._timerSnapshotToBoard();
+  }
+
   /** the settings handed to the VTuber's process; null when a test run names no pretend OBS (it must never reach a real one) */
   config() {
     const cfg = { dataDir: this.dataDir };
@@ -198,7 +384,7 @@ class VtuberHost extends EventEmitter {
   }
 
   /** Starts the VTuber's process. Resolves when it listens ({ ok: true, port }) or says why not ({ ok: false, problem }). */
-  start() {
+  start({returning=false,privateCheck=false}={}) {
     if (this.status === 'running') return Promise.resolve({ ok: true, port: this.port });
     if (this._starting) return this._starting;
     if (this.status === 'stopping') return Promise.resolve({ ok: false, problem: 'BUSY' });
@@ -206,6 +392,8 @@ class VtuberHost extends EventEmitter {
     if (!this.installed) return fail('ERROR');
     const cfg = this.config();
     if (!cfg) { this.log('warn', 'VTuber: a test run without a pretend OBS: not started'); return fail('TEST'); }
+    if(returning)cfg.returning=true;
+    if(privateCheck)cfg.privateCheck=true;
     try { fs.mkdirSync(this.dataDir, { recursive: true }); } catch {}
     let child;
     try { child = this.spawn(this.entry, { ...CHILD_ENV, VTUBER_HOST_CONFIG: JSON.stringify(cfg) }); }
@@ -219,6 +407,7 @@ class VtuberHost extends EventEmitter {
       const settle = (r) => { if (settled) return; settled = true; this.clearTimeout(timer); this._starting = null; resolve(r); };
       const timer = this.setTimeout(() => {
         if (settled || this.child !== child) return;
+        this._cancelCastWait();
         this.log('warn', 'VTuber: no answer from its process: stopped');
         this.problem = 'ERROR';
         try { child.kill(); } catch {}
@@ -232,7 +421,10 @@ class VtuberHost extends EventEmitter {
       child.onExit((code) => {
         if (this.child !== child) return;
         const was = this.status;
+        this._cancelCastWait();
         this.child = null;
+        this.pauseTimer();
+        this.lookProof = this._sentLookScope = '';
         if (was === 'running') { this.problem = 'CRASH'; this.stats.crashes++; this.log('warn', `VTuber: its process ended by itself (code ${code})`); }
         else if (was === 'starting' && !this.problem) this.problem = 'ERROR';
         this.status = 'idle'; this.port = 0; this.vt = null; this.cameraWindow = null;
@@ -245,13 +437,70 @@ class VtuberHost extends EventEmitter {
     return this._starting;
   }
 
+  // Private utility-process IPC only. Never put grants on the event relay,
+  // OBS status or the desktop card. A fresh child starts with the basic cast.
+  _sendCast(clear = false) {
+    if (!this.avatarAccess || !this.child || (!this._castWait && !this.running)) return false;
+    let allowed = [], ttlMs = 0;
+    if (!clear) {
+      try { ({ allowed, ttlMs } = this.avatarAccess.read()); } catch { /* basic cast */ }
+      // A resting host is only ever taken out of what the website allowed, never added.
+      if (this.restHosts?.length) { allowed = allowed.filter(id => !this.restHosts.includes(id)); if (!allowed.length) ttlMs = 0; }
+    }
+    try {
+      this.child.post({ t:'cast-access', allowed, ttlMs, generation:++this._castGeneration });
+      return true;
+    } catch { return false; }
+  }
+
+  _cancelCastWait() {
+    if (this._castWait) this.clearTimeout(this._castWait.timer);
+    this._castWait = null;
+  }
+
+  _ready(m, settle) {
+    this.lookProof = typeof m.lookProof === 'string' && /^[0-9a-f]{64}$/.test(m.lookProof) ? m.lookProof : '';
+    this.status = 'running'; this.port = Number(m.port) || 0; this.problem = null;
+    this.setLookScope(this.lookScope);
+    if (Number(m.wire) >= 2) this._wire = 2;
+    this.log('info', `VTuber: running on this computer (place ${this.port})`);
+    this._emit();
+    settle({ ok: true, port: this.port });
+  }
+
   _message(m, settle) {
     if (m.t === 'ready') {
-      this.status = 'running'; this.port = Number(m.port) || 0; this.problem = null;
-      if (Number(m.wire) >= 2) this._wire = 2;
-      this.log('info', `VTuber: running on this computer (place ${this.port})`);
-      this._emit();
-      settle({ ok: true, port: this.port });
+      if (this.status !== 'starting' || this._castWait) return;
+      if (!this.avatarAccess) return this._ready(m, settle);
+      // Open the board after the latest initial grant or denial is installed.
+      // A missing acknowledgment must not block basic controls.
+      const finish = () => {
+        if (this._castWait?.finish !== finish) return;
+        this._cancelCastWait();
+        if (this.status === 'starting') this._ready(m, settle);
+      };
+      this._castWait = { finish, timer:this.setTimeout(finish, CAST_ACK_MS) };
+      this._castWait.timer?.unref?.();
+      if (!this._sendCast()) finish();
+    } else if (m.t === 'cast-access-ack') {
+      if (m.generation === this._castGeneration) this._castWait?.finish();
+    } else if (m.t === 'timer-pulse') {
+      this._timerPulse(m);
+    } else if (m.t === 'look-theme' || m.t === 'stream-timer') {
+      if (!Number.isSafeInteger(m.id) || m.id < 1) return;
+      const previous = this.lookTheme, timer = m.t === 'stream-timer';
+      let status = 503;
+      try { status = timer ? this._saveTimer(m) : this._saveLook(m); } catch { /* do not acknowledge a failed write */ }
+      try {
+        const reply = { t:timer ? 'timer-saved' : 'look-saved', id:m.id, status };
+        if (status === 200) {
+          reply.scope = this.lookScope;
+          if (timer) { reply.savedTimer = this.savedTimer; reply.timerLive = !!this.timerEnd; }
+          else reply.savedLook = this.savedLook;
+        }
+        this.child.post(reply);
+      } catch { this._sentLookScope = null; }
+      if (previous !== this.lookTheme) this.emit('look-theme');
     } else if (m.t === 'state') {
       const { t, ...rest } = m;
       this.vt = rest;
@@ -260,14 +509,18 @@ class VtuberHost extends EventEmitter {
       this.cameraWindow = m.none || !m.hwnd ? null : { hwnd: Number(m.hwnd), title: String(m.title || '') };
       this.emit('camera-window', this.cameraWindow);
     } else if (m.t === 'front') this.emit('front');
+    else if (m.t === 'phone-hands') { if (typeof m.needed === 'boolean') this.emit('phone-hands', m.needed); }
     else if (m.t === 'phone-ask') { if (m.what === 'keyframe') this.emit('phone-ask', 'keyframe'); }   // PHONE LINK: a camera page joined, or could not decode
     else if (m.t === 'request') { if (requestOk(m.req)) { const arg = requestArg(m.req, m.arg); if (arg) this.emit('request', m.req, arg); } }   // V9 roll call (DEC 9: its length, and the song-next vote with its argument)
     else if (m.t === 'log') this.log('info', `VTuber: ${String(m.line || '').slice(0, 400)}`);
     else if (m.t === 'failed') {
+      this._cancelCastWait();
       this.problem = m.code === 'STANDALONE' || m.code === 'NO_PORT' ? m.code : 'ERROR';
       this.log('warn', `VTuber: did not start (${this.problem}${m.detail ? `: ${String(m.detail).slice(0, 200)}` : ''})`);
       settle({ ok: false, problem: this.problem });
     } else if (m.t === 'stopped') {
+      this._cancelCastWait();
+      this.pauseTimer();
       if (this.status === 'running') this.status = 'stopping';   // it stopped in an orderly way: not a crash
       this._emit();
     }
@@ -290,8 +543,11 @@ class VtuberHost extends EventEmitter {
 
   /** Asks the VTuber to stop (avatar OFF in OBS first) and waits for its process to end; ends it after 9 s regardless. */
   stop() {
+    this.pauseTimer();
     const child = this.child;
     if (!child) return Promise.resolve();
+    this._sendCast(true);
+    this._cancelCastWait();
     if (this.status !== 'stopping') { this.status = 'stopping'; this._emit(); }
     try { child.post({ t: 'stop' }); } catch {}
     return new Promise((resolve) => {
@@ -302,7 +558,7 @@ class VtuberHost extends EventEmitter {
   }
 
   /** LIVE Link is going away right now: no waiting */
-  kill() { const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
+  kill() { this.pauseTimer(); const c = this.child; if (c) { try { c.post({ t: 'stop' }); } catch {} try { c.kill(); } catch {} } }
 }
 
 module.exports = { VtuberHost, vtuberCard, vtuberEnabled, pickCameraSource, NAMES, REQUESTS, requestOk, requestArg, OBS_CONTROL_FILE, REAL_PORTS, CHILD_ENV };

@@ -53,6 +53,7 @@
   in vec2 vUv; out vec4 o;
   uniform float uTime, uBass, uMid, uHigh, uBeat, uLevel, uAspect, uHeadR, uViz, uGain;
   uniform vec2 uHead, uRes; uniform vec3 uCam; uniform vec4 uHole; uniform vec2 uKick[8];
+  uniform float uAway;                // how far gone the performer is (the Vanish spell), 0 = there: a face that is not there keeps nothing dark
   uniform sampler2D uTex; uniform float uTexOn;
   #define P2(x) ((x) * (x))
   float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -72,7 +73,7 @@
     vec2 par = clamp(vec2(uCam.x, uCam.y + 0.5) * 0.416, -0.5, 0.5);      // the drift of the lens, as mask-looks.js's own backgrounds take it
     vec3 col = world(p, par, hd);
     vec2 fe = (p - hd) * vec2(1.30, 0.86);
-    col *= mix(0.16 + 0.84 * smoothstep(0.20, 0.72, length(fe)), 0.30, uViz);      // darker straight behind the face, so the face reads
+    col *= mix(0.16 + 0.84 * max(smoothstep(0.20, 0.72, length(fe)), uAway), 0.30, uViz);      // darker straight behind the face, so the face reads
     if (uHole.w > 0.0) col *= 1.0 - uHole.w * fall(uHole.z * 0.93, uHole.z * 1.03, length(p - vec2(uHole.x * uAspect, uHole.y)));
     o = vec4(max(col * uGain, vec3(0.0)), 1.0);
   }
@@ -351,7 +352,7 @@
   }
   vec3 world(vec2 p, vec2 par, vec2 hd) {
     vec2 px = vec2(vUv.x, 1.0 - vUv.y) * uRes; float calm = safeZone(p), open = 1.0 - calm, kk = min(kicks(3.0), 1.5), surge = 1.0 + 1.2 * kk, s = uRes.x / 1080.0;
-    float away = smoothstep(0.25, 0.75, length((p - hd) * vec2(1.1, 0.8)));
+    float away = max(smoothstep(0.25, 0.75, length((p - hd) * vec2(1.1, 0.8))), uAway);
     vec3 c = rain(px + par * uRes.y * 0.12, 13.0 * s, 0.26, 41.0, 0.06 * surge, open, 0.0);                        // the deep sheet: tiny, slow, everywhere
     c += rain(px + par * uRes.y * 0.25, 22.0 * s, 0.38, 9.0, 0.10 * surge, open, 0.15);                            // far: dim (its heads only outside the text area)
     c += rain(px + par * uRes.y * 0.45 + vec2(7.0, 0.0), 38.0 * s, 0.62, 21.0, 0.16 * surge, 1.0, 0.25) * open * away;      // mid: never in the text area
@@ -403,7 +404,7 @@
     return col;
   }
   vec3 world(vec2 p, vec2 par, vec2 hd) {
-    float calm = safeZone(p), edge = 0.30 + 0.70 * smoothstep(0.22, 0.70, length((p - hd) * vec2(1.2, 0.8)));
+    float calm = safeZone(p), edge = 0.30 + 0.70 * max(smoothstep(0.22, 0.70, length((p - hd) * vec2(1.2, 0.8))), uAway);
     vec3 col = vec3(0.007, 0.0022, 0.0016) * (0.7 + 0.3 * n2(p * 40.0)) + vec3(0.9, 0.04, 0.03) * 0.012 * exp(-(p.y + 1.0) * 2.0) * (0.6 + 0.6 * uBass);
     col += board(p - par * 0.25, 44.0, 7.0, hd, 0.22, 1.5, false) * mix(1.0, 0.50, calm);                       // deep: fine and soft
     col += board(p - par * 0.55, 24.0, 3.0, hd, 0.45, 0.0, true) * mix(1.0, 0.35, calm);
@@ -690,7 +691,7 @@
   precision highp float; precision highp int;
   in vec2 vUv; out vec4 o;
   uniform float uTime, uBass, uMid, uHigh, uLevel, uAspect, uViz, uFlow, uSwell, uOn, uCap;
-  uniform vec2 uHead; uniform vec3 uCam; uniform vec4 uHole; uniform vec2 uKick[8];
+  uniform vec2 uHead; uniform vec3 uCam; uniform vec4 uHole; uniform vec2 uKick[8]; uniform float uAway;
   uniform vec4 uCamK;                 // x 12 / focal, y the horizon, z / w how far the far / near layer slide with the lens
   uniform vec2 uLOn;                  // the far / near picture is there (1) or not (0)
   uniform sampler2D uFar, uNear;
@@ -743,7 +744,7 @@
     vec2 dz = max(vec2(-0.50, -0.50) - p, p - vec2(0.41, 0.79)); float cz = 1.0 - smoothstep(-0.14, 0.22, max(dz.x, dz.y));
     col *= mix(1.0, uCap * (1.0 - exp(-m / uCap)) / max(m, 1e-4), cz);      // the text area: a soft cap (a wide feather, never a box), colour kept
     vec2 fe = (p - hd) * vec2(1.30, 0.86);
-    col *= mix(0.22 + 0.78 * smoothstep(0.20, 0.74, length(fe)), 0.30, uViz);      // darker straight behind the face
+    col *= mix(0.22 + 0.78 * max(smoothstep(0.20, 0.74, length(fe)), uAway), 0.30, uViz);      // darker straight behind the face
     if (uHole.w > 0.0) { float hr = max(uHole.z, 1e-3); col *= 1.0 - uHole.w * (1.0 - smoothstep(hr * 0.93, hr * 1.03, length(p - vec2(uHole.x * uAspect, uHole.y)))); }
     o = vec4(max(col, vec3(0.0)) * uOn, 1.0);
   }
@@ -819,7 +820,7 @@
     col = over(col, N);
     col += vec3(1.0, 0.82, 0.5) * rays * 0.12 * N.a;
     float e = length((p - hd - vec2(0.0, -0.015)) / vec2(0.48, 0.59));      // (look-fix round: a warm dark contact halo round his face, so his aura and rim glow read on it)
-    return col * mix(vec3(0.44, 0.36, 0.28), vec3(1.0), smoothstep(1.0, 1.30, e));
+    return col * mix(vec3(0.44, 0.36, 0.28), vec3(1.0), max(smoothstep(1.0, 1.30, e), uAway));
   }`;
 
   // HELL: a lake of fire to the horizon (flowing crust, glowing cracks, a heat haze over it), black spires standing in
@@ -1256,7 +1257,7 @@
     col += stBolt(q, uStrike, 1.08, hz - 0.08, 0.30, 1.0) + stBolt(q, uStrike2, 1.06, 0.64, 0.17, 0.45);
     col = mix(col, ncol, N.a);
     float e = length((p - hd - vec2(0.0, -0.015)) / vec2(0.48, 0.59));      // a warm dark contact halo round his face
-    col *= mix(vec3(0.50, 0.42, 0.38), vec3(1.0), smoothstep(1.0, 1.30, e));
+    col *= mix(vec3(0.50, 0.42, 0.38), vec3(1.0), max(smoothstep(1.0, 1.30, e), uAway));
     col = min(col, vec3(3.0)); col.g = min(col.g, col.r); col.b = min(col.b, col.g);      // black, crimson, chrome: never blue or purple
     return col;
   }`;
@@ -1265,7 +1266,7 @@
   const PVS = `#version 300 es
   precision highp float; precision highp int;
   uniform float uTime, uBass, uFlow, uSwell, uAspect, uOn, uMFlow;
-  uniform vec2 uHead, uRes; uniform vec2 uKick[8]; uniform vec4 uMus;
+  uniform vec2 uHead, uRes; uniform vec2 uKick[8]; uniform vec4 uMus; uniform float uAway;
   out vec2 vQ; out vec3 vCol; out float vA, vShape, vOcc;
   #define P2(x) ((x) * (x))
   uint hu(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
@@ -1288,7 +1289,7 @@
     if (al < w) { ax = al > 1e-6 ? ax / al * w : vec2(w, 0.0); al = w; }
     vec2 hd = vec2(uHead.x * uAspect, uHead.y);
     float calm = safeZone(c);
-    a *= mix(1.0, 0.35, calm) * (0.25 + 0.75 * smoothstep(0.20, 0.70, length((c - hd) * vec2(1.3, 0.86)))) * uOn;
+    a *= mix(1.0, 0.35, calm) * (0.25 + 0.75 * max(smoothstep(0.20, 0.70, length((c - hd) * vec2(1.3, 0.86))), uAway)) * uOn;
     col = min(col, vec3(mix(8.0, 0.9, calm)));
     vec2 nr = vec2(-ax.y, ax.x) / al, cr = CR[k];
     vec2 P = c + ax * cr.x + nr * w * cr.y;
@@ -1654,7 +1655,7 @@
     }
     function sweep() {
       if (pending && pending !== active && Date.now() - pendingAt > 15000) pending = null;      // a warm-up nobody came back for
-      for (const k in S) if (S[k].lay && k !== active && k !== pending) free(k);
+      for (const k in S) if (S[k].lay && k !== heldScene && k !== active && k !== pending) free(k);
     }
     /** where scene n is: programs made (in parallel where the driver can), pictures on their way; 1 / 0 / -1 as warm() */
     function ensure(n) {
@@ -1683,7 +1684,7 @@
     }
     function draw(x) {
       const n = active, s = n ? S[n] : null;
-      if (!s || !s.fs.prog || !s.lay) return;
+      if (!s || !s.fs.prog || !s.lay) return false;
       const D = SCENES[n], t = fin(x.t, 0, 0, 1e7);
       let dt = lastT < 0 ? 0 : t - lastT; if (!(dt >= 0 && dt < 0.25)) dt = 0; lastT = t;
       const A = x.A || {}, k = x.kicks;
@@ -1705,18 +1706,18 @@
       CAMK[0] = 12 / D.cam[0]; CAMK[1] = -2 * D.cam[2]; CAMK[2] = D.par[0]; CAMK[3] = D.par[1];
       const far = s.lay[0] && s.lay[0].tex, near = s.lay[1] && s.lay[1].tex;
       LON[0] = far ? 1 : 0; LON[1] = near ? 1 : 0;
-      const aspect = fin(x.aspect, 0.5625, 0.1, 10), viz = fin(x.viz, 0, 0, 1);
+      const aspect = fin(x.aspect, 0.5625, 0.1, 10), viz = fin(x.viz, 0, 0, 1), AWAY = fin(x.away, 0, 0, 1);
       const MU = MOTION.step(MO, t, E.bass, E.level, KICK);      // WORLDS MUSIC: the layers' sway and breath, the energy (all 0 without music)
       gl.disable(gl.BLEND);
       const P = s.fs.prog.use();
       P.u('uMus', MU).u('uMFlow', MO.mf).u('uTime', t).u('uBass', E.bass).u('uMid', E.mid).u('uHigh', E.high).u('uLevel', E.level).u('uAspect', aspect).u('uViz', viz).u('uFlow', flow).u('uSwell', swell).u('uOn', on).u('uCap', D.cap)
-        .u('uHead', HEAD).u('uCam', CAM).u('uHole', HOLE).uv('uKick', KICK).u('uCamK', CAMK).u('uLOn', LON);
+        .u('uHead', HEAD).u('uAway', AWAY).u('uCam', CAM).u('uHole', HOLE).uv('uKick', KICK).u('uCamK', CAMK).u('uLOn', LON);
       G.bindTex(0, far || blank); G.bindTex(1, near || blank); P.ui('uFar', 0).ui('uNear', 1);
       const SU = D.storm ? storm(s, P, t) : null;
       G.fsTri();
       if (s.ps && s.ps.prog) {
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        const pp = s.ps.prog.use().u('uMus', MU).u('uMFlow', MO.mf).u('uTime', t).u('uBass', E.bass).u('uFlow', flow).u('uSwell', swell).u('uAspect', aspect).u('uOn', on * (1 - 0.7 * viz)).u('uHead', HEAD).u('uRes', RES).uv('uKick', KICK);
+        const pp = s.ps.prog.use().u('uMus', MU).u('uMFlow', MO.mf).u('uTime', t).u('uBass', E.bass).u('uFlow', flow).u('uSwell', swell).u('uAspect', aspect).u('uOn', on * (1 - 0.7 * viz)).u('uHead', HEAD).u('uAway', AWAY).u('uRes', RES).uv('uKick', KICK);
         if (SU) pp.u('uStrike', SU[0]).u('uStrike2', SU[1]);
         gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, D.parts * 6);
         gl.disable(gl.BLEND);
@@ -1764,7 +1765,8 @@
       for (const k in S) { const s = S[k]; out[k] = s.bad ? 'broken' : !s.lay ? 'cold' : (s.fs.done && (!s.ps || s.ps.done) && s.lay.every((L) => L.st >= 1)) ? 'ready' : 'warming'; }
       return { active, pending, flow: Math.round(flow * 100) / 100, scenes: out, parallel: !!ext };
     }
-    return { is, warm, hook, leave, stats };
+    let heldScene=null;
+    return { is,warm,hook,leave,stats,hold(){heldScene=active;},release(){heldScene=null;sweep();} };
   }
   // ========================================================================================= /SCENE BACKGROUNDS
   const LABELS = { 'face-world': "Face's World" };
@@ -1814,6 +1816,7 @@
     const gl = G.gl, progs = {}, pend = {}, bad = {}, badAt = {}, tried = {}, tex = {}, up = [];
     const MO = MOTION.make(), kit = sceneKit(G, MO);      // SCENE BACKGROUNDS: the seven scenes draw through their own kit (nothing made until one is picked)
     let glyph = null, shown = null, dueAt = -1, cur = null, warned = false, imgWarned = false, KHR, sweepAt = 0, clock = 0, moName = null;
+    let protectedRoom=null;
     const E = { kick: new Float32Array(16) }, B = { head: [0, 0.05], cam: [0, 0, 1], hole: [0, 0, 0, 0], res: [0, 0] }, FB = new Float32Array(80);
     const fireBuf = {};
     // ---- programs: compiled in parallel where the GPU allows (KHR_parallel_shader_compile); used once linked
@@ -1888,7 +1891,14 @@
     /** pictures nobody has drawn for 15 s go (a painted world holds ~45 MB of the graphics card's memory) */
     function sweep() {
       if (clock - sweepAt < 2) return; sweepAt = clock;
-      for (const f of Object.keys(tex)) { const t = tex[f]; if (t.ready && clock - t.used > 15) { try { gl.deleteTexture(t.tex); } catch (e) { /* lost context */ } delete tex[f]; } }
+      for(const f of Object.keys(tex)){
+        const t=tex[f];
+        // The camera may have hidden the mask for much longer than 15 s.
+        if(!t.ready||clock-t.used<=15||WORLDS[cur]?.imgs?.includes(f)||
+           WORLDS[protectedRoom?.cur]?.imgs?.includes(f))continue;
+        try{gl.deleteTexture(t.tex);}catch(e){/* lost context */}
+        delete tex[f];
+      }
     }
     // ---- DEC 9 WORLDS: a MOVING base. A world may name a video (def.video, a file beside its pictures): it plays muted
     // and looped, its frames are decoded by the browser (the graphics card's decoder) and sent up ONLY when there is a new
@@ -1963,7 +1973,10 @@
     const lives = {};
     function liveOf(w, W, x, e) {
       let v = lives[w]; if (!v) v = lives[w] = { tex: null, w: 0, h: 0, ready: false, since: 0, used: clock, failed: false };
-      v.used = clock; if (v.failed) return null;
+      v.used=clock;
+      const incoming=protectedRoom&&w!==protectedRoom.cur;
+      if(v.failed&&clock-v.failedAt>=4)v.failed=false;
+      if(v.failed)return !incoming&&v.ready?liveTexture(v):null;
       let c = null; try { c = W.live.frame(clock, x, e, G.W, G.H); } catch (err) { c = null; if (!imgWarned) { imgWarned = true; console.warn('3D WORLDS:', w, 'threw while drawing (its last picture stays):', err && err.message ? err.message : err); } }
       if (c && c.width > 0 && c.height > 0) {
         let fy = null, pm = null;
@@ -1972,29 +1985,51 @@
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
           gl.activeTexture(gl.TEXTURE0 + 6);
           if (!v.tex) {
-            v.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, v.tex);
+            v.tex=gl.createTexture();
+            if(!v.tex)throw new Error('World texture allocation failed');
+            gl.bindTexture(gl.TEXTURE_2D,v.tex);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
           } else gl.bindTexture(gl.TEXTURE_2D, v.tex);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+          if((!v.ready||v.w!==c.width||v.h!==c.height)&&gl.getError()!==gl.NO_ERROR)
+            throw new Error('World texture upload failed');
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!fy); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!pm);
           v.w = c.width; v.h = c.height; if (!v.ready) { v.ready = true; v.since = clock; }
         } catch (err) {
-          v.failed = true; try { if (fy !== null) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!fy); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!pm); } } catch (e2) { /* a lost context */ }
+          v.failed=true;v.failedAt=clock;
+          try { if (fy !== null) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!fy); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!pm); } } catch (e2) { /* a lost context */ }
           if (!imgWarned) { imgWarned = true; console.warn('3D WORLDS:', w, 'could not be sent to the graphics card'); }
-          return null;
+          if(incoming||!v.ready)return null;
         }
-      }
+      }else if(incoming)return null;
       if (!v.ready) return null;
-      VID.tex = v.tex; VID.on = root.__videoStepped ? 1 : Math.min(1, Math.max(0, (clock - v.since) / 0.4)); VID.asp = v.w / Math.max(1, v.h);
+      return liveTexture(v);
+    }
+    function liveTexture(v){
+      // The HDR veil owns the reveal. A valid live texture must never
+      // start at zero gain behind that veil, even on a quick return.
+      VID.tex=v.tex;VID.on=1;VID.asp=v.w/Math.max(1,v.h);
       return VID;
     }
     function restLives() {
       for (const w of Object.keys(lives)) {
+        // A slow frame (for example the first hand shader) is not a scene change.
+        if (cur===w || protectedRoom?.cur===w) continue;
         const v = lives[w], idle = clock - v.used, W = WORLDS[w];
         if (idle > 0.5 && W && W.live && typeof W.live.rest === 'function') { try { W.live.rest(idle); } catch (e) { /* its own business */ } }
         if (idle > 15) { try { if (v.tex) gl.deleteTexture(v.tex); } catch (e) { /* lost context */ } delete lives[w]; }
         else if (idle > 0.5) v.ready = false;      // (it comes back from its first new picture, never an old one)
+      }
+    }
+    // The Mask's main canvas can stay warm while a hero is on air. The
+    // full-size copies of independent world canvases are no longer drawn.
+    function parkLiveWorlds() {
+      for (const w of Object.keys(lives)) {
+        const tex = lives[w].tex;
+        if (tex && VID.tex === tex) { VID.tex = null; VID.on = 0; }
+        try { if (tex) gl.deleteTexture(tex); } catch (e) { /* context lost */ }
+        delete lives[w];
       }
     }
     function texOf(w) {
@@ -2033,6 +2068,12 @@
       const W = WORLDS[w];
       if (W.imgs) { texOf(w); for (const f of W.imgs) { const t = tex[f]; if (!t || t.failed) return 'fail'; if (!t.ready && !t.none) return 'wait'; } }
       if (W.glyphs && !glyph) glyph = makeGlyphs();
+      // A room selected for a return must not be retired by the running
+      // room's idle sweep between readiness and its first visible frame.
+      if(W.live&&lives[w]){
+        if(lives[w].failed&&clock-lives[w].failedAt<4)return 'fail';
+        lives[w].used=clock;
+      }
       if (W.live) { let ls = 'fail'; try { ls = W.live.state(G.W, G.H); } catch (e) { ls = 'fail'; } if (ls !== 'ready') return ls === 'wait' ? 'wait' : 'fail'; }      // 3D WORLDS: its scene is built and warm
       return progs[w] ? 'ready' : 'wait';
     }
@@ -2052,24 +2093,30 @@
       const w = cur; if (!w) return;
       again(w);
       if (!progs[w]) { startProg(w); poll(w); }
-      const P = progs[w]; if (!P) return;
+      const P = progs[w]; if (!P) return false;
       const e = envInto(E, x.A, x.kicks), tx = texOf(w), W = WORLDS[w];
+      if((W.imgs||W.glyphs)&&!tx)return false;
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
       B.res[0] = G.W; B.res[1] = G.H;
       finvInto(B.cam, x.cam, [0, 0, 1]);
       if (W.kind === 'painted') { const MU = MOTION.step(MO, x.t, e.bass, e.level, e.kick); B.cam[0] += MU[0] * PAINT_SWAY; B.cam[1] += MU[1] * PAINT_SWAY; }      // WORLDS MUSIC: the painted layers sway with the music through the lens's own drift (the near one at most MOTION.NEAR_PX px; 0 without music)
       P.use().u('uTime', fin(x.t, 0, 0, 1e7)).u('uBass', e.bass).u('uMid', e.mid).u('uHigh', e.high).u('uBeat', e.beat).u('uLevel', e.level).uv('uKick', 2, e.kick)
-        .u('uHead', finvInto(B.head, x.head, [0, 0.05])).u('uAspect', fin(x.aspect, 0.5625, 0.1, 10)).u('uHeadR', fin(x.headR, 0.4, 0, 4)).u('uCam', B.cam).u('uViz', fin(x.viz, 0, 0, 1)).u('uHole', finvInto(B.hole, x.hole, [0, 0, 0, 0])).u('uRes', B.res).u('uGain', 1);
+        .u('uHead', finvInto(B.head, x.head, [0, 0.05])).u('uAway', fin(x.away, 0, 0, 1)).u('uAspect', fin(x.aspect, 0.5625, 0.1, 10)).u('uHeadR', fin(x.headR, 0.4, 0, 4)).u('uCam', B.cam).u('uViz', fin(x.viz, 0, 0, 1)).u('uHole', finvInto(B.hole, x.hole, [0, 0, 0, 0])).u('uRes', B.res).u('uGain', root.RVStage?.gain?.() ?? 1);
       if (tx) { for (let i = 0; i < tx.length; i++) G.bindTex(i, tx[i]); P.ui('uTex', 0).u('uTexOn', 1); if (tx.length > 1) P.ui('uTex1', 1).ui('uTex2', 2).ui('uTex3', 3); for (let i = 4; i < tx.length; i++) P.ui('uTex' + i, i); } else P.u('uTexOn', 0);
       if (W.video) { const V = vidOf(W.video); if (V) { G.bindTex(6, V.tex); VIDU[0] = V.on; VIDU[1] = V.asp; P.ui('uVid', 6).u('uVidOn', VIDU); } else { VIDU[0] = 0; VIDU[1] = 0.5625; P.ui('uVid', 0).u('uVidOn', VIDU); } }      // DEC 9 WORLDS: its moving base (none yet = its picture)
-      if (W.live) { const V = liveOf(w, W, x, e); if (V) { G.bindTex(6, V.tex); VIDU[0] = V.on; VIDU[1] = V.asp; P.ui('uVid', 6).u('uVidOn', VIDU); } else { VIDU[0] = 0; VIDU[1] = 0.5625; P.ui('uVid', 0).u('uVidOn', VIDU); } }      // 3D WORLDS: its picture of this frame
+      if(W.live){
+        const V=liveOf(w,W,x,e);
+        if(!V){gl.disable(gl.BLEND);return false;}
+        G.bindTex(6,V.tex);VIDU[0]=V.on;VIDU[1]=V.asp;
+        P.ui('uVid',6).u('uVidOn',VIDU);
+      }
       if (W.extra) W.extra(P, x, e, fin(x.t, 0, 0, 1e7));      // DEC 9 WORLDS (mask/v9/worlds-dec9.js): a world's own numbers (what the song is doing: its drop, its sections)
       if (W.fires) { const fd = fireData(w); P.uv('uFire', 4, fd).uv('uFireB', 4, FB).ui('uFireN', Math.min(20, W.fires.length)).u('uOS', OS).u('uScene', W.scene).u('uPK', PK); }
       G.fsTri();
       gl.disable(gl.BLEND);
     }
     /** once a frame: null for a background of mask-looks.js's own; otherwise the drawing function */
-    function hook(name, style, t) {
+    function hook(name, style, t, defer=false) {
       clock = fin(t, clock, 0, 1e7);
       if (name !== moName) { moName = name; MOTION.reset(MO); }      // WORLDS MUSIC: a change of background carries nothing of the music's touch over
       pump(); for (const w in pend) poll(w); sweep(); restVids(); restLives();
@@ -2083,7 +2130,7 @@
         if (want !== shown) {
           prepW(want);
           if (tfBusy() || stateW(want) !== 'ready') dueAt = -1;                                     // not over a transform, and only once it can draw
-          else if (dueAt < 0) dueAt = clock; else if (clock - dueAt > 2.5) take(name, style);      // nobody burned it in: it comes anyway
+          else if (dueAt < 0) dueAt = clock; else if (!defer && clock - dueAt > 2.5) take(name, style);      // nobody burned it in: it comes anyway
         } else dueAt = -1;
         w = shown;
       }
@@ -2093,7 +2140,15 @@
     function take(name, style) { if (name !== 'face-world') return false; shown = resolve(name, style); dueAt = -1; prepW(shown); return true; }
     /** SCENE BACKGROUNDS (its name in that branch): state() as a number, 1 ready, 0 still warming, -1 cannot be */
     function warm(name, style) { const st = state(name, style); return st === 'ready' ? 1 : st === 'wait' ? 0 : -1; }
-    return { prep, state, warm, hook, due, take, stats: () => ({ shown, compiled: Object.keys(progs), pending: Object.keys(pend), broken: Object.keys(bad), errors: Object.assign({}, bad), pictures: Object.keys(tex).filter((f) => tex[f].ready), scenes: kit.stats() }) };
+    // Keep the outgoing scene alive until the first replacement frame is
+    // accepted. A failed transition can resume the same underlying stage.
+    function tick(t){clock=fin(t,clock,0,1e7);}
+    function hold(){
+      protectedRoom={cur,shown};kit.hold();
+    }
+    function restore(){if(protectedRoom)shown=protectedRoom.shown;dueAt=-1;}
+    function release(){protectedRoom=null;kit.release();}
+    return { prep, state, warm, hook, due, take, tick, hold, restore, release, parkLiveWorlds, stats: () => ({ shown, compiled: Object.keys(progs), pending: Object.keys(pend), broken: Object.keys(bad), errors: Object.assign({}, bad), pictures: Object.keys(tex).filter((f) => tex[f].ready), scenes: kit.stats() }) };
   }
   root.VTMaskWorlds = { create, add, has, resolve, faceWorld, env, LISTED: LISTED.slice(), NAMES: Object.keys(WORLDS), LABELS, FACE, WORLDS, tfBusy, MANUAL: SCENE_NAMES.slice(), SCENES: SCENE_NAMES.slice(), STRIKE, MOTION, PAINT_SWAY };      // SCENE BACKGROUNDS: MANUAL = picked by hand only, never in the beat shuffle (ruling R30); STRIKE = Storm Throne's lightning gate (its tests)
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -13,6 +13,8 @@
   const T = { CONFIG: 0x20, CSD: 0x21, FRAME: 0x22 }, HEAD = 9;
   // DEC 12: hosted by another page (avatar.html: camera mode with the phone as the camera): window.__phoneCamHost = { canvas }
   const HOST = window.__phoneCamHost || null;
+  const portrait=!!HOST&&['127.0.0.1:18791','127.0.0.1:8797'].includes(location.host)&&location.pathname==='/avatar.html'&&Q.get('oneclick')==='1';
+  let correction=0;
   const canvas = HOST ? HOST.canvas : document.getElementById('c'), ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
   const note = HOST ? null : document.getElementById('note'), statsBox = HOST ? null : document.getElementById('stats');
   const SHOW_STATS = !HOST && Q.get('stats') === '1', COVER = !!HOST || Q.get('fit') === 'cover';
@@ -22,8 +24,10 @@
 
   const S = {
     ws: null, open: false, cfg: null, csd: null, decoder: null, codec: '', needKey: true, pending: null,
+    stopped: !!(HOST?.active && !HOST.active()), lastDrawAt: 0, aspect: 0,
     frames: 0, keys: 0, decoded: 0, drawn: 0, dropped: 0, errors: 0, resets: 0, bytes: 0, lastFrameAt: 0, hw: '',
-    at: new Map(),                                  // chunk timestamp (us) -> capture time on this PC (ms, wall clock)
+    at: new Map(), // chunk timestamp -> capture time, local queue time and canvas generation
+    lost: false, surface: 0,
     dDecode: [], dDraw: [], rIn: [], rDraw: [],
   };
   const say = (t) => { if (!note) return; note.textContent = t || ''; note.classList.toggle('show', !!t); };
@@ -41,28 +45,64 @@
     return 'avc1.640032';
   }
 
+  function clearPicture() {
+    // The overlay can cover the picture in the same paint, before the
+    // decoder clears its canvas. Standalone camera pages have no host.
+    if (S.lastDrawAt && HOST) { try { HOST.beforeClear?.(); } catch {} }
+    const hadPicture = S.lastDrawAt;
+    S.lastDrawAt = S.drawn = S.aspect = S.shotAt = 0;
+    if (hadPicture) {
+      // A failed canvas must not leave an old frame marked live.
+      try { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); } catch {}
+    }
+  }
   function closeDecoder() {
     if (S.decoder) { try { S.decoder.close(); } catch (e) { /* closed */ } }
     S.decoder = null; S.needKey = true; S.at.clear();
     if (S.pending) { try { S.pending.frame.close(); } catch (e) { /* closed */ } S.pending = null; }
+    if (HOST) clearPicture();
+  }
+  // A healthy decoder does not prove a healthy drawing surface. Cover the
+  // picture until a new frame actually draws after either canvas event.
+  function surfaceChanged(lost) {
+    S.lost = lost;
+    S.surface++;
+    if (S.pending) {
+      try { S.pending.frame.close(); } catch {}
+      S.pending = null;
+      S.dropped++;
+    }
+    clearPicture();
+  }
+  if (portrait) {
+    canvas.addEventListener?.('contextlost', () => surfaceChanged(true));
+    canvas.addEventListener?.('contextrestored', () => surfaceChanged(false));
   }
   function askKey() { if (S.ws && S.open) { try { S.ws.send('k'); } catch (e) { /* closing */ } } }
 
   function buildDecoder() {
     closeDecoder();
-    if (!S.cfg || !S.csd) return;
+    if (S.stopped || !S.cfg || !S.csd) return;
     if (typeof VideoDecoder !== 'function') { say('This browser cannot decode the phone camera (no WebCodecs).'); return; }
     S.codec = codecOf(S.csd);
     const d = new VideoDecoder({
       output: (frame) => {
-        const now = Date.now(), at = S.at.get(frame.timestamp);
+        if (S.decoder !== d || S.stopped) { frame.close(); return; }
+        const now = Date.now(), stamp = S.at.get(frame.timestamp), at = stamp?.at;
         S.at.delete(frame.timestamp);
         S.decoded++;
         if (at) push(S.dDecode, now - at, 600);
+        if (portrait && (S.lost || !stamp || stamp.surface !== S.surface)) {
+          frame.close(); S.dropped++; return;
+        }
         if (S.pending) { try { S.pending.frame.close(); } catch (e) { /* closed */ } S.dropped++; }
-        S.pending = { frame, at: at || 0 };
+        S.pending = { frame, at: at || 0, queued: stamp?.queued ?? now };
       },
-      error: () => { S.errors++; S.resets++; S.decoder = null; S.needKey = true; askKey(); setTimeout(() => { if (!S.decoder) buildDecoder(); }, 50); },
+      error: () => {
+        if (S.decoder !== d || S.stopped) return;
+        S.errors++; S.resets++; closeDecoder(); askKey();
+        setTimeout(() => { if (!S.stopped && !S.decoder) buildDecoder(); }, 50);
+      },
     });
     const base = { codec: S.codec, codedWidth: S.cfg.w, codedHeight: S.cfg.h, optimizeForLatency: true };
     const tryCfg = async () => {
@@ -75,7 +115,11 @@
       return false;
     };
     S.decoder = d;
-    tryCfg().then((ok) => { if (!ok && S.decoder === d) { say('This browser cannot decode the phone camera (' + S.codec + ').'); closeDecoder(); } else askKey(); });
+    tryCfg().catch(() => false).then((ok) => {
+      if (S.decoder !== d || S.stopped) return;
+      if (!ok) { say('This browser cannot decode the phone camera (' + S.codec + ').'); closeDecoder(); }
+      else askKey();
+    });
   }
 
   function onFrame(u8, dv) {
@@ -88,14 +132,19 @@
     const ts = Number(dv.getBigInt64(HEAD, true) / 1000n);     // us: unique per frame, rising
     let data = u8.subarray(HEAD + 9);
     if (key) { const j = new Uint8Array(S.csd.length + data.length); j.set(S.csd, 0); j.set(data, S.csd.length); data = j; S.keys++; }
-    S.at.set(ts, dv.getFloat64(1, true));
+    S.at.set(ts, {at:dv.getFloat64(1,true), queued:now, surface:S.surface});
     if (S.at.size > 240) S.at.delete(S.at.keys().next().value);
     try { d.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data })); S.needKey = false; }
     catch (e) { S.errors++; S.needKey = true; askKey(); }
   }
 
   function onMessage(ev) {
-    if (typeof ev.data === 'string') return;
+    if (typeof ev.data === 'string') {
+      if(portrait && /^upright:(0|90|180|270)$/.test(ev.data)){
+        correction=Number(ev.data.slice(8));clearPicture();
+      }
+      return;
+    }
     const u8 = new Uint8Array(ev.data);
     if (u8.length < HEAD) return;
     const type = u8[0];
@@ -107,43 +156,68 @@
   }
 
   function connect() {
-    const s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/phone-video');
+    if (S.stopped || S.ws) return;
+    const s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + (portrait?'/phone-video?portrait=1':'/phone-video'));
     s.binaryType = 'arraybuffer';
     S.ws = s;
-    s.onopen = () => { S.open = true; };
-    s.onmessage = onMessage;
+    s.onopen = () => { if (S.ws === s) S.open = true; };
+    s.onmessage = ev => { if (S.ws === s && !S.stopped) onMessage(ev); };
     s.onerror = () => {};
-    s.onclose = () => { S.open = false; if (S.ws === s) S.ws = null; closeDecoder(); S.cfg = null; S.csd = null; if (!S.stopped) setTimeout(connect, 1000); };
+    s.onclose = () => {
+      if (S.ws !== s) return;
+      S.open = false; S.ws = null; closeDecoder(); S.cfg = null; S.csd = null;
+      if (!S.stopped) setTimeout(connect, 1000);
+    };
   }
 
   // ---------------------------------------------------------------- drawing: the newest picture, turned upright, fitted
-  function draw() {
-    requestAnimationFrame(draw);
+  function draw() { requestAnimationFrame(draw); refresh(); }
+  // The overlay asks for this first, so its pieces and the picture always show the same frame.
+  function refresh() {
     const now = Date.now();
     const p = S.pending;
     if (p && !DRAW) { S.pending = null; try { p.frame.close(); } catch (e) { /* closed */ } S.drawn++; push(S.rDraw, now, 400); if (p.at) push(S.dDraw, Date.now() - p.at, 600); }
     else if (p) {
       S.pending = null;
-      const f = p.frame, rot = TURN !== null ? TURN : S.cfg ? S.cfg.rotation : 0, side = rot === 90 || rot === 270;
-      const fw = f.displayWidth, fh = f.displayHeight, pw = side ? fh : fw, ph = side ? fw : fh;
-      const cw = canvas.clientWidth || 1080, ch = canvas.clientHeight || 1920, dpr = Math.min(2, window.devicePixelRatio || 1);
-      const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
-      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-      const k = COVER ? Math.max(W / pw, H / ph) : Math.min(W / pw, H / ph);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      ctx.translate(W / 2, H / 2);
-      if (MIRROR) ctx.scale(-1, 1);
-      ctx.rotate(rot * Math.PI / 180);
-      ctx.scale(k, k);
-      ctx.drawImage(f, -fw / 2, -fh / 2);
-      f.close();
-      S.drawn++; push(S.rDraw, now, 400);
-      if (p.at) push(S.dDraw, Date.now() - p.at, 600);
+      const f = p.frame;
+      try {
+        // Use time on this PC. The phone's clock is not the visibility clock.
+        if (portrait && (S.lost || !ctx || ctx.isContextLost?.() || now < p.queued || now - p.queued >= 1500)) {
+          S.dropped++; clearPicture(); return;
+        }
+        const rot = TURN !== null ? TURN : ((S.cfg?.rotation||0)+correction)%360, side = rot === 90 || rot === 270;
+        const fw = f.displayWidth, fh = f.displayHeight, pw = side ? fh : fw, ph = side ? fw : fh;
+        const cw = canvas.clientWidth || 1080, ch = canvas.clientHeight || 1920, dpr = Math.min(2, window.devicePixelRatio || 1);
+        const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
+        if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+        // The shot follows the host, fills 9:16 and can show more of the room (js/v9/camera-view.js). Without it: the centred crop.
+        let shot = null;
+        if (HOST && window.RVCameraView) { try { shot = window.RVCameraView.paint(ctx, f, fw, fh, rot, W, H); } catch { ctx.reset?.(); } }
+        if (!shot) {
+        const k = COVER ? Math.max(W / pw, H / ph) : Math.min(W / pw, H / ph);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+        ctx.translate(W / 2, H / 2);
+        if (MIRROR) ctx.scale(-1, 1);
+        ctx.rotate(rot * Math.PI / 180);
+        ctx.scale(k, k);
+        ctx.drawImage(f, -fw / 2, -fh / 2);
+        }
+        if(HOST){try{window.RVRealCamera?.warp(ctx,W,H,{width:pw,height:ph,mirror:shot?shot.sx<0:MIRROR,...(shot?{map:shot}:null)});}catch(_){/* always show the original phone frame */}}
+        if (portrait && (S.lost || ctx.isContextLost?.())) {
+          S.dropped++; clearPicture(); return;
+        }
+        S.lastDrawAt = now; S.aspect = pw / ph; S.shotAt = p.at; S.drawn++; push(S.rDraw, now, 400);
+        if (p.at) push(S.dDraw, Date.now() - p.at, 600);
+      } catch {
+        S.errors++; S.dropped++; clearPicture(); return;
+      } finally {
+        try { f.close(); } catch {}
+      }
       say('');
-    } else if (S.drawn && now - S.lastFrameAt > 1500) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);      // the phone stopped: nothing stale stays on stream
-      S.drawn = 0;
+    } else if (S.drawn && now - (DRAW ? S.lastDrawAt : S.lastFrameAt) > 1500) {
+      // A decoder can stall even while encoded frames continue to arrive.
+      clearPicture();
     }
     if (SHOW_STATS && now - (S.statsAt || 0) > 250) {
       S.statsAt = now;
@@ -160,7 +234,17 @@
       decode: { med: pct(S.dDecode, 0.5), p95: pct(S.dDecode, 0.95), n: S.dDecode.length }, draw: { med: pct(S.dDraw, 0.5), p95: pct(S.dDraw, 0.95), n: S.dDraw.length },
     };
   }
-  window.__phoneCam = { state, stop() { S.stopped = true; if (S.ws) { try { S.ws.close(); } catch (e) { /* closing */ } } }, start() { if (!S.stopped) return; S.stopped = false; if (!S.ws) connect(); } };
+  // The hosted layer only needs the actual picture state, not sorted latency samples.
+  function picture() {
+    return { drawn: S.drawn, aspect: S.aspect, at: S.shotAt || 0, live: !!(!S.stopped && S.open && S.lastDrawAt && Date.now() - S.lastDrawAt < 1500) };
+  }
+  function stop() {
+    const s = S.ws;
+    S.stopped = true; S.ws = null; S.open = false; S.cfg = S.csd = null;
+    closeDecoder(); clearPicture();
+    if (s) { try { s.close(); } catch (e) { /* closing */ } }
+  }
+  window.__phoneCam = { state, picture, refresh, stop, start() { if (!S.stopped) return; S.stopped = false; connect(); } };
   connect();
   requestAnimationFrame(draw);
 })();

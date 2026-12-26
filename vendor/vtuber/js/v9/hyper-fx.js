@@ -304,20 +304,29 @@ void main() {
 
   /** scale / maxW: over a camera the plasma is drawn at this part of the layer's size (it is soft light; 0.6 keeps a 1080 x 1920
    *  layer near 1 ms on his card); backScale / backMaxW: over a picture of the page the whole picture goes through it, so more of it */
-  function create({ scale = 0.6, maxW = 720, backScale = 0.75, backMaxW = 810 } = {}) {
+  function create({ scale = 0.6, maxW = 720, backScale = 0.75, backMaxW = 810, parallelOnly = false } = {}) {
     const doc = root.document;
     if (!doc || !doc.createElement) return null;
     let cv = null, gl = null, prog = null, tex = null, texB = null, U = null, stage = 0, row = 0, px = null, lost = false, ms = 0, draws = 0, failed = false, backs = 0;
     const now = () => (root.performance ? root.performance.now() : 0);
     try { cv = doc.createElement('canvas'); cv.width = cv.height = 16; gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }); } catch (e) { gl = null; }
     if (!gl) return null;
+    // Never stall a host frame for the optional plasma. BossCam already has
+    // a canvas beam for older cards and for the frames before GL is ready.
+    let parallel=gl.getExtension?.('KHR_parallel_shader_compile');
+    if(parallelOnly && !parallel)return null;
     if (cv.addEventListener) {
       cv.addEventListener('webglcontextlost', (e) => { try { e.preventDefault(); } catch (x) { /* nothing */ } lost = true; }, false);
-      cv.addEventListener('webglcontextrestored', () => { lost = false; stage = px ? 1 : 0; prog = tex = texB = null; }, false);
+      cv.addEventListener('webglcontextrestored', () => { lost = false; parallel=gl.getExtension?.('KHR_parallel_shader_compile');
+        if(parallelOnly&&!parallel)failed=true;
+        stage = row >= NOISE ? 1 : 0; prog = tex = texB = null; }, false);
+    }
+    function startLink() {
+      const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!parallel && !gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('hyper-fx shader: ' + gl.getShaderInfoLog(s)); return s; };
+      prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.bindAttribLocation(prog, 0, 'aP'); gl.linkProgram(prog);
+      if(parallel)gl.flush();
     }
     function build() {
-      const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('hyper-fx shader: ' + gl.getShaderInfoLog(s)); return s; };
-      prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.bindAttribLocation(prog, 0, 'aP'); gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('hyper-fx link: ' + gl.getProgramInfoLog(prog));
       U = {}; for (const n of UNI) U[n] = gl.getUniformLocation(prog, n);
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -356,12 +365,18 @@ void main() {
       if (failed || lost) return false;
       if (stage === 3) return true;
       try {
+        if (parallel && !prog) startLink();
         if (stage === 0) { if (!px) px = new Uint8Array(NOISE * NOISE * 4); for (let i = 0; i < 8 && row < NOISE; i++) noiseRow(px, row++); if (row >= NOISE) stage = 1; return false; }
-        if (stage === 1) { build(); stage = 2; return false; }
+        if (stage === 1) {
+          if(!prog)startLink();
+          // LINK_STATUS, locations and shader status can all block the renderer.
+          if(parallel&&!gl.getProgramParameter(prog,parallel.COMPLETION_STATUS_KHR))return false;
+          build(); stage = 2; return false;
+        }
         size(W || 1080, H || 1920, false);
         render({ W: W || 1080, H: H || 1920, t: 1, mouth: [(W || 1080) / 2, (H || 1920) * 0.4], unit: (W || 1080) / 6, charge: 0.5, beam: 0.5, age: 0.2, to: [(W || 1080) / 2, H || 1920], w0: 40, wE: 300, dim: 0.5, lite: 0.5, front: 0.5, beat: 0.5 });      // (unseen: the card makes the program ready)
-        gl.finish(); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-        if (ctx && ctx.drawImage) { try { ctx.drawImage(cv, 0, 0, W || 1080, H || 1920); } catch (e) { /* nothing */ } }      // (empty: the first copy into the 2D layer is the slow one, done here, unseen)
+        if(!parallel)gl.finish(); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+        if (!parallel && ctx && ctx.drawImage) { try { ctx.drawImage(cv, 0, 0, W || 1080, H || 1920); } catch (e) { /* nothing */ } }      // (empty: the first copy into the 2D layer is the slow one, done here, unseen)
         stage = 3; return true;
       } catch (e) { failed = true; if (root.console && root.console.warn) root.console.warn(String(e && e.message ? e.message : e)); return false; }
     }
@@ -379,7 +394,9 @@ void main() {
       draws++; ms += (now() - b0 - ms) * 0.1;
       return true;
     }
-    return { warm, draw, ready: () => stage === 3 && !lost && !failed, stats: () => ({ ready: stage === 3 && !lost && !failed, lost, failed, ms, draws, backs, w: cv.width, h: cv.height }), debug: { canvas: cv, gl: () => gl } };
+    /** its graphics context goes back at once (a page may hold about 16); this one draws nothing afterwards */
+    function release() { lost = true; try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (e) { /* gone */ } }
+    return { warm, draw, release, ready: () => stage === 3 && !lost && !failed, stats: () => ({ ready: stage === 3 && !lost && !failed, lost, failed, ms, draws, backs, w: cv.width, h: cv.height }), debug: { canvas: cv, gl: () => gl } };
   }
   return { create, noiseRow, vn, NOISE, FS, preload: () => Promise.resolve(null) };
 });

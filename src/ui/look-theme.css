@@ -1,0 +1,154 @@
+/* Desktop chrome only. Match VTuber js/v9/host-colors.js without loading
+   the avatar runtime. Crimson uses the original ui.css and setup.css.
+   Keep --red, --crimson, --lamp and the live Atom's colours independent. */
+html[data-rv-ui="blue"] {
+  --rv-accent:#50baff; --rv-edge:#72ecff; --rv-bright:#ceefff; --rv-surface:#08111e;
+  --rv-raised:#102540; --rv-line:#315777; --rv-selected:#104e87; --rv-ink:#05182d;
+}
+html[data-rv-ui="pink"] {
+  --rv-accent:#ff70c4; --rv-edge:#ffc0da; --rv-bright:#ffe1fc; --rv-surface:#1c0d19;
+  --rv-raised:#35172e; --rv-line:#78405c; --rv-selected:#8c205f; --rv-ink:#24071b;
+}
+html[data-rv-ui="violet"] {
+  --rv-accent:#b392ff; --rv-edge:#77c1ff; --rv-bright:#f0e6ff; --rv-surface:#110d20;
+  --rv-raised:#261d40; --rv-line:#574483; --rv-selected:#593995; --rv-ink:#1b0827;
+}
+html[data-rv-ui="mint"] {
+  --rv-accent:#4eebc9; --rv-edge:#a0e8ff; --rv-bright:#ccfff9; --rv-surface:#061617;
+  --rv-raised:#0c2b30; --rv-line:#266468; --rv-selected:#13585f; --rv-ink:#061c21;
+}
+html[data-rv-ui="gold"] {
+  --rv-accent:#ffc455; --rv-edge:#ff9068; --rv-bright:#fff2c5; --rv-surface:#17110c;
+  --rv-raised:#302216; --rv-line:#735430; --rv-selected:#794113; --rv-ink:#241608;
+}
+html[data-rv-ui="granite"] {
+  --rv-accent:#d1d9e5; --rv-edge:#99b3d5; --rv-bright:#f0f5ff; --rv-surface:#101217;
+  --rv-raised:#212631; --rv-line:#4d586c; --rv-selected:#3e506a; --rv-ink:#0b121d;
+}
+html[data-rv-ui="aurora"] {
+  --rv-accent:#67e3fa; --rv-edge:#df83ff; --rv-bright:#e3f3ff; --rv-surface:#0d1120;
+  --rv-raised:#1f2445; --rv-line:#4e5288; --rv-selected:#4b3f89; --rv-ink:#08142b;
+}
+html[data-rv-ui="ember"] {
+  --rv-accent:#ff5b60; --rv-edge:#c697ff; --rv-bright:#ffe1d8; --rv-surface:#160c16;
+  --rv-raised:#311328; --rv-line:#79435d; --rv-selected:#8f2442; --rv-ink:#1e0712;
+}
+html[data-rv-ui="orchid"] {
+  --rv-accent:#d29aff; --rv-edge:#efb569; --rv-bright:#f2e3ff; --rv-surface:#130d1b;
+  --rv-raised:#281835; --rv-line:#644479; --rv-selected:#67338d; --rv-ink:#190721;
+}
+html[data-rv-ui="pine"] {
+  --rv-accent:#92c39b; --rv-edge:#dbbb77; --rv-bright:#f4ebc8; --rv-surface:#0a1512;
+  --rv-raised:#152d26; --rv-line:#436357; --rv-selected:#275244; --rv-ink:#0b1c11;
+}
+html[data-rv-ui="lime"] {
+  --rv-accent:#a4ff49; --rv-edge:#d785ff; --rv-bright:#edffcc; --rv-surface:#0a0d11;
+  --rv-raised:#19272a; --rv-line:#446363; --rv-selected:#35582e; --rv-ink:#0a1a10;
+}
+html[data-rv-ui="copper"] {
+  --rv-accent:#ff9655; --rv-edge:#edbd7a; --rv-bright:#ffe1bb; --rv-surface:#150f0e;
+  --rv-raised:#31201b; --rv-line:#764231; --rv-selected:#7c361d; --rv-ink:#1c0d07;
+}
+html[data-rv-ui="broadcast"] {
+  --rv-accent:#ff4959; --rv-edge:#ffe8c2; --rv-bright:#fff4e0; --rv-surface:#100c0e;
+  --rv-raised:#24151b; --rv-line:#80323a; --rv-selected:#8f1724; --rv-ink:#1d0607;
+}
+html[data-rv-ui="crown"] {
+  --rv-accent:#ffca4e; --rv-edge:#cd76ff; --rv-bright:#fff2cf; --rv-surface:#140b20;
+  --rv-raised:#291343; --rv-line:#745487; --rv-selected:#633174; --rv-ink:#150a22;
+}
+html[data-rv-ui="field"] {
+  --rv-accent:#b5da5e; --rv-edge:#d0d8d6; --rv-bright:#ecf4d8; --rv-surface:#10140f;
+  --rv-raised:#222a21; --rv-line:#556049; --rv-selected:#445632; --rv-ink:#101710;
+}
+html[data-rv-ui="sunset"] {
+  --rv-accent:#ff8b60; --rv-edge:#ff65b4; --rv-bright:#ffebdd; --rv-surface:#1a0d1a;
+  --rv-raised:#361a32; --rv-line:#884561; --rv-selected:#892449; --rv-ink:#240d20;
+}
+html[data-rv-ui="frost"] {
+  --rv-accent:#bef5ff; --rv-edge:#839dff; --rv-bright:#f4feff; --rv-surface:#091624;
+  --rv-raised:#132f44; --rv-line:#3a647c; --rv-selected:#225370; --rv-ink:#071323;
+}
+html[data-rv-ui="voltage"] {
+  --rv-accent:#4cff95; --rv-edge:#ffdd66; --rv-bright:#deffe7; --rv-surface:#07150f;
+  --rv-raised:#132d23; --rv-line:#286849; --rv-selected:#12613b; --rv-ink:#05150d;
+}
+html[data-rv-ui="sepia"] {
+  --rv-accent:#e1ca9e; --rv-edge:#aba699; --rv-bright:#f5ebd8; --rv-surface:#14120f;
+  --rv-raised:#26231f; --rv-line:#655b4d; --rv-selected:#59482e; --rv-ink:#14120f;
+}
+
+@media (forced-colors: none) {
+  html[data-rv-ui] {
+    --rv-glow: color-mix(in srgb, var(--rv-accent) 18%, transparent);
+    --rv-trim: color-mix(in srgb, var(--rv-edge) 43%, var(--rv-line));
+    --rv-back:
+      radial-gradient(95% 42% at 17% -12%, var(--rv-glow), transparent 90%),
+      radial-gradient(72% 64% at 110% 25%, color-mix(in srgb, var(--rv-edge) 7%, transparent), transparent 84%),
+      var(--rv-surface);
+  }
+  html[data-rv-ui] body,
+  html[data-rv-ui] #settings,
+  html[data-rv-ui] #guide { background: var(--rv-back); }
+
+  /* These two marks are decorative. The connection indicator has its
+     own SVG and its own live, hold, paused and disconnected signals. */
+  html[data-rv-ui] .brand .mark #core stop:first-child { stop-color: var(--rv-bright); }
+  html[data-rv-ui] .brand .mark #core stop:nth-child(2) { stop-color: var(--rv-accent); }
+  html[data-rv-ui] .brand .mark #core stop:last-child { stop-color: var(--rv-selected); }
+  html[data-rv-ui] :is(.brand, #setup-mark) .mark > circle:not([fill="url(#core)"]) { fill: var(--rv-accent); }
+  html[data-rv-ui] .brand span,
+  html[data-rv-ui] #setup-head b span,
+  html[data-rv-ui] #setup-kicker { color: var(--rv-accent); }
+  html[data-rv-ui] #settings .drawer-head h2 { color: var(--rv-bright); }
+  html[data-rv-ui] :is(#gear, #close-settings):enabled:hover {
+    color: var(--rv-bright);
+    border-color: var(--rv-trim);
+  }
+  html[data-rv-ui] #setup-shortcut:enabled {
+    background: var(--rv-accent);
+    color: var(--rv-ink);
+    border-color: var(--rv-accent);
+    box-shadow: inset 0 1px #fff4, 0 2px 12px var(--rv-glow);
+  }
+  html[data-rv-ui] #setup-shortcut:enabled:hover { border-color: var(--rv-bright); }
+  html[data-rv-ui] #vtcard:not(.on, .fix, .wait) {
+    border-color: var(--rv-line);
+    background: linear-gradient(153deg, var(--rv-raised), var(--rv-surface));
+    box-shadow: inset 0 1px #ffffff0d;
+  }
+
+  /* Only the guide's original decorative spectrum is tinted. It sits on
+     an isolated background behind the heading, separate from the meters. */
+  html[data-rv-ui] #setup-head { background: var(--rv-surface); border-color: var(--rv-line); }
+  html[data-rv-ui] #setup-dial {
+    background:
+      radial-gradient(58% 115% at 84% 54%, color-mix(in srgb, var(--rv-selected) 49%, var(--rv-surface)), transparent 90%),
+      linear-gradient(112deg, var(--rv-raised), var(--rv-surface) 65%);
+  }
+  html[data-rv-ui] #setup-spectrum { mix-blend-mode: luminosity; }
+  html[data-rv-ui] #setup-bars i[data-tone=ok] { background: var(--rv-accent); box-shadow: 0 0 8px var(--rv-glow); }
+  /* An outlined step stays distinct even when completed bars are silver. */
+  html[data-rv-ui] #setup-bars i[data-tone=current] { background: var(--rv-selected); box-shadow: inset 0 0 0 2px white; }
+  html[data-rv-ui] #guide-steps [aria-current=step] span { color: var(--rv-accent); }
+  html[data-rv-ui] #guide:not([data-step=send]) #setup-label { color: var(--rv-bright); }
+  html[data-rv-ui] #guide #setup-expand:enabled[aria-expanded=true] { color: var(--rv-edge); }
+
+  /* Allowlist the ordinary navigation actions. Recovery, recording,
+     updating, live, phone and handoff controls retain the stock states. */
+  html[data-rv-ui] #vtcard:not(.on, .fix, .wait) #vtcard-btn:enabled,
+  html[data-rv-ui] #guide:is([data-step=private], [data-step=ready], [data-step=board], [data-step=camera], [data-step=fit], [data-step=picture], [data-step=sound], [data-step=send]) #guide-btn:enabled {
+    color: white;
+    background: linear-gradient(108deg, var(--rv-selected), color-mix(in srgb, var(--rv-selected) 48%, var(--rv-surface)));
+    box-shadow: inset 0 0 0 1px var(--rv-trim), inset 0 -2px var(--rv-accent), 0 4px 16px var(--rv-glow);
+  }
+  html[data-rv-ui] #guide:is([data-step=private], [data-step=ready], [data-step=board], [data-step=camera], [data-step=fit], [data-step=picture], [data-step=sound], [data-step=send]) #guide-btn:disabled {
+    background: var(--rv-raised);
+    color: color-mix(in srgb, var(--rv-bright) 60%, #9eacb9);
+    box-shadow: inset 0 0 0 1px var(--rv-line);
+    filter: none;
+  }
+  html[data-rv-ui] #vtcard:not(.on, .fix, .wait) #vtcard-btn:enabled:hover {
+    box-shadow: inset 0 0 0 1px var(--rv-edge), inset 0 -2px var(--rv-accent), 0 4px 16px var(--rv-glow);
+  }
+}

@@ -23,8 +23,8 @@
 //           let go slowly = it parks and floats; let go in a flick = thrown away. A pinch near a parked card takes it.
 //   VIZ     open palm UP -> a spectrum crown above the palm. A second open hand -> a wide waveform between the palms.
 //   HOLE    a fist, held -> a black hole charges above it; open the hand -> it stays and grows with the spread of
-//           the fingers; a fist again tightens and charges it; a flick or a palm push (or taking the hand away
-//           while it is charged) = the blast. It swallows the album card when the card comes near.
+//           the fingers; a fist again tightens and charges it. A flick or a palm push makes a blast.
+//           Lost tracking quietly fades it. It swallows the album card when the card comes near.
 //   FIRE    open palm OUT, held still -> a flame stands on the palm; a palm push throws a fireball at the camera, a
 //           flick throws it along the hand's way.
 //   TRAILS  every fingertip of a seen hand writes light (the renderer keeps it: a long exposure).
@@ -61,7 +61,7 @@
     },
     fire: { out: 0.55, stay: 0.3, outFor: 0.55, calm: 0.22, spread: 0.33, grace: 0.4, flick: 1.0, ball: 1.15, camBall: 0.62 },
     face: { ex: 0.78, ey: 0.62, dy: 0.06, after: 0.3, tau: 0.3, pad: 0.6 },
-    trails: { strobeHz: 17 },
+    trails: { strobeHz: 0 },
   };
 
   /** what the three local readers see in one hand of the gesture reader */
@@ -90,7 +90,16 @@
     const B = { mode: 'off', k: 0, x: 0, y: 0, r: P.hole.r, rT: P.hole.r, charge: 0, id: 0, lostAt: -9, t0: -9, flare: 0, spin: 0, ox: 0, oy: 0, cover: 0, blast: null, fast: 0 };
     const F = { flames: new Map(), balls: [], bursts: [] };
     const M = { beat: 0, strobe: 0, drop: 0, level: 0, bass: 0, mid: 0, high: 0, kickAt: -9, bar: 0 };
-    let asp = 0.5625, ev = [];
+    let asp = 0.5625, ev = [], sampleAt=null;
+    const rest=[A,V,B,M].map(o=>({...o}));
+    function reset(){
+      H.clear();sampleAt=null;
+      [A,V,B,M].forEach((o,i)=>{
+        for(const key of Object.keys(o))if(!(key in rest[i]))delete o[key];
+        Object.assign(o,rest[i]);
+      });
+      F.flames.clear();F.balls.length=F.bursts.length=0;
+    }
 
     /** keep (x, y) of a thing of radius r off his eyes and mouth: where it should be, and whether it is over them now */
     function faceClear(face, x, y, r) {
@@ -106,7 +115,7 @@
     function offFace(o, face, x, y, r, dt, live) {
       const c = live ? faceClear(face, x, y, r) : null;
       // (the test is on the place it would have WITHOUT the slide, so it does not hop back and forth at the edge)
-      o.want = c ? o.want + dt : Math.max(0, (o.want || 0) - dt * 2);
+      o.want = c ? (o.want||0) + dt : Math.max(0, (o.want || 0) - dt * 2);
       const go = c && o.want > P.face.after;
       o.ox = ease(o.ox, go ? c.x - x : 0, dt, P.face.tau); o.oy = ease(o.oy, go ? c.y - y : 0, dt, P.face.tau);
       const sx = x + o.ox, sy = y + o.oy;
@@ -130,6 +139,12 @@
       music(t, dt, e.audio);
       const hands = (s && s.hands ? s.hands : []).filter((h) => h.on && !h.moving && h.pts);
       const evs = s && s.events ? s.events : [];
+      const sample=fin(s?.t)?s.t:t, nextSample=sample!==sampleAt;
+      sampleAt=sample;
+      // A pose may be drawn many times between camera samples. Only a new
+      // measured hand can start an effect or grab a previously parked card.
+      const measured=h=>h.seen&&!h.held&&h.whole!==false&&(h.score==null||h.score>=.52);
+      const confirm=h=>nextSample&&measured(h);
       // ---- every hand's own numbers and timers
       for (const id of H.keys()) if (!hands.some((h) => h.id === id)) H.delete(id);
       const hs = hands.map((h) => {
@@ -141,12 +156,12 @@
         // the fastest it has just been (the reader names a new pose a moment late: by then a flick is already slowing)
         if (q.sp >= q.peak) { q.peak = q.sp; q.pvx = q.vx; q.pvy = q.vy; } else q.peak = Math.max(q.sp, q.peak - dt * 2);
         const px = h.pinchAt[0] * asp, py = h.pinchAt[1];
-        if (h.pose === 'pinch') { if (!q.pinch) q.pinch = { x: px, y: py, t, used: false, top: py }; q.pinch.top = Math.min(q.pinch.top, py); q.pinchOff = 0; }
+        if (h.seen&&!h.held&&h.pose === 'pinch') { if (!q.pinch) q.pinch = { x: px, y: py, t, used: false, top: py }; q.pinch.top = Math.min(q.pinch.top, py); q.pinchOff = 0; }
         else { q.pinchOff += dt; if (q.pinchOff > 0.09) q.pinch = null; }
         const isOpen = h.pose === 'open' || h.pose === 'palmup' ||      // (DEC 9 INT r2: dec9-hands names a flat palm to the ceiling 'palmup'; it is still an open hand for the visualizer)
            (h.pose === 'relaxed' && r.open > 0.72);
         q.upFor = isOpen && r.up > P.viz.up ? Math.min(0.8, q.upFor + dt) : Math.max(0, q.upFor - dt * 2);
-        q.fistFor = h.pose === 'fist' ? q.fistFor + dt : 0;
+        q.fistFor = h.seen&&!h.held&&h.pose === 'fist' ? q.fistFor + dt : 0;
         q.outFor = h.pose === 'open' && r.out > P.fire.out && r.up < P.viz.up && r.spread >= P.fire.spread && q.sp < P.fire.calm ? Math.min(0.9, q.outFor + dt) : Math.max(0, q.outFor - dt * 3);
         q.frameFor = r.frame ? Math.min(0.8, q.frameFor + dt) : Math.max(0, q.frameFor - dt * 3);
         return { h, q, r, X, Y, px, py, isOpen };
@@ -156,13 +171,13 @@
       // ================================================================= ALBUM
       const song = e.song && (e.song.id || e.song.title) ? e.song : null, songKey = song ? String(song.id || song.title) : null;
       if (songKey !== A.song) { if (A.mode !== 'off' && A.song !== null && songKey) { A.flipAt = t; A.spinT += TAU; ev.push({ type: 'album-song', t }); } A.song = songKey; }
-      const pinching = hs.filter((o) => o.q.pinch && o.h.pose === 'pinch' && t - o.q.pinch.t >= P.album.pinchFor);
+      const pinching = hs.filter((o) => confirm(o.h)&&o.q.pinch && o.h.pose === 'pinch' && t - o.q.pinch.t >= P.album.pinchFor);
       const summon = (x, y, sz, from, mode, ids, how) => { A.mode = 'in'; A.next = mode; A.ids = ids; A.t0 = t; A.from = from; A.x = from[0]; A.y = from[1]; A.vx = 0; A.vy = 0; A.sT = sz; A.s = sz * 0.55; A.spin = -Math.PI * 1.5; A.spinT = 0; A.roll = 0.5; A.eat = 0; A.tx = x; A.ty = y; ev.push({ type: 'album-summon', how, t }); };
       if (!on.album) { if (A.mode !== 'off' && A.mode !== 'gone') { A.mode = 'gone'; A.t0 = t; } }
       else if (A.mode === 'off' || A.mode === 'gone') {
         // the blind pulled down: a held pinch that has come down by `pull`
         const pl = pinching.find((o) => !o.q.pinch.used && o.py - o.q.pinch.top >= P.album.pull && t - o.q.pinch.t <= P.album.pullIn && !(B.mode !== 'off' && B.id === o.h.id));
-        const fr = hs.filter((o) => o.q.frameFor >= P.album.frameFor);
+        const fr = hs.filter((o) => confirm(o.h)&&o.q.frameFor >= P.album.frameFor);
         if (pl) { pl.q.pinch.used = true; summon(pl.px, pl.py, P.album.size, [pl.px + (pl.px < asp / 2 ? -0.12 : 0.12), -0.3], 'held', [pl.h.id], 'pull'); }
         else if (fr.length >= 2) {
           const d = Math.hypot(fr[0].px - fr[1].px, fr[0].py - fr[1].py);
@@ -175,11 +190,16 @@
         if (A.mode === 'in' || A.mode === 'held' || A.mode === 'two' || A.mode === 'free') {
           // who has it now
           if (A.mode !== 'in' || t - A.t0 >= C.fly) {
-            if (A.mode === 'in') A.mode = A.next === 'held' && held.length ? 'held' : 'free';
+            if (A.mode === 'in') {
+              A.mode = A.next === 'held' && held.length ? 'held' : 'free';
+              if (A.mode === 'free') A.ids = [];
+            }
             // a pinch near a parked card takes it; a second pinch while it is held stretches it
             for (const o of pinching) {
               if ((A.ids || []).includes(o.h.id) || o.q.pinch.used) continue;
-              const near = Math.hypot(o.px - A.x, o.py - A.y) < A.s * (A.mode === 'free' ? C.grab + 0.5 : 2.2);
+              // A card floating beside the face can be a full width away
+              // from its spring target. Hit the visible cover.
+              const near = Math.hypot(o.px - (A.sx??A.x), o.py - (A.sy??A.y)) < A.s * (A.mode === 'free' ? C.grab + 0.5 : 2.2);
               if (!near || (B.mode !== 'off' && B.id === o.h.id)) continue;
               o.q.pinch.used = true;
               if (A.mode === 'free') { A.mode = 'held'; A.ids = [o.h.id]; ev.push({ type: 'album-grab', t }); }
@@ -204,7 +224,7 @@
             } else if (any && any.h.on) {
               // he let go: a flick throws it, a calm hand parks it. (A hand the tracker only HOLDS never throws.)
               const L = A.last || { sp: 0, vx: 0, vy: 0 };
-              if (any.h.seen && L.sp >= C.throwSpeed) { A.mode = 'thrown'; A.t0 = t; A.vx = L.vx * 1.25; A.vy = L.vy * 1.25; A.spinRate = (L.vx >= 0 ? 1 : -1) * (5 + L.sp * 3); ev.push({ type: 'album-throw', t, speed: L.sp }); }
+                if (confirm(any.h) && L.seen && L.sp >= C.throwSpeed) { A.mode = 'thrown'; A.t0 = t; A.vx = L.vx * 1.25; A.vy = L.vy * 1.25; A.spinRate = (L.vx >= 0 ? 1 : -1) * (5 + L.sp * 3); ev.push({ type: 'album-throw', t, speed: L.sp }); }
               else { A.mode = 'free'; A.ids = []; ev.push({ type: 'album-park', t }); }
             } else { A.mode = 'free'; A.ids = []; ev.push({ type: 'album-park', t, lost: true }); }      // the hand is gone: it parks where it is
           }
@@ -220,9 +240,10 @@
           const f = (t - A.t0) / C.throwFor; A.k = clamp(1 - f * f, 0, 1);
           if (f >= 1 || A.x < -0.4 || A.x > asp + 0.4 || A.y < -0.4 || A.y > 1.4) { A.mode = 'off'; A.k = 0; }
         } else if (A.mode === 'eaten') {
+          if(A.bite&&e.mouth){A.bite.x=e.mouth.x;A.bite.y=e.mouth.y;}
           A.eat = clamp((t - A.t0) / C.eat, 0, 1); live = false;
-          const f = A.eat * A.eat; A.x = ease(A.x, B.x, dt, 0.16 - 0.1 * f); A.y = ease(A.y, B.y, dt, 0.16 - 0.1 * f); A.spin += dt * (3 + 22 * f); A.spinT = A.spin; A.k = 1 - ss(0.75, 1, A.eat);
-          if (A.eat >= 1) { A.mode = 'off'; A.k = 0; B.flare = 1; ev.push({ type: 'album-swallowed', t }); }
+          const f = A.eat * A.eat; A.x = ease(A.x, A.bite?.x ?? B.x, dt, 0.16 - 0.1 * f); A.y = ease(A.y, A.bite?.y ?? B.y, dt, 0.16 - 0.1 * f); A.spin += dt * (A.bite ? 2 : (3 + 22 * f)); A.spinT = A.spin; A.k = 1 - ss(0.75, 1, A.eat);
+          if (A.eat >= 1) { A.mode = 'off'; A.k = 0; if(A.bite){e.bite?.(t);A.bite=null;}else B.flare = 1; ev.push({ type: 'album-swallowed', t }); }
         } else if (A.mode === 'gone') { A.k = Math.max(0, A.k - dt / 0.35); live = false; if (A.k <= 0) A.mode = 'off'; }
         else if (A.mode !== 'off') {
           // the spring to its place (critically damped: no ringing in his fingers), the lean from its own speed
@@ -230,17 +251,37 @@
             A.x = tx + (dx + jx) * e1; A.y = ty + (dy + jy) * e1; A.vx = (A.vx - jx * w) * e1; A.vy = (A.vy - jy * w) * e1; }
           A.k = Math.min(1, A.k + dt / 0.18); A.s = ease(A.s, A.sT, dt, 0.09); A.roll = ease(A.roll, A.rollT, dt, 0.08); A.spin = ease(A.spin, A.spinT, dt, P.album.spin / 3);
           A.yaw = ease(A.yaw, clamp(-A.vx * 0.55, -0.7, 0.7), dt, 0.1); A.pitch = ease(A.pitch, clamp(A.vy * 0.5, -0.6, 0.6), dt, 0.1);
-          // the hole takes it
-          if (B.mode !== 'off' && B.k > 0.6 && A.mode !== 'in' && Math.hypot(A.x - B.x, A.y - B.y) < B.r * P.hole.eatR + A.s * 0.35) { A.mode = 'eaten'; A.t0 = t; A.ids = []; ev.push({ type: 'album-swallow', t }); }
+          if (A.mode!=='eaten' && B.mode !== 'off' && B.k > 0.6 && A.mode !== 'in' && Math.hypot(A.x - B.x, A.y - B.y) < B.r * P.hole.eatR + A.s * 0.35) { A.bite=null; A.mode = 'eaten'; A.t0 = t; A.ids = []; ev.push({ type: 'album-swallow', t }); }
         }
         const fl = A.mode === 'free' ? 1 : 0; A.by = ease(A.by, fl, dt, 0.5);
-        const bob = A.by * 0.008 * Math.sin(t * 1.7), sh = offFace(A, face, A.x, A.y + bob, A.s * 0.5, dt, live && A.mode !== 'in');
+        // Ease out of face avoidance only for an intentional approach.
+        // The actual displayed card must touch the lips on distinct samples.
+        const lip=e.mouth,heldLive=lip&&(A.mode==='held'||A.mode==='two')&&t-sample<.15&&held.some(o=>measured(o.h));
+        const reach=lip?clamp(A.s*.32+lip.unit*.31,.047,.107):0;
+        const ready=A.biteReady!=null&&t-A.biteReady<.46;
+        const approach=heldLive&&(lip.open>.45||ready)&&Math.hypot(A.x-lip.x,A.y-lip.y)<reach*1.25;
+        if(approach){
+          A.ox*=Math.exp(-dt/.07);A.oy*=Math.exp(-dt/.07);A.want=0;
+        }
+        const bob = A.by * 0.008 * Math.sin(t * 1.7), sh = offFace(A, face, A.x, A.y + bob, A.s * 0.5, dt, live && A.mode !== 'in'&&!approach);
         A.sx = sh[0]; A.sy = sh[1];
-      } else { A.k = 0; A.ox = A.oy = 0; A.cover = 0; }
+        if(!heldLive||Math.hypot(A.sx-lip.x,A.sy-lip.y)>=reach){
+          A.began=A.biteReady=A.sample=null;
+        }else if((lip.sample??t)!==A.sample){
+          A.sample=lip.sample??t;
+          if(lip.open>.56){
+            A.began??=t;
+            if(t-A.began>=.145)A.biteReady=t;
+          }else if(lip.open<.26&&ready){
+            A.bite={x:lip.x,y:lip.y};A.mode='eaten';A.t0=t;A.ids=[];A.began=A.biteReady=null;
+            ev.push({type:'album-bite',t});
+          }else if(lip.open<.39)A.began=null;
+        }
+      } else { A.k = 0; A.ox = A.oy = 0; A.cover = 0; A.ids=[];A.bite=A.began=A.biteReady=A.sample=null; }
 
       // ================================================================= VISUALIZER
       {
-        const ups = on.viz ? hs.filter((o) => o.q.upFor >= P.viz.upFor && !(B.mode !== 'off' && B.id === o.h.id)) : [];
+        const ups = on.viz ? hs.filter((o) => confirm(o.h) && o.q.upFor >= P.viz.upFor && !(B.mode !== 'off' && B.id === o.h.id)) : [];
         let a = ups.find((o) => o.h.id === V.id) || ups[0] || null;
         if (a) { V.id = a.h.id; V.seenAt = t; V.has = true; }
         else if (V.has && t - V.seenAt < P.viz.grace) a = byId(V.id);      // a moment of grace (and a held hand keeps it)
@@ -269,7 +310,7 @@
         let o = B.mode !== 'off' && B.mode !== 'blast' ? byId(B.id) : null;
         if (!on.hole) { if (B.mode !== 'off' && B.mode !== 'blast') { B.mode = 'fade'; } }
         else if (B.mode === 'off') {
-          const f = hs.find((q) => q.q.fistFor >= C.fistFor && !(A.ids || []).includes(q.h.id));
+          const f = hs.find((q) => confirm(q.h) && q.q.fistFor >= C.fistFor && !(A.ids || []).includes(q.h.id));
           if (f) { B.mode = 'charge'; B.id = f.h.id; B.t0 = t; B.charge = 0.05; B.k = 0; B.r = C.r * 0.3; B.x = f.X; B.y = f.Y - f.h.size * 0.6; B.flare = 0; B.fast = 0; B.blast = null; o = f; ev.push({ type: 'hole-spawn', t }); }
         }
         const fire = (power, dir) => { B.blast = { t0: t, x: B.x + B.ox, y: B.y + B.oy, power: clamp(power, 0.25, 1), dx: dir[0], dy: dir[1], r0: B.r }; B.mode = 'blast'; B.t0 = t; ev.push({ type: 'hole-blast', t, power: B.blast.power }); };
@@ -282,11 +323,11 @@
             const tx = o.X, ty = o.Y - o.h.size * C.lift * 0.5 - B.rT * 1.6;
             B.x = ease(B.x, tx, dt, 0.07); B.y = ease(B.y, ty, dt, 0.07);
             // the let-go: a flick (two frames of speed, a seen hand) or a palm push
-            B.fast = B.mode === 'held' && o.h.seen && o.q.sp > C.flick ? B.fast + 1 : 0;
+            if(nextSample)B.fast = B.mode === 'held' && o.h.seen && o.q.sp > C.flick ? B.fast + 1 : 0;
             const push = evs.some((g) => g.type === 'push' && g.id === o.h.id);
             if (B.mode === 'held' && (B.fast >= 2 || push)) fire(0.35 + 0.65 * B.charge, push ? [0, 0] : [o.q.vx / o.q.sp, o.q.vy / o.q.sp]);
             else if (B.mode === 'charge' && !fist && B.charge <= 0.12 && t - B.t0 > 0.3) B.mode = 'fade';
-          } else if (t - B.lostAt > C.gone) { if (B.charge >= C.blastAt) fire(0.3 + 0.6 * B.charge, [0, 0]); else B.mode = 'fade'; }
+          } else if (t - B.lostAt > C.gone) B.mode = 'fade';
           B.k = Math.min(1, B.k + dt / 0.35);
         }
         if (B.mode === 'fade') { B.k = Math.max(0, B.k - dt / 0.5); B.rT = C.r * 0.3; if (B.k <= 0) { B.mode = 'off'; B.charge = 0; } }
@@ -303,7 +344,7 @@
         for (const o of hs) {
           let f = F.flames.get(o.h.id);
           const busy = (B.mode !== 'off' && B.id === o.h.id) || (A.ids || []).includes(o.h.id) || (V.has && V.id === o.h.id);
-          if (!f && on.fire && !busy && o.q.outFor >= C.outFor) { f = { id: o.h.id, k: 0, x: o.X, y: o.Y, size: o.h.size, lean: 0, okAt: t, born: t, fast: 0 }; F.flames.set(o.h.id, f); ev.push({ type: 'fire-on', t }); }
+          if (!f && on.fire && !busy && confirm(o.h) && o.q.outFor >= C.outFor) { f = { id: o.h.id, k: 0, x: o.X, y: o.Y, size: o.h.size, lean: 0, okAt: t, born: t, fast: 0 }; F.flames.set(o.h.id, f); ev.push({ type: 'fire-on', t }); }
           if (!f) continue;
           const ok = on.fire && !busy && o.isOpen && o.r.out > C.stay;
           if (ok) f.okAt = t;
@@ -311,8 +352,8 @@
           f.x = ease(f.x, o.X, dt, 0.04); f.y = ease(f.y, o.Y, dt, 0.04); f.size = ease(f.size, o.h.size, dt, 0.1); f.lean = ease(f.lean, clamp(-o.q.vx * 0.9, -1, 1), dt, 0.1);
           // the throw: a palm push = at the camera; a flick = along the hand's way
           const push = evs.some((g) => g.type === 'push' && g.id === o.h.id);
-          f.fast = o.h.seen && o.q.sp > C.flick ? f.fast + 1 : 0;
-          if (f.live && f.k > 0.6 && (push || f.fast >= 2)) {
+          if(nextSample)f.fast = o.h.seen && o.q.sp > C.flick ? f.fast + 1 : 0;
+          if (on.fire && !busy && o.h.seen && f.live && f.k > 0.6 && (push || f.fast >= 2)) {
             F.balls.push(push ? { cam: true, x: f.x, y: f.y - f.size * 0.3, vx: 0, vy: -0.05, r: f.size * 0.4, t0: t, life: C.camBall } : { cam: false, x: f.x, y: f.y - f.size * 0.3, vx: o.q.vx * 1.15, vy: o.q.vy * 1.15, r: f.size * 0.42, t0: t, life: C.ball });
             f.k = 0.15; f.fast = 0; ev.push({ type: 'fire-throw', t, cam: !!push });
           }
@@ -344,7 +385,7 @@
       return {
         t, aspect: asp, events: ev,
         music: { beat: M.beat, strobe: M.strobe, drop: M.drop, level: M.level, bass: M.bass, mid: M.mid, high: M.high, bar: M.bar },
-        album: { on: A.mode !== 'off', mode: A.mode, k: A.k, x: A.sx === undefined ? A.x : A.sx, y: A.sy === undefined ? A.y : A.sy, s: A.s, roll: A.roll, yaw: A.yaw, pitch: A.pitch, spin: A.spin, eat: A.mode === 'eaten' ? A.eat : 0, fly: A.mode === 'in' ? clamp((t - A.t0) / P.album.fly, 0, 1) : 1, flip: clamp((t - A.flipAt) / 0.5, 0, 1), hx: B.x, hy: B.y, song },
+        album: { on: A.mode !== 'off', mode: A.mode, k: A.k, x: A.sx === undefined ? A.x : A.sx, y: A.sy === undefined ? A.y : A.sy, s: A.s, roll: A.roll, yaw: A.yaw, pitch: A.pitch, spin: A.spin, eat: A.mode === 'eaten' ? A.eat : 0, fly: A.mode === 'in' ? clamp((t - A.t0) / P.album.fly, 0, 1) : 1, flip: clamp((t - A.flipAt) / 0.5, 0, 1), hx: A.bite?.x ?? B.x, hy: A.bite?.y ?? B.y, song },
         viz: { on: V.k > 0.01, k: V.k, wide: V.wide, x: V.sx, y: V.sy, r: V.r, tilt: V.tilt, ends: V.ends ? V.ends.slice() : null },
         hole: { on: B.mode !== 'off', mode: B.mode, k: B.k, x: B.sx === undefined ? B.x : B.sx, y: B.sy === undefined ? B.y : B.sy, r: B.r * (1 + 0.1 * M.beat), charge: B.charge, spin: B.spin, flare: B.flare, blast: B.blast ? Object.assign({ a: clamp((t - B.blast.t0) / P.hole.blast, 0, 1) }, B.blast) : null },
         fire: { flames: Array.from(F.flames.values()).map((f) => ({ id: f.id, x: f.x, y: f.y, size: f.size, k: f.k, lean: f.lean, age: t - f.born })), balls: F.balls.map((b) => ({ x: b.x, y: b.y, r: b.r, a: b.a, cam: b.cam, vx: b.vx, vy: b.vy })), bursts: F.bursts.map((b) => ({ x: b.x, y: b.y, a: (t - b.t0) / 0.9, r: b.r, cam: b.cam })) },
@@ -353,14 +394,15 @@
         hands: hs.map((o) => ({ id: o.h.id, x: o.X, y: o.Y, size: o.h.size, pose: o.h.pose, up: o.r.up, out: o.r.out, spread: o.r.spread, frame: o.r.frame, seen: o.h.seen })),
       };
     }
-    return { step, params: P, reset() { H.clear(); A.mode = 'off'; A.k = 0; A.ids = []; A.song = null; V.k = 0; V.has = false; B.mode = 'off'; B.k = 0; B.blast = null; F.flames.clear(); F.balls = []; F.bursts = []; } };
+    return { step, params: P, reset };
   }
 
-  /** "Artist - Title" in one string (LIVE Link sends the title only today): { title, artist } */
+  /** Legacy senders sometimes packed "Artist - Title" into one field. A new
+   * explicit empty credit means no public artist was supplied. */
   function credit(song) {
     if (!song) return { title: '', artist: '' };
     const title = String(song.title || '').trim(), artist = String(song.artist || '').trim();
-    if (artist) return { title, artist };
+    if (artist || Object.prototype.hasOwnProperty.call(song, 'artist')) return { title, artist };
     const m = /^(.{1,60}?)\s+[-–—]\s+(.{1,80})$/.exec(title);
     return m ? { artist: m[1].trim(), title: m[2].trim() } : { title, artist: '' };
   }

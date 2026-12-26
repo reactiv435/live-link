@@ -160,12 +160,30 @@ void main() { vec2 d = gl_PointCoord - .5; float r = length(d) * 2.; float a = e
   }
   const MAX = 10000;
 
+  const CTX = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false };
+  // SPEED (Dec 25): asked for one by one and waited for, the two programs stopped the picture for 1 to 1.5 s at the first Face Cam
+  // or Mask. precompile(canvas) only starts them (the card builds them beside the moving picture); create() on the same canvas
+  // takes them. A press that comes before they are finished waits for the rest, as before.
+  const STARTED = new WeakMap();      // graphics context -> Map(vertex + fragment text -> program)
+  function precompile(canvas) {
+    const gl = canvas.getContext('webgl2', CTX);
+    if (!gl) throw new Error('no WebGL2 for the show layer');
+    const K = gl.getExtension('KHR_parallel_shader_compile'), made = new Map();
+    for (const [vs, fs] of K ? [[VS, FS], [PVS, PFS]] : []) {
+      const p = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); }
+      gl.linkProgram(p); made.set(vs + fs, p);
+    }
+    STARTED.set(gl, made);
+    return { get lost() { return gl.isContextLost(); }, done: () => gl.isContextLost() || !K || [...made.values()].every((p) => gl.getProgramParameter(p, K.COMPLETION_STATUS_KHR)) };
+  }
+
   function create(canvas, { width = 1080, height = 1920 } = {}) {
     canvas.width = width; canvas.height = height;
-    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    const gl = canvas.getContext('webgl2', CTX);
     if (!gl) throw new Error('no WebGL2 for the show layer');
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('show shader: ' + gl.getShaderInfoLog(s)); return s; };
-    const prog = (vs, fs) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('show program: ' + gl.getProgramInfoLog(p)); return p; };
+    const prog = (vs, fs) => { const early = STARTED.get(gl)?.get(vs + fs); if (early && gl.getProgramParameter(early, gl.LINK_STATUS)) return early; const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('show program: ' + gl.getProgramInfoLog(p)); return p; };
     const P = prog(VS, FS), PP = prog(PVS, PFS);
     const U = {}; for (const n of ['uMask', 'uCam', 'uSnap', 'uGlyph', 'uRes', 'uCamFit', 'uTime', 'uRainT', 'uHasCam', 'uFront', 'uReveal', 'uImpact', 'uPost', 'uPower', 'uSurge', 'uBeat', 'uMeter', 'uCharge', 'uMaskGain', 'uFlash', 'uSoft', 'uA', 'uB', 'uKind', 'uFace', 'uMaskAt', 'uLook', 'uRich']) U[n] = gl.getUniformLocation(P, n);
     const quad = gl.createVertexArray(); gl.bindVertexArray(quad);
@@ -350,5 +368,5 @@ void main() { vec2 d = gl_PointCoord - .5; float r = length(d) * 2.; float a = e
       destroy() { const l = gl.getExtension('WEBGL_lose_context'); if (l) l.loseContext(); },
     };
   }
-  root.VTMaskShow = { create, MAX_EMBERS: MAX };
+  root.VTMaskShow = { create, precompile, MAX_EMBERS: MAX };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

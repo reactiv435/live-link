@@ -1,0 +1,164 @@
+/* The deck's portrait monitor is deliberately separate from the OBS page. */
+#rvMonitor{background:#120d0b;color:#fcf5ed;border:1px solid #80514a;padding:0;border-radius:14px;margin:auto;width:max-content;max-width:96vw;max-height:96vh;box-shadow:0 32px 105px #000c;overflow:auto;isolation:isolate;font:15px/1.5 "Segoe UI",sans-serif;text-align:left}
+#rvMonitor::backdrop{background:#080504e0}
+#rvMonitor *{box-sizing:border-box}
+#rvMonitor [hidden]{display:none!important}
+#rvMonitor .rm-shell{display:grid;grid-template-columns:auto minmax(265px,344px);align-items:stretch}
+#rvMonitor .rm-portrait{position:relative;padding:13px;background:linear-gradient(120deg,#3a2321 0,#160f0e 18%,#100c0b 90%,#2b1d17);display:grid;place-items:center;border-right:1px solid #50322d}
+#rvSimScreen{background:radial-gradient(ellipse at 48% 52%,#281614,#0d0808 72%);position:relative;width:clamp(228px,48vh,440px);aspect-ratio:9/16;overflow:hidden;outline:1px solid #775c4b;box-shadow:0 6px 20px #0009}
+#rvSimFrame,#rvSimUI{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#rvSimWait{position:absolute;top:33%;left:11%;right:14%;text-align:center;line-height:1.5;color:#f5d8bb;font-family:"Segoe UI",sans-serif;font-size:15px}
+#rvSimUI{fill:#fff9f2;font:600 13px "Segoe UI",sans-serif;pointer-events:none}
+#rvMonitor .rm-body{background:radial-gradient(130% 50% at 70% -13%,#66132280,transparent),linear-gradient(135deg,#1e1311,#100c0b 80%);padding:clamp(20px,4vh,36px) 27px;display:flex;flex-direction:column;min-width:0}
+#rvMonitor .rm-kicker{display:flex;align-items:center;gap:10px;color:#e9b686;letter-spacing:2.2px;font:bold 12px "DK Chakra Petch",Bahnschrift,sans-serif}
+#rvMonitor .rm-kicker i{width:27px;height:10px;transform:skewX(-28deg);background:repeating-linear-gradient(90deg,#f73950 0 6px,transparent 6px 9px)}
+#rvMonitor h2{color:#fff2df;font:700 35px/1.14 "DK Oxanium",Bahnschrift,sans-serif;text-transform:none;letter-spacing:-1px;margin:15px 0 8px}
+#rvSimState{color:#ffc180;font:600 14px "Segoe UI";display:flex;align-items:center;gap:8px}
+#rvSimState::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+#rvSimState[data-fresh=true]{color:#addec2}
+#rvMonitor .rm-mode{margin:clamp(15px,3vh,27px) 0;display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:4px;background:#0c0808;border:1px solid #533630;border-radius:9px}
+#rvMonitor button{width:100%;padding:0 10px;border:1px solid transparent;color:#c9b8af;cursor:pointer;background:transparent;height:39px;font:700 14px/1.12 "DK Chakra Petch",Bahnschrift,sans-serif;border-radius:6px;white-space:nowrap;letter-spacing:0;text-transform:none}
+#rvMonitor button[aria-pressed=true]{color:#fff7eb;background:linear-gradient(160deg,#ad1c30,#62121d);border-color:#df463f}
+#rvMonitor button:focus-visible{outline:2px solid #ffe0a6;outline-offset:2px}
+#rvMonitor button:hover{border-color:#d2a779;color:white}
+#rvMonitor strong{color:#fff0de;font:700 18px/1.2 "DK Chakra Petch",Bahnschrift,sans-serif}
+#rvMonitor p{color:#dacdc2;margin:7px 0 16px;line-height:1.5}
+#rvMonitor .rm-note{margin-top:auto;color:#bfaea5;padding:13px 0 20px;border-top:1px solid #4e342e;font-size:13px}
+#rvMonitor .rm-note b{color:#f8cc90;display:block;margin-bottom:4px}
+#rvMonitor #rvSimClose{display:flex;align-items:center;justify-content:space-between;border:1px solid #836150;background:linear-gradient(#352722,#231915);height:44px;font-size:16px;color:#fff3df;padding:0 15px}
+#rvMonitor #rvSimClose:hover{border-color:#efad7a;color:#ffd499}
+#rvMonitor #rvSimClose span{color:#d5936a;font-size:20px}
+
+.rv-risk{padding:6px 0;color:#b8dbbf;font:600 13px/1.38 "Segoe UI",sans-serif}
+.rv-risk[data-warn=true]{color:#ffbf80}
+.rv-place-tools{display:flex;gap:6px;flex-wrap:wrap}
+.rv-place-tools button.plain{flex:1 1 112px;min-height:36px;padding:6px!important;text-transform:none!important;font-size:13px!important;letter-spacing:0!important}
+.rv-whole{display:flex;align-items:center;gap:5px;color:#d7c7bc;font:600 13px "Segoe UI";margin-top:7px}
+.ovstage:focus-visible{outline:2px solid #ffd390;outline-offset:3px}
+
+#rvLayerEdit{position:absolute;inset:0;width:100%;height:100%;touch-action:none;pointer-events:none;cursor:grab}
+#rvLayerEdit.drag{cursor:grabbing}
+#rvLayerEdit:focus-visible{outline:1px solid #f4c688;outline-offset:-2px}
+#rvControlView,#rvPlacement{flex:1;display:flex;flex-direction:column}
+#rvMonitor #rvArrange,#rvMonitor #rvFitOne{border:1px solid #91643b;background:#321f14;color:#ffdda6;margin:0 0 20px}
+#rvMonitor #rvFitOne:hover,#rvMonitor #rvArrange:hover{border-color:#e5b46a}
+#rvMonitor .rm-actions{display:flex;gap:6px}
+#rvMonitor .rm-actions #rvArrangeCancel{width:36%;padding:0}
+#rvMonitor .rm-actions #rvArrangeApply{flex:1;background:linear-gradient(160deg,#bc2134,#80101f);border:1px solid #ea594f;color:white}
+#rvMonitor #rvPosition{font:700 14px "DK Oxanium",Bahnschrift,sans-serif;white-space:pre;color:#ead7c3;letter-spacing:.4px}
+#rvMonitor #rvPositionRisk{margin:4px 0 9px;min-height:40px;line-height:1.3}
+#rvMonitor .rm-mode button:disabled{opacity:.48;cursor:default}
+#rvMonitor #rvSimScreen:has(#rvLayerEdit[tabindex="0"]) #rvSimUI{opacity:.46}
+@media(max-height:670px) and (min-width:587px){
+ #rvMonitor .rm-body{padding:16px 22px}
+ #rvMonitor h2{font-size:30px;margin:10px 0 5px}
+ #rvMonitor .rm-mode{margin:13px 0}
+ #rvMonitor .rm-note{padding:9px 0 13px}
+ #rvMonitor #rvFitOne,#rvMonitor #rvArrange{margin-bottom:12px}
+}
+
+/* A docked deck keeps the warning and preview visible together. */
+@media(max-width:804px){
+ #rvMonitor{width:min(96vw,740px);box-sizing:border-box}
+ #rvMonitor .rm-shell{grid-template-columns:46% minmax(0,1fr)}
+ #rvMonitor .rm-portrait{padding:10px;min-width:0;min-height:0;border-right:1px solid #50322d}
+ #rvMonitor #rvSimScreen{width:min(100%,48vh);min-width:0}
+ #rvMonitor .rm-body{padding:16px;min-width:0}
+ #rvMonitor h2{font-size:clamp(23px,4.3vw,31px);margin:9px 0 6px}
+ #rvMonitor .rm-mode{margin:12px 0;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #rvMonitor button{font-size:13px;padding:0 4px;white-space:normal;line-height:1.14}
+ #rvMonitor p{line-height:1.4;margin:4px 0 12px}
+ #rvMonitor #rvPosition{font-size:13px;white-space:normal;line-height:1.3;word-spacing:2px}
+ #rvMonitor .rm-note{padding:9px 0 12px;line-height:1.35}
+ #rvMonitor #rvFitOne,#rvMonitor #rvArrange{margin-bottom:12px}
+ #rvMonitor .rm-actions{gap:3px}
+ #rvMonitor .rm-actions #rvArrangeCancel{width:32%}
+}
+@media(max-width:545px){
+ #rvMonitor{font-size:13px;width:96vw;max-height:96dvh}
+ #rvMonitor .rm-shell{grid-template-columns:43% minmax(0,1fr)}
+ #rvMonitor .rm-portrait{padding:7px}
+ #rvMonitor .rm-body{padding:12px 9px}
+ #rvMonitor .rm-kicker{letter-spacing:1.35px;font-size:10px;gap:6px}
+ #rvMonitor .rm-kicker i{width:18px;height:8px}
+ #rvMonitor h2{font-size:clamp(19px,5vw,25px);letter-spacing:-.5px;line-height:1.15}
+ #rvMonitor .rm-mode{padding:2px;gap:2px;margin:8px 0}
+ #rvMonitor button,#rvMonitor #rvSimClose{font-size:12px;padding:3px;height:38px;min-width:0}
+ #rvMonitor #rvSimClose{padding:0 10px}
+ #rvMonitor #rvSimState,#rvMonitor .rm-note,#rvMonitor #rvPosition,#rvMonitor #rvPositionRisk{font-size:12px}
+ #rvMonitor #rvPositionRisk{min-height:41px;margin-bottom:7px}
+ #rvMonitor .rm-note{line-height:1.33;padding:9px 0}
+ #rvMonitor strong{font-size:15px}
+ #rvMonitor #rvSimWait{font-size:11px;left:6px;right:6px;top:23%;line-height:1.4}
+ #rvMonitor #rvFitOne,#rvMonitor #rvArrange{margin-bottom:10px}
+}
+@media(max-width:340px){
+ #rvMonitor .rm-shell{grid-template-columns:41% minmax(0,1fr)}
+ #rvMonitor .rm-body{padding:10px 6px}
+ #rvMonitor .rm-kicker{letter-spacing:.7px;font-size:10px}
+ #rvMonitor .rm-mode button,#rvMonitor .rm-actions button{font-size:11px}
+}
+
+/* Show · private Mask view. The side rails leave the full 9:16 image clear. */
+#shTab #rvMaskSee[hidden],#rvMaskRoom [hidden]{display:none!important}
+#shTab #rvMaskSee,#rvMaskRoom #rvMaskBack{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:0;
+ border:1px solid #945b44;border-radius:7px;background:linear-gradient(155deg,#45211d,#231417);
+ color:#ffe1b2;letter-spacing:.025em;font:700 13px/1.15 "DK Chakra Petch",Bahnschrift,sans-serif;
+ padding:6px 12px;min-height:33px;text-transform:none;white-space:nowrap;cursor:pointer
+}
+#shTab #rvMaskSee svg,#rvMaskRoom #rvMaskBack svg{width:15px;height:15px;flex:none}
+#shTab #rvMaskSee:disabled{background:#231d1b;border-color:#57453e;color:#c3aca3;cursor:default}
+#shTab #rvMaskSee:enabled:hover,#rvMaskRoom #rvMaskBack:hover{color:#fff6ec;border-color:#ffa775;background:#5e2228}
+#shTab #rvMaskSee:focus-visible,#rvMaskRoom #rvMaskBack:focus-visible{outline:2px solid #ffca89;outline-offset:3px}
+#rvMaskRoom{
+ position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;
+ width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;
+ overflow:hidden;overscroll-behavior:none;background:#0e0a0a;color:#ffefdf;
+ text-align:left;font:15px/1.45 "Segoe UI",sans-serif
+}
+#rvMaskRoom::backdrop{background:#080506}
+#rvMaskRoom *{box-sizing:border-box}
+#rvMaskRoom .rm-full{
+ --pad:clamp(16px,2.7vw,54px);
+ display:grid;width:100%;height:100%;min-height:0;
+ grid-template-columns:minmax(0,1fr) 56.25vh minmax(0,1fr);
+ grid-template-rows:minmax(0,1fr);isolation:isolate;
+ background:radial-gradient(90% 90% at 28% -24%,#61122277,transparent 80%),linear-gradient(118deg,#1e1413,#0a0809 80%)
+}
+#rvMaskRoom header,#rvMaskRoom footer{margin:0;min-width:0;padding:var(--pad);display:flex;align-items:flex-start;position:relative}
+#rvMaskRoom #rvMaskBack{padding:0 13px;height:44px;color:#fff1df;font-size:15px}
+#rvMaskRoom #rvMaskBack kbd{border:1px solid #aa7565;border-radius:4px;padding:1px 5px;color:#efbb98;font:600 12px "Segoe UI",sans-serif}
+#rvMaskRoom .rm-id{position:absolute;top:50%;left:var(--pad);right:var(--pad);transform:translateY(-50%)}
+#rvMaskRoom .rm-private{color:#f7ba82;letter-spacing:.13em;text-transform:uppercase;font:700 12px/1.3 "DK Chakra Petch",Bahnschrift,sans-serif}
+#rvMaskRoom .rm-private i{width:27px;height:10px;margin-right:9px;display:inline-block;transform:skewX(-28deg);background:repeating-linear-gradient(90deg,#f73950 0 6px,transparent 6px 9px)}
+#rvMaskRoom h2{font:700 clamp(26px,3.25vw,60px)/1.08 "DK Oxanium",Bahnschrift,sans-serif;color:#fff2df;letter-spacing:-.04em;margin:14px 0 6px;overflow-wrap:anywhere}
+#rvMaskWorld{color:#d0b8a6;font-size:17px}
+#rvMaskRoom .rm-viewport{position:relative;display:grid;place-items:center;box-shadow:0 0 0 1px #694137,0 24px 95px #000b;background:#060505;min-height:0;min-width:0;overflow:hidden}
+#rvMaskFrame{position:absolute;inset:0;pointer-events:none;user-select:none}
+#rvMaskFrame img{display:block;width:100%;height:100%;object-fit:contain}
+#rvMaskWait{max-width:27ch;text-align:center;color:#f6d6be;font:600 clamp(14px,1.4vw,19px)/1.55 "Segoe UI",sans-serif;padding:0 18px}
+#rvMaskRoom footer{flex-direction:column;justify-content:center;gap:5px}
+#rvMaskState{display:flex;align-items:center;gap:9px;color:#ffd08f;font:700 17px/1.25 "DK Chakra Petch",Bahnschrift,sans-serif}
+#rvMaskState::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 9px currentColor}
+#rvMaskState[data-fresh=true]{color:#9ae0bf}
+#rvMaskRoom .rm-rate{color:#ded0c9;font:600 14px/1.4 "DK Oxanium",Bahnschrift,sans-serif}
+#rvMaskRoom .rm-info{color:#c5ada2;max-width:28ch;padding-top:14px;margin-top:12px;border-top:1px solid #543a37;font-size:14px}
+@media(max-width:930px),(max-aspect-ratio:11/10),(max-height:380px){
+ #rvMaskRoom .rm-full{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+ #rvMaskRoom header,#rvMaskRoom footer{align-items:center;justify-content:space-between;gap:8px;flex-direction:row;padding:10px clamp(10px,3vw,26px)}
+ #rvMaskRoom .rm-id{position:static;transform:none;min-width:0;text-align:right}
+ #rvMaskRoom .rm-private{letter-spacing:.07em;font-size:11px}
+ #rvMaskRoom h2{margin:2px 0 0;font-size:21px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ #rvMaskRoom .rm-info,#rvMaskWorld{display:none}
+ #rvMaskRoom #rvMaskBack{font-size:14px;padding:0 10px;gap:5px}
+ #rvMaskState,#rvMaskRoom .rm-rate{font-size:13px}
+}
+@media(max-width:415px),(max-height:285px){
+ #rvMaskRoom #rvMaskBack kbd,#rvMaskRoom .rm-private i{display:none}
+ #rvMaskRoom #rvMaskBack{padding:0 7px;gap:4px;font-size:13px;height:38px}
+ #rvMaskRoom h2{font-size:17px}
+ #rvMaskRoom .rm-private{font-size:10px}
+ #rvMaskRoom footer{padding:7px 10px}
+ #rvMaskState,#rvMaskRoom .rm-rate{font-size:12px}
+}

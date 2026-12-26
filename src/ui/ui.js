@@ -5,9 +5,100 @@
   const $ = (id) => document.getElementById(id);
   const bridge = window.liveLink || demoBridge();
   const fmt = (n) => Number(n || 0).toLocaleString();
+  // The desktop process owns persistence. Only the public palette ID
+  // belongs in the DOM. Never retain the last account's look while pairing.
+  // Match LOOK_THEMES in core/vtuber-host.js. The renderer accepts IDs
+  // only. All colour values come from the bundled look-theme.css.
+  const hostLooks = new Set([
+    'crimson', 'blue', 'pink', 'violet', 'mint', 'gold', 'granite', 'aurora',
+    'ember', 'orchid', 'pine', 'lime', 'copper', 'broadcast', 'crown', 'field', 'sepia', 'sunset', 'frost', 'voltage'
+  ]);
+  function renderLook(s) {
+    const scope = s?.lookScope;
+    const paired = s?.phase === 'ready' && (!s.private29 || s.privateReady === true) &&
+      typeof scope === 'string' && scope.length === 32 && /^[0-9a-f]{32}$/.test(scope);
+    const id = paired && hostLooks.has(s.lookTheme) ? s.lookTheme : 'crimson';
+    const root = document.documentElement;
+    if ((root.dataset.rvUi || 'crimson') === id) return;
+    if (id === 'crimson') delete root.dataset.rvUi;
+    else root.dataset.rvUi = id;
+  }
+  let private29 = false, show31 = false, installed = false;   // installed = the download from the site: it updates itself
+  function markPrivate(s) {
+    if (private29 || s?.private29 !== true) return;
+    private29 = true;
+    if (s.show31 === true) {
+      // Show 3.1: the real LIVE status, taps, recording card and Settings stay. Only the VTuber card and the
+      // guide use the paired desk + picture.
+      show31 = true; installed = s.installed === true;
+      document.querySelector('.brand span').textContent = 'Show 3.1';
+      $('setup-shortcut').textContent = 'Show 3.1 setup';
+      $('vtcard-title').textContent = 'Your picture';
+      $('vtcard-close').textContent = 'Close both';
+      if (installed) { $('setup-remember')?.classList.add('hidden'); return; }
+      $('s-autostart').closest('.row').classList.add('hidden');
+      $('s-autoupdate').closest('.row').classList.add('hidden');
+      for (const id of ['s-update-btn','setup-remember','update-block-btn','update-block-alt'])
+        $(id)?.classList.add('hidden');
+      return;
+    }
+    document.querySelector('.brand span').textContent = 'Private 2.9';
+    const title = document.querySelector('#pair h1');
+    title.textContent = 'Connect your private copy';
+    const note = document.createElement('p');
+    note.className = 'vtcard-text';
+    note.textContent = 'Pairing and account checks use the site. The picture stays on this computer. No LIVE activity, recording or uploads.';
+    title.after(note);
+    $('gear').classList.add('hidden');
+    for (const child of $('status').children) {
+      if (!['light','phcard','vtcard'].includes(child.id)) child.classList.add('hidden');
+    }
+    $('setup-shortcut').textContent = 'Private fitting';
+    $('vtcard-title').textContent = 'Your picture';
+    $('vtcard-close').textContent = 'Close both';
+    $('unpair').textContent = 'Forget this private pairing';
+    $('status').append($('unpair'));
+    $('s-autostart').closest('.row').classList.add('hidden');
+    $('s-autoupdate').closest('.row').classList.add('hidden');
+    for (const id of ['s-recroot-btn','s-update-btn','setup-remember','update-block-btn','update-block-alt'])
+      $(id)?.classList.add('hidden');
+  }
+
+  function privateStatus(s) {
+    current = s;
+    const ready = !!s.privateReady;
+    if (!ready) {
+      if (guideOpen) closeGuide();
+      hostSetup.reset(); guideAuto=false;
+    }
+    const account = s.tiktokUsername ? '@' + s.tiktokUsername : s.hostName || '';
+    const verify = s.steps?.find(x => x.key==='tt' && x.state!=='done');
+    let line = [account, 'Camera and avatar only. LIVE, recording and uploads are off.'].filter(Boolean).join(' · ');
+    lightAct = null;
+    if (!ready) {
+      lightAct = 'retry';
+      if (s.siteError) line = 'The site could not confirm this pairing. Check your connection and try again.';
+      else if (s.phase==='pending_approval') { line='Approve this private copy in LIVE Link on your host dashboard.'; lightAct='dashboard'; }
+      else if (s.phase!=='ready') line = s.message?.text || 'Checking the connection to your account…';
+      else if (verify) { line=verify.text; lightAct='dashboard'; }
+      else line = s.vtuberEnabled ? 'Waiting for your host account to be confirmed.' : 'VTuber is currently disabled for this host account.';
+    }
+    $('light').className = 'light ' + (ready ? 'ready' : 'setup');
+    $('light-word').textContent = ready ? 'LOCAL PICTURE' : 'ACCOUNT CHECK';
+    $('light-text').textContent = line;
+    $('light-btn').textContent = ACT_LABEL[lightAct] || '';
+    $('light-btn').classList.toggle('hidden', !lightAct);
+    renderPhone(guidePhone);
+    renderVtuber(guideVt);
+    renderGuide();
+    maybeAutoGuide();
+  }
 
   function render(s) {
+    window.RVOpening?.state(s);
+    renderLook(s);
     if (!s) return;
+    markPrivate(s);
     const pairing = s.phase === 'unpaired' || s.phase === 'revoked';
     $('pair').classList.toggle('hidden', !pairing);
     $('status').classList.toggle('hidden', pairing);
@@ -15,9 +106,13 @@
     renderUpdate(s);
 
     if (pairing) {
+      if(guideOpen)closeGuide();
+      $('setup-shortcut').classList.add('hidden');hostSetup.reset();guideAuto=false;current=null;
       if (s.phase === 'revoked') showPairError('This computer was disconnected from your account. Get a new code from your dashboard.');
       return;
     }
+    if (private29 && !show31) return privateStatus(s);
+    if (show31 && !s.privateReady) { if (guideOpen) closeGuide(); hostSetup.reset(); guideAuto = false; }
     const m = s.message || { level: 'info', text: '' };
     renderAtom(s);
     $('msg').textContent = m.text;
@@ -25,6 +120,18 @@
     if (s.tiktokUsername) who.push('@' + s.tiktokUsername);
     if (s.hostName) who.push(s.hostName);
     if (s.tiktok && s.tiktok.status === 'live' && s.tiktok.viewers) who.push(`${fmt(s.tiktok.viewers)} watching`);
+    // Show 3.1: say plainly when a connected LIVE writes real attendance (XP) on the site.
+    if (show31 && s.showFlags) who.push(s.showFlags.attendance ? 'Mochi attendance ON · real XP' : 'Mochi attendance off');
+    const tally=s.attendance;
+    if(!s.dryRun&&tally&&tally.state!=='idle'){
+      if(Number.isSafeInteger(tally.count))who.push(fmt(tally.count)+' linked '+(tally.count===1?'viewer':'viewers')+' checked in');
+      if(tally.overflow)who.push('Check-in capacity reached');
+      else if(tally.state!=='ready')who.push(({
+        checking:'Checking attendance…',heartbeat:'Waiting for the LIVE heartbeat',reconnecting:'Reconnecting…',
+        account:'Check your LIVE Link account',unavailable:'Attendance service unavailable',
+        contract:'Attendance update needed',limited:'Check-ins queued',retrying:'Retrying check-ins'
+      })[tally.state]||'Checking attendance…');
+    }
     $('who').textContent = who.join('  ·  ');
     const song = $('hero-song');
     const showSong = !!(s.connected && s.target);
@@ -67,6 +174,14 @@
     const alt = $('update-alt'), snooze = $('update-snooze'), block = $('update-block');
     renderUpdateSetting();
     block.classList.toggle('hidden', !need);
+    if (private29 && !installed) {
+      banner.classList.add('hidden');
+      if (need) {
+        $('update-block-title').textContent = 'A newer private build is required';
+        $('update-block-text').textContent = 'The site requires a newer version. Quit this build from the tray and ask the team for the latest build.';
+      }
+      return;
+    }
     if (need) {
       // Blocked: the same update flow, full window. Installs the moment it is ready (nothing else can run anyway).
       $('update-block-text').textContent = u && u.status === 'ready' ? `LIVE Link ${v} is downloaded and ready. Click Update now: it restarts by itself.`
@@ -111,6 +226,7 @@
   function renderUpdateSetting(note) {
     const b = $('s-update-btn'); if (!b) return;
     const base = (settingsVersion || '-');
+    if (private29 && !installed) { $('s-version').textContent = (show31 ? 'Show 3.1 · ' : 'Private 2.9 · ') + base + ' · Updates off'; return; }
     const u = upd || {};
     let status = note || '';
     if (!status) status = u.status === 'ready' ? `${u.version} ready to install` : u.status === 'downloading' ? `downloading ${u.version} (${Math.round((u.progress || 0) * 100)}%)` : u.status === 'waiting' ? `${u.version} downloads after ${WAIT_FOR[u.blocked] || 'your LIVE'}` : u.status === 'error' ? "couldn't download the update" : '';
@@ -324,6 +440,7 @@
   // settings
   async function openSettings() {
     const st = await bridge.getSettings();
+    markPrivate(st);
     $('s-autostart').checked = !!st.startWithWindows;
     if (st.platform === 'darwin') {
       const l = $('s-autostart-label');
@@ -340,11 +457,19 @@
     renderUpdateSetting();
     $('s-record').checked = st.recordEnabled !== false;
     $('s-record').disabled = st.recordAvailable === false;
+    $('s-record').parentElement.title = st.recordingAllowed === false
+      ? 'Recording is locked off for this launch. Your saved choice is unchanged.'
+      : st.recordAvailable === false ? 'Recording tools unavailable.' : '';
     $('s-recroot').textContent = st.recordRoot || '-';
     $('s-momentkey').value = st.momentKey || 'F8';
     momentKeyNote(st.momentKeyOk !== false);
     renderTikTokSetting(!!st.tiktokSignedIn);
     if ($('s-obscontrol')) $('s-obscontrol').checked = st.obsControl === true;      // OBS CONTROL: off unless the host turned it on
+    if (st.show31) {
+      $('s-capture').closest('.row').classList.add('hidden');
+      $('s-capture-row').classList.add('hidden');
+      $('s-record').closest('.row').querySelector('small').textContent = 'TikTok stream only. No screen or system audio capture. Eligible artist clips upload automatically when the channel allows it.';
+    }
     $('s-capture').checked = !!st.captureEnabled;
     $('s-capture').disabled = st.captureAvailable === false;
     $('s-capture-note').textContent = st.captureAvailable === false ? 'Not available in this copy of LIVE Link.'
@@ -453,13 +578,13 @@
     box.classList.remove('hidden');
   });
   $('unpair').addEventListener('click', async () => {
-    if (!confirm('Remove this computer from your account? It stops sending taps until you connect it again with a new code from your dashboard. (To stop for a while, use Pause instead.)')) return;
+    if (!confirm(private29 ? 'Forget this private pairing and close the picture? You will need a new code to reconnect.' : 'Remove this computer from your account? It stops sending taps until you connect it again with a new code from your dashboard. (To stop for a while, use Pause instead.)')) return;
     await bridge.unpair();
     $('settings').classList.add('hidden');
   });
 
   bridge.onState(render);
-  bridge.getState().then(render);
+  bridge.getState().then(render, () => window.RVOpening?.unavailable());
 
   // ------------------------------------------------------------ recording + review clips (2.0)
   const fmtBytes = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(0, Math.round((n || 0) / 1024 ** 2))} MB`);
@@ -468,26 +593,33 @@
   function renderShow(st) {
     if (!st) return;
     show = st;
+    if (st.private29) { markPrivate(st); maybeAutoGuide(); return; }
     if (st.signInAvailable !== false) noteSignedIn(st.signedIn);
     const r = st.recording || {};
     const card = $('rec');
     card.classList.toggle('hidden', !current || current.phase !== 'ready');
-    $('rec-dot').className = 'rec-dot' + (r.recording && r.video !== false ? ' on' : (r.recording || (st.enabled && st.ffmpegOk)) ? ' armed' : '');
+    const saving=window.RVSetup?.recording(st,!!st.live).name==='saving';
+    const destination=st.directOnly&&!st.live&&!r.recording&&st.enabled?window.RVSetup?.recording(st,false):null;
+    $('rec-dot').className = 'rec-dot' + (saving ? ' on' : (r.recording || (st.enabled && st.ffmpegOk)) ? ' armed' : '');
     let title, note, detail = null, failed = false, retry = false, backup = false, signin = false, capture = false, fixnote = null;
     if (!st.ffmpegOk) { title = 'Recording unavailable'; note = 'This copy of LIVE Link is missing its recorder. Download the latest version from your dashboard.'; failed = !!st.live; }
     else if (r.recording && r.failure) {
       // LIVE, but nothing has been saved for a minute: red, with the reason, what to do, and what TikTok answered.
       failed = true; retry = true;
-      const mins = Math.max(1, Math.round((Date.now() - (r.failure.since || Date.now())) / 60000));
+      const elapsed = Math.max(0, Math.floor((Date.now() - (r.failure.since || Date.now())) / 1000));
       title = 'Not recording';
-      note = `${r.failure.text}. ${FAIL_HELP[r.failure.reason] || ''} Nothing saved for ${mins} min${r.nextTryAt ? `; next try ${fmtIn(r.nextTryAt - Date.now())}` : ''}.`;
-      detail = r.failure.detail ? `What TikTok answered: ${r.failure.detail}` : null;
+      note = `${r.failure.text}. ${FAIL_HELP[r.failure.reason] || ''} Nothing saved for ${elapsed < 60 ? elapsed + " s" : Math.floor(elapsed / 60) + " min"}${r.nextTryAt ? `; next try ${fmtIn(r.nextTryAt - Date.now())}` : ''}.`;
+      detail = !st.directOnly && r.failure.detail ? `What TikTok answered: ${r.failure.detail}` : null;
       // 2.0.8: what the host can do about it. Sign in to TikTok (restricted / blocked LIVEs), or record the stream window.
       signin = SIGNIN_REASONS.includes(r.failure.reason) && !st.signedIn && st.signInAvailable !== false && !!bridge.tiktokSignIn;
       capture = !!st.captureAvailable && !!bridge.captureNow;
       if (signin) fixnote = 'Sign in to TikTok once (TikTok\'s own page, in a LIVE Link window): LIVE Link then asks for your LIVE video as a signed-in viewer.';
-      else if (st.signedIn && SIGNIN_REASONS.includes(r.failure.reason)) fixnote = 'You are signed in to TikTok, and it still shares no video. Record your stream window instead (below), and send session.json to support.';
+      else if (st.captureAvailable && st.signedIn && SIGNIN_REASONS.includes(r.failure.reason)) fixnote = 'You are signed in to TikTok, and it still shares no video. Record your stream window instead (below), and send session.json to support.';
       if (capture) fixnote = `${fixnote ? fixnote + ' ' : ''}${st.captureEnabled ? 'The back-up recording is on: it starts by itself when it finds your stream window.' : 'Or record your stream window (TikTok LIVE Studio or OBS) with your computer\'s audio: one click, this LIVE only unless you switch it on in Settings.'}`;
+    }
+    else if (r.recording && r.video && !saving) {
+      title = r.lastWriteAt>0 ? 'Checking the recording' : 'Starting the recording…';
+      note = r.lastWriteAt>0 ? 'Waiting for fresh video to reach the recording file.' : 'Waiting for the first video to be saved.';
     }
     else if (r.recording && r.capture) {
       // 2.0.8: the back-up is recording the host's stream window.
@@ -498,12 +630,14 @@
     else if (r.recording && !r.video) {
       const secs = r.waitingSince ? Math.round((Date.now() - r.waitingSince) / 1000) : 0;
       title = 'Starting the recording...';
-      note = `Your LIVE is on. Waiting for TikTok to send the video${secs > 5 ? ` (${secs} s)` : ''}; LIVE Link asks again every few seconds. If nothing arrives within a minute, this card turns red with the reason.`;
+      note = `Your LIVE is on. Waiting for TikTok to send the video${secs > 5 ? ` (${secs} s)` : ''}; LIVE Link asks again every few seconds. This card shows a warning if the video cannot be saved.`;
       retry = secs > 20;
     }
-    else if (r.recording) { title = 'Recording your LIVE'; note = st.clipsOn ? 'When your LIVE ends, every song review becomes a clip for the artist.' : 'Saved on this computer. Review clips start once the site switches them on for your channel.'; }
+    else if (r.recording) { title = 'Recording your LIVE'; note = st.clipsOn ? (st.directOnly ? 'After the show, LIVE Link checks the website for completed reviews and sends artist clips.' : 'When your LIVE ends, every song review becomes a clip for the artist.') : 'Saved on this computer. Review clips start once the site switches them on for your channel.'; }
+    else if (destination?.name==='drive') { title=destination.title; note=destination.text; failed=true; }
     else if (r.error === 'disk_full') { title = 'Not recording: disk almost full'; note = 'Less than 2 GB free. Delete old recordings (Recordings) or pick another folder in Settings.'; failed = !!st.live; }
-    else if (r.error === 'folder' && st.live) { title = 'Not recording'; note = "LIVE Link can't write to your recordings folder. Pick another folder in Settings."; failed = true; }
+    else if (r.error === 'folder' && (st.live || (st.directOnly && st.enabled))) { title = st.live ? 'Not recording' : 'Check folder'; note = "LIVE Link can't write to your recordings folder. Pick another folder in Settings."; failed = true; }
+    else if (st.recordingAllowed === false) { title = 'Recording off for this launch'; note = 'Show 3.1 started with recording disabled. Review uploads are paused. Your saved choice is unchanged.'; }
     else if (!st.enabled) { title = 'Recording is off'; note = 'Switch it on in Settings to record your LIVEs and make review clips.'; }
     else if (st.live && st.hostStopped) { title = 'Recording stopped'; note = 'You stopped it for this LIVE. Press Record to start again.'; }
     else if (st.live) { title = 'Starting the recording...'; note = 'Getting your LIVE from TikTok.'; }
@@ -513,9 +647,9 @@
     if (done) { title = done.title; note = done.note; }
     renderMoment(st, r);
     recIssue = failed && !done ? { text: r.recording && r.failure ? `${r.failure.text}.` : note, signin, capture, retry: retry && !!bridge.retryRecording } : null;
-    card.classList.toggle('failed', failed && !done);
+    card.classList.toggle('failed', (failed && !done) || !!done?.attention);
     card.classList.toggle('backup', backup && !done);
-    if (failed && !done) $('rec-dot').className = 'rec-dot fail';
+    if ((failed && !done) || done?.attention) $('rec-dot').className = 'rec-dot fail';
     $('rec-title').textContent = title;
     $('rec-note').textContent = note;
     const det = $('rec-detail');
@@ -576,19 +710,54 @@
     const card = $('rec');
     card.classList.remove('working', 'all-done');
     bar.classList.add('hidden');
-    if (r.recording) return null;
+    if (r.recording || (st.directOnly && st.live)) return null;
     const c = st.clips;
+    const priorTitle = 'Other recordings need attention';
+    const priorHelp = 'Check Recordings for missing confirmations. Check pairing and clip permission before retrying.';
     if (st.busy) {
       card.classList.add('working');
       let note = 'Your LIVE ended. Your clips start in a moment.', pct = null;
+      if (st.directOnly && !c && st.lastClips?.pending && st.lastClips.sent > 0 && st.lastClips.sent === st.lastClips.total)
+        note = 'Checking the website for late reviews.';
       if (c && c.phase === 'capture') note = 'Preparing your back-up recording (cutting the stream window capture into pieces)...';
       else if (c && c.phase === 'reviews') note = 'Finding the reviews from your LIVE...';
       else if (c && c.phase === 'clip') { note = `Making review clips: ${c.index} of ${c.total}${c.title ? ` · ${c.title}` : ''}. About ${Math.max(1, Math.round((c.total - c.index + 1) * 1.5))} min left.`; pct = (c.index - 1) / Math.max(1, c.total); }
-      else if (c && c.phase === 'full') { note = `Every artist has their clip. Uploading the full reviews: ${c.index} of ${c.total}.`; pct = (c.index - 1) / Math.max(1, c.total); }
+      else if (c && c.phase === 'send') note = 'Clip saved on this PC. Sending it to the artist...';
+      else if (c && c.phase === 'full') { note = `Sending full reviews, ${c.index} of ${c.total}.`; pct = (c.index - 1) / Math.max(1, c.total); }
       else if (c && c.phase === 'moment') { note = `Making your "Clip that" moments: ${c.index} of ${c.total}.`; pct = (c.index - 1) / Math.max(1, c.total); }
       else if (c && c.phase === 'fullshow') note = 'Saving your full show as one file...';
       if (pct !== null) { bar.classList.remove('hidden'); $('rec-progress-bar').style.width = `${Math.round(pct * 100)}%`; bar.setAttribute('aria-valuenow', String(Math.round(pct * 100))); }
+      // Another recording can be waiting for a receipt while this one
+      // is rendering, transferring or waiting for a late website review.
+      if (st.directOnly && st.lastClips?.clipAccess)
+        return { title:'Check artist clip access', note:`Keep LIVE Link open. ${note} Check pairing and clip permission before retrying in Recordings.`, attention:true };
+      if (st.directOnly && st.otherClipsPending)
+        return { title:priorTitle, note:`Keep LIVE Link open. ${note} ${priorHelp}`, attention:true };
       return { title: 'Keep LIVE Link open: finishing your clips', note };
+    }
+    // A local show and an artist receipt are distinct. Pending includes a late site reply.
+    if (st.directOnly && st.doneAt) {
+      const l = st.lastClips;
+      const sent = Number.isSafeInteger(l?.sent) && l.sent > 0 ? l.sent : 0;
+      const bits = [];
+      if (sent) bits.push(sent + (sent === 1 ? ' review confirmed.' : ' reviews confirmed.'));
+      if (l?.withGaps) bits.push(l.withGaps+' sent with missing footage.');
+      if (st.lastFullShow?.dir && st.lastFullShow.dir === l?.dir) bits.push('Full show saved locally.');
+      const warn = (title, note) => ({ title, note: [...bits, note].join(' '), attention: true });
+      if (!st.clipsOn) return warn('Artist delivery is off', 'Check your host and clip settings in Recordings.');
+      if (l?.clipAccess) return warn('Check artist clip access', 'Check pairing and clip permission. Then retry in Recordings.');
+      if (l?.submissionHolds) return warn('Check the original submission', 'The website did not confirm the same song. Keep the recording and check the review before retrying.');
+      if (l?.waitingEnd || st.waitingEnd) return warn('Finish the review on the website', 'Close the last song there. Keep LIVE Link open while it checks again.');
+      if (l?.sourceBlocked) return warn('Original recording needed', 'Keep the folder. Open Recordings for recovery steps before retrying.');
+      if (l?.held) return warn('Review timing needs a check', 'Keep this recording. Open Recordings to check which reviews can be rebuilt.');
+      if (l?.notRecorded) return warn('Missing review footage', 'Open Recordings to check what was saved.');
+      if (l?.failed) return warn('Artist clips need attention', 'Open Recordings and choose Make & send clips to retry.');
+      if (st.otherClipsPending) return warn(priorTitle, priorHelp);
+      if (!l) return warn('Check artist delivery', 'Delivery is unconfirmed. Open Recordings to check the show.');
+      if (l.pending || !sent || sent !== l.total) return warn('Artist delivery pending', 'Keep LIVE Link open. Check Recordings for missing confirmations.');
+      if (l.withGaps) return warn('Sent with gaps', 'Check Recordings. Retrying cannot restore missing footage.');
+      card.classList.add('all-done');
+      return { title: 'Clip processing complete', note: bits.join(' ') };
     }
     if (st.doneAt && st.lastClips && st.lastClips.notRecorded) {
       return { title: "Done: this LIVE wasn't recorded", note: `No review clips: nothing of the LIVE was saved, so there was nothing to cut. Recordings shows why. It's safe to close LIVE Link.` };
@@ -637,7 +806,7 @@
     $('rec-meta').textContent = r && r.recording ? `${fmtClock(Date.now() - r.startedAt)} · ${fmtBytes(r.bytes)}` : '';
   }
   // Once a second: the recording clock, and the "waiting for TikTok's video (N s)" count while it waits.
-  setInterval(() => { const r = show && show.recording; if (r && r.recording && (r.video === false || r.failure)) renderShow(show); else tickRec(); }, 1000);
+  setInterval(() => { const r = show && show.recording; if (r && r.recording && (r.video === false || r.failure || (r.lastWriteAt>0&&Date.now()-r.lastWriteAt>=15000))) renderShow(show); else tickRec(); }, 1000);
   $('rec-toggle').addEventListener('click', () => (show && show.recording && show.recording.recording ? bridge.stopRecording() : bridge.startRecording()));
   $('rec-open').addEventListener('click', () => bridge.openRecording(show && show.recording && show.recording.recording ? show.recording.dir : ''));
   $('rec-manage').addEventListener('click', () => { $('recordings').classList.remove('hidden'); loadRecordings(); });
@@ -658,7 +827,18 @@
       const t = document.createElement('b'); t.textContent = `${when.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · ${when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
       const meta = document.createElement('span'); meta.className = 'rl-meta';
       const dur = x.endedAt ? fmtClock(x.endedAt - x.startedAt) : 'recording now';
-      const clips = x.working ? 'making clips...' : x.clips.sent ? `${x.clips.sent} clip${x.clips.sent === 1 ? '' : 's'} sent${x.clips.failed ? `, ${x.clips.failed} failed` : ''}` : x.clips.failed ? `${x.clips.failed} clip${x.clips.failed === 1 ? '' : 's'} failed` : 'no clips yet';
+      const outcomes = [
+        x.clips.sent && `${x.clips.sent} clip${x.clips.sent === 1 ? '' : 's'} sent`,
+        x.clips.withGaps && (x.clips.withGaps + ' with gaps'),
+        x.clips.failed && `${x.clips.failed} failed`,
+        x.clips.pendingFull && (x.clips.pendingFull + ' full pending'),
+        x.clips.submissionHolds && (x.clips.submissionHolds + ' to check against the original song'),
+        x.clips.waitingEnd && (x.clips.waitingEnd + ' waiting for the review to end'),
+        x.clips.clipAccess ? 'check access' : x.clips.checkPending && 'site check pending',
+        x.clips.held && (x.clips.held + ' on hold'),
+        x.clips.unverified && `${x.clips.unverified} unconfirmed`
+      ].filter(Boolean);
+      const clips = x.working ? 'making clips...' : outcomes.join(', ') || 'no clips yet';
       const mo = x.moments || { marked: 0, made: 0 };
       const moments = mo.marked ? ` · ${mo.made} of ${mo.marked} moment clip${mo.marked === 1 ? '' : 's'}` : '';
       const full = x.fullShow ? ' · full show saved' : '';
@@ -669,6 +849,28 @@
         ? `@${x.handle || ''} · ${dur} LIVE · nothing saved${clips === 'no clips yet' ? '' : ` · ${clips}`}`
         : `@${x.handle || ''} · ${dur} · ${fmtBytes(x.recordedBytes != null ? x.recordedBytes : x.bytes)} · ${clips}${moments}${full}${backup}`;
       head.append(t, meta);
+      if (!x.recording && !x.working && (x.clips.submissionHolds || x.clips.waitingEnd || x.clips.withGaps || x.clips.unverified || x.clips.failed || x.clips.held || x.clips.pendingFull || x.clips.clipAccess || x.clips.checkPending)) {
+        const help = document.createElement('span'); help.className = 'rl-meta';
+        const advice = [];
+        if (x.clips.clipAccess) advice.push('Check pairing and artist clip permission before retrying.');
+        if (x.clips.submissionHolds) advice.push('Keep this recording. The website did not confirm the original submission. Check the song on the website. Retrying cannot override a mismatch.');
+        if (x.clips.waitingEnd) advice.push('Finish the open review on the website. Keep LIVE Link open to check again.');
+        if (x.clips.pendingFull || x.clips.checkPending) advice.push('Keep this recording. Use Make & send clips to retry missing confirmations.');
+        if (x.clips.sourceBlocked)
+          advice.push('Restore the original recording pieces or the unchanged LIVE Link archive to this folder before retrying. A different video of the same length cannot be used.');
+        if (x.clips.held && (x.clips.rebuildable || x.clips.held > (x.clips.sourceBlocked || 0))) {
+          advice.push('Keep this recording. Check the artist and review times on the website.');
+          if (x.clips.rebuildable && show?.clipsOn && !bad)
+            advice.push('Make & send clips can rebuild '+x.clips.rebuildable+' full review'+(x.clips.rebuildable===1?'':'s')+' from saved footage. Existing highlights stay in place.');
+          if (x.clips.held > (x.clips.rebuildable || 0) + (x.clips.sourceBlocked || 0))
+            advice.push('A timing conflict or different artist blocks delivery. Retrying cannot override a conflict.');
+        }
+        if (x.clips.withGaps) advice.push('Some delivered reviews have missing footage. Retrying cannot restore it.');
+        if (x.clips.unverified) advice.push('Check the artist’s review page for the video before deleting this recording. Unconfirmed clips won’t be sent again automatically.');
+        if (x.clips.failed > (x.clips.submissionHolds || 0) && !bad && !x.clips.sourceBlocked) advice.push(show?.clipsOn ? 'Use Make & send clips to retry failed clips.' : 'Check your connection and enable artist clips before retrying.');
+        help.textContent = advice.join(' ');
+        if (advice.length) head.append(help);
+      }
       if (bad) {
         li.classList.add('failed');
         const why = document.createElement('span'); why.className = 'rl-fail';
@@ -756,9 +958,10 @@
     else if (s.phase !== 'ready' || todo) { kind = 'setup'; word = 'SETUP STEP'; text = todo ? `${todo.label}: ${todo.text}` : (s.message && s.message.text) || ''; act = todo && todo.action; }
     else if (s.paused) { kind = 'paused'; word = 'PAUSED'; text = "LIVE Link isn't watching your TikTok. It starts again with your next show, or press Resume."; act = 'resume'; }
     else if (s.connected) {
-      kind = 'good'; word = 'ALL GOOD';
+      const saving=window.RVSetup?.recording(st,true).name==='saving';
+      kind = 'good'; word = saving?'RECORDING':'CONNECTED';
       text = st.ffmpegOk === false || st.enabled === false ? 'Connected to your LIVE. Recording is off (Settings).'
-        : r.recording && r.video === false ? 'Connected to your LIVE. The recording is starting.'
+        : r.recording && !saving ? 'Connected to your LIVE. Waiting for video to be saved.'
         : r.recording ? 'Connected to your LIVE and recording it.' : 'Connected to your LIVE.';
     }
     else if (s.atom === 'connecting') { kind = 'setup'; word = 'CONNECTING'; text = 'Connecting to your LIVE...'; }
@@ -802,8 +1005,7 @@
     });
   }
 
-  // The setup guide: each step with one big button for the next one. Opens by itself once per version while a step is
-  // left; Settings > Open the setup guide brings it back.
+  // One show per team. Recheck saved devices at startup, without interrupting an active show.
   let appVersion = null, guideOpen = false, guideAuto = false;
   function guideItems() {
     const s = current || {}, st = show || {};
@@ -824,33 +1026,67 @@
     if (cur) cur.now = true;
     return items;
   }
-  function renderGuide() {
-    if (!guideOpen) return;
-    const items = guideItems();
-    renderItems($('guide-steps'), items);
-    const cur = items.find((x) => x.now), b = $('guide-btn');
-    $('guide-title').textContent = cur ? 'Get LIVE Link ready' : "You're all set";
-    b.dataset.action = !cur || cur.action === 'finish' ? 'close' : cur.action;
-    b.textContent = !cur ? 'Close' : cur.action === 'finish' ? 'Got it' : ACT_LABEL[cur.action] || 'Next';
+  let guideVt=null,guidePhone=null;
+  function setupState(){
+    if(private29)return {current:current||{private29:true},vt:guideVt,phone:guidePhone,cap:{vt:!!bridge.prepareVtuber,phone:!!bridge.togglePhone}};
+    const s=current||{},account=guideItems().slice(0,-1).map(x=>({...x,label:ACT_LABEL[x.action]}));
+    if(signedInNow===null&&bridge.tiktokSignIn&&show?.signInAvailable!==false)
+      account.push({state:'wait',title:'Checking TikTok sign-in',text:'Waiting for TikTok account status.',action:'refresh',label:'Check again'});
+    return {current:s,account,site:s.steps?.find(x=>x.key==='site'),taps:s.steps?.find(x=>x.key==='send'),
+      paused:s.paused,show,vt:guideVt,phone:guidePhone,cap:{vt:!!bridge.prepareVtuber,phone:!!bridge.togglePhone}};
   }
-  function openGuide() { guideOpen = true; $('settings').classList.add('hidden'); $('guide').classList.remove('hidden'); renderGuide(); }
-  function closeGuide() {
-    guideOpen = false; $('guide').classList.add('hidden');
-    try { if (appVersion) localStorage.setItem('ll-guide-seen', appVersion); } catch {}
+  async function setupAction(a){
+    if(private29&&a==='picture'){
+      const card=await bridge.openVtuber();
+      renderVtuber(card);
+      if(!card?.picture)throw Error();
+      return card;
+    }
+    if(['setup','fit','launch','returning','restore'].includes(a)){
+      const card=await bridge.prepareVtuber(a);renderVtuber(card);
+      return card;
+    }
+    if(a==='board'){closeGuide();return;}
+    if(a==='copy')return bridge.copyPhoneObs?.();
+    if(a==='phone'){
+      const c=await bridge.getPhone();
+      renderPhone(c?.on?c:await bridge.togglePhone());return;
+    }
+    if(a==='refresh'){
+      await Promise.all([bridge.getVtuber?.().then(renderVtuber),bridge.getPhone?.().then(renderPhone),
+        bridge.getState().then(render),bridge.getShow?.().then(renderShow)]);
+      return;
+    }
+    if(Object.hasOwn(ACT_LABEL,a))return doAction(a);
   }
-  $('guide-btn').addEventListener('click', () => { const a = $('guide-btn').dataset.action; if (a === 'close') closeGuide(); else doAction(a); });
-  $('guide-close').addEventListener('click', closeGuide);
-  function maybeAutoGuide() {
-    if (guideAuto || guideOpen || !appVersion || !current || !show) return;
-    if (current.phase !== 'ready' && current.phase !== 'pending_approval') return;
-    if (show.signInAvailable !== false && bridge.tiktokSignIn && signedInNow === null) return;   // not known yet
-    guideAuto = true;
-    let seen = null; try { seen = localStorage.getItem('ll-guide-seen'); } catch {}
-    if (seen === appVersion) return;
-    if (guideItems().slice(0, -1).every((x) => x.state === 'done')) return;   // "go LIVE" alone is no reason to open it
-    openGuide();
+  const hostSetup=window.RVSetupView?.mount({state:setupState,act:setupAction,close:closeGuide})||{render(){},open(){},close(){},reset(){}};
+  function renderGuide(){
+    $('setup-shortcut').classList.toggle('hidden',private29?!current?.privateReady:current?.phase!=='ready');
+    if(guideOpen)hostSetup.render();
   }
-  bridge.getSettings().then((st) => { appVersion = (st && st.version) || null; maybeAutoGuide(); }).catch(() => {});
+  function openGuide(auto=false){
+    if(private29&&!current?.privateReady)return;
+    guideOpen=true;
+    $('settings').classList.add('hidden');$('guide').classList.remove('hidden');
+    hostSetup.open(auto===true);
+    setupAction('refresh').catch(()=>{});
+  }
+  function closeGuide(){
+    guideOpen=false;$('guide').classList.add('hidden');hostSetup.close();
+    $('setup-shortcut').focus?.();
+  }
+  $('setup-shortcut').addEventListener('click',openGuide);
+  function maybeAutoGuide(){
+    if(!window.RVSetupView||guideAuto||guideOpen||!appVersion||!current||!show)return;
+    if(private29&&!current.privateReady)return;
+    if(current.phase!=='ready'&&current.phase!=='pending_approval')return;
+    if(current.connected||current.tiktok?.status==='live'||show.recording?.recording||show.live||current.dryRun){guideAuto=true;return;}
+    if(!private29&&show.signInAvailable!==false&&bridge.tiktokSignIn&&signedInNow===null)return;
+    if(current.phase==='pending_approval')return;
+    guideAuto=true;
+    openGuide(!private29);
+  }
+  bridge.getSettings().then((st) => { markPrivate(st); appVersion = (st && st.version) || null; window.RVOpening?.settings(st); maybeAutoGuide(); }).catch(() => {});
 
   // The pre-show check: 10 minutes before a scheduled show (main.js sends 'preshow').
   let preshowAt = null;
@@ -864,6 +1100,7 @@
     items.push(st.ffmpegOk === false ? { state: 'problem', title: 'Recording', text: "This copy of LIVE Link can't record. Download the latest version.", action: 'update' }
       : st.enabled === false ? { state: 'todo', title: 'Recording', text: 'Off: this LIVE would not be recorded, and no review clips would be made.', action: 'record' }
       : { state: 'done', title: 'Recording', text: 'On: your LIVE records by itself.' });
+    if (private29) return items;
     items.push(u.status === 'ready' && !u.blocked ? { state: 'todo', title: 'Update', text: `LIVE Link ${u.version} is ready. Install it now: it takes a few seconds and LIVE Link opens again.`, action: 'install' }
       : u.status === 'downloading' ? { state: 'wait', title: 'Update', text: `Downloading ${u.version || 'the update'} (${Math.round((u.progress || 0) * 100)}%)...` }
       : { state: 'done', title: 'Up to date', text: u.status === 'ready' ? `LIVE Link ${u.version} installs after your LIVE.` : `You have the latest LIVE Link${appVersion ? ` (${appVersion})` : ''}.` });
@@ -922,9 +1159,31 @@
   // Every word on it comes from the app (core/vtuber-host.js vtuberCard): one plain sentence that says what to do.
   const VT_PILL = { off: 'OFF', wait: 'STARTING', ok: 'READY', on: 'ON', fix: 'FIX THIS' };
   let vtBusy = false;
+  const privateReturn = c => private29 && c?.private29 && c.privateReady && c.open && c.page &&
+    c.delivery?.privatePreview && c.stage === 'back';
   function renderVtuber(c) {
+    guideVt=c;if(guideOpen)renderGuide();
     const card = $('vtcard');
     if (!card) return;
+    if (private29) {
+      card.classList.toggle('hidden', !current?.privateReady || !c?.show);
+      if (!current?.privateReady || !c?.show) return;
+      const b = $('vtcard-btn');
+      const rendering = c.picture && c.active && c.delivery?.pictureReady;
+      $('vtcard-pill').textContent = !c.open ? 'CLOSED' : !c.picture ? 'CONTROLS' : rendering ? 'LOCAL PREVIEW' : 'PRIVATE';
+      $('vtcard-text').textContent = !c.open ?
+        (c.tone==='fix' ? 'The private controls couldn’t open. Check that other VTuber sessions are closed and try again.' :
+        'Use an OBS camera or RV Tracker over USB. Link the portrait to OBS from Show.') :
+        !c.picture ? 'Keep working in Show or open your portrait again.' :
+        rendering ? 'Keep the portrait open. Use Connect OBS in Show, then check your picture in OBS before starting Virtual Camera.' :
+        c.active ? 'Waiting for the portrait to draw your picture.' : 'Complete your private fitting to see your avatar in the portrait window.';
+      b.disabled = vtBusy || (!c.open && c.tone==='wait');
+      b.textContent = !c.open ? 'Open camera check' : !c.picture ? 'Reopen picture' :
+        privateReturn(c) ? 'Private fitting' : 'Show controls';
+      $('vtcard-close').classList.toggle('hidden', !c.open);
+      $('vtcard-close').textContent = c.picture ? 'Close both' : 'Close controls';
+      return;
+    }
     if (!c || !c.show) { card.classList.add('hidden'); return; }
     card.classList.remove('hidden');
     for (const k of Object.keys(VT_PILL)) card.classList.toggle(k, c.tone === k);
@@ -1010,28 +1269,41 @@
     $('vtkeys-deck').addEventListener('click', () => { Promise.resolve(bridge.setPuppetPreset('streamdeck')).then(after, () => {}); });
   }
   // ---------------------------------------------------------------- PHONE LINK: the phone camera card
-  // Every word comes from the app (core/phone-link.js phoneCard). The five numbers are the same ones the line says.
+  // Battery, charging and thermal status come from the current phone connection only.
   const PH_PILL = { off: 'OFF', wait: 'LOOKING', ok: 'READY', on: 'CONNECTED', fix: 'FIX THIS' };
   function renderPhone(c) {
+    guidePhone=c;if(guideOpen)renderGuide();
     const card = $('phcard');
     if (!card) return;
+    if (private29 && !current?.privateReady) { card.classList.add('hidden'); return; }
     if (!c || !c.show) { card.classList.add('hidden'); return; }
     card.classList.remove('hidden');
     for (const k of Object.keys(PH_PILL)) card.classList.toggle(k, c.tone === k);
     $('phcard-pill').textContent = c.stats && c.tone === 'fix' ? 'CHECK PHONE' : PH_PILL[c.tone] || '';
-    $('phcard-text').textContent = c.text || '';
+    $('phcard-text').textContent = c.notice ?? c.text ?? '';
     $('phcard-btn').textContent = c.button || '';
     $('phcard-btn').classList.toggle('primary', !c.on); $('phcard-btn').classList.toggle('ghost', !!c.on);
     const s = c.stats, box = $('phcard-stats');
     box.classList.toggle('hidden', !s);
+    const power = $('ph-power');
+    power.classList.toggle('hidden', !s);
     if (s) {
-      const n = (v) => (v === null || v === undefined ? '?' : String(Math.round(v)));
-      $('ph-cam').textContent = n(s.camFps); $('ph-face').textContent = n(s.face); $('ph-hands').textContent = n(s.hands);
-      $('ph-delay').textContent = n(s.delayMs); $('ph-heat').textContent = n(s.tempC);
+      const n = (v) => (v === null || v === undefined ? '—' : String(Math.round(v)));
+      const battery = Number.isInteger(s.battery) ? s.battery : null;
+      $('ph-percent').textContent = battery === null ? '—' : battery + '%';
+      $('ph-battery').style.setProperty('--power', (battery || 0) + '%');
+      $('ph-plug').textContent = s.power || 'Power unknown';
+      $('ph-profile').textContent = (s.saver && s.heatLevel ? 'Saver + ' : '') + (s.profile || '');
+      power.classList.toggle('warn', s.plugged === false || (s.plugged === true && !s.full && s.charging === false));
+      power.classList.toggle('hot', s.heatLevel > 0 || s.thermal >= 2);
+      power.classList.toggle('low', battery !== null && battery <= 20);
+      power.classList.toggle('urgent', battery !== null && battery <= 10);
+      $('ph-cam').textContent = n(s.camFps); $('ph-face').textContent = n(s.face); $('ph-hands').textContent = s.handsIdle ? 'Idle' : n(s.hands);
+      $('ph-video').textContent = n(s.video); $('ph-delay').textContent = n(s.delayMs); $('ph-heat').textContent = n(s.tempC);
       $('ph-heat-box').classList.toggle('hot', s.thermal >= 2);
     }
     // the OBS helper: the address to paste, a Copy button, one line (every word from core/phone-link.js phoneObs)
-    const o = c.obs, ob = $('phobs');
+    const o = !private29 && c.obs, ob = $('phobs');
     if (ob) {
       ob.classList.toggle('hidden', !o);
       if (o) {
@@ -1057,10 +1329,26 @@
     if ($('phobs-copy')) $('phobs-copy').addEventListener('click', () => { Promise.resolve(bridge.copyPhoneObs ? bridge.copyPhoneObs() : false).then(phoneCopied, () => phoneCopied(false)); });
   }
   if (bridge.onVtuber && $('vtcard')) {
-    bridge.onVtuber(renderVtuber);
+    // Only a new Back to LIVE Link from the camera check asks for the
+    // fitting again. Reads, repaints and a dismissed guide must not reopen it.
+    let wasBack = false;
+    bridge.onVtuber(c => {
+      renderVtuber(c);
+      if (!private29) return;
+      const back = c?.stage === 'back', returned = back && !wasBack;
+      wasBack = back;
+      if (!returned || guideOpen || vtBusy || !privateReturn(c) || !current?.privateReady ||
+          current.siteError || current.phase !== 'ready' || !window.RVSetupView ||
+          !$('settings').classList.contains('hidden') || !$('update-block').classList.contains('hidden') ||
+          guidePhone?.tone === 'fix') return;
+      // Re-read account, camera and phone state. Only a host click can open Show.
+      guideAuto = true;
+      openGuide(false);
+    });
     bridge.getVtuber().then(renderVtuber);
     $('vtcard-btn').addEventListener('click', () => {
       if (vtBusy) return;
+      if (privateReturn(guideVt) && guideVt.picture) { openGuide(false); return; }
       vtBusy = true; $('vtcard-btn').disabled = true;
       Promise.resolve(bridge.openVtuber()).then((c) => { vtBusy = false; renderVtuber(c); }, () => { vtBusy = false; bridge.getVtuber().then(renderVtuber); });
     });

@@ -227,6 +227,36 @@
     }
   }
   /** VTBoot.gate: every message, before the pages hear it. true = taken (it is delivered here, now or later) */
+  // STAGE (Dec 18 playtest): a change to a 3D host whose model is not in memory yet is HELD here while it loads
+  // (js/avatar.js prepareHost): the old look stays on screen and keeps moving, and the change (with its transform)
+  // happens when the new host can draw. Only the newest message for that face is kept; a change to any other face,
+  // or HOLD_LOAD_MAX s without the model, lets it through as before (the page's own loading cover).
+  const HOLD_LOAD_MAX = 12;
+  let held = null;
+  function holdFor(m, a, to) {
+    if (D.running || to === D.current || !isHeroKey(to) || D.current === 'off') return false;
+    if (S.heldDone && S.heldDone.key === to && now() - S.heldDone.at < 20) return false;      // one wait per pick: a model that could not be made goes on to the page's own loading and failure path
+    const v = vt(); let wait = null;
+    try { wait = v && typeof v.prepareHost === 'function' ? v.prepareHost(a) : null; } catch (e) { wait = null; }
+    if (!wait || typeof wait.then !== 'function') return false;
+    const h = held = { key: to, msg: m, at: now(), timer: 0 };
+    const go = () => { if (held !== h) return; held = null; clearTimeout(h.timer); S.heldDone = { key: h.key, at: now() }; S.holds = (S.holds || 0) + 1; try { Boot.route(h.msg); } catch (e) { S.error = 'hold: ' + String(e && e.message || e).slice(0, 120); } };
+    h.timer = setTimeout(go, HOLD_LOAD_MAX * 1000);
+    const busy = v.hostMemory?.warming || v.hostMemory?.loading;
+    if (busy && busy !== a.character) {
+      wait.then(() => {
+        if (held !== h) return;
+        // The single decoder was busy with a different host. Retain the
+        // same deadline and only prepare the still-current selection.
+        try {
+          const next = v.prepareHost(a);
+          if (next?.then) { next.then(go, go); return; }
+        } catch (_) { /* the foreground loader handles the failure */ }
+        go();
+      }, go);
+    } else wait.then(go, go);
+    return true;
+  }
   function gate(m, deliver) {
     deliverFn = deliver;
     if (!m || typeof m !== 'object') return false;
@@ -234,6 +264,15 @@
     if (m.t !== 'avatar') return false;
     const a = L.readAvatarMessage(m); if (!a) return false;
     const t = now();
+    try {
+      const to0 = Eng.faceKey(a);
+      if (S.heldDone && S.heldDone.key !== to0) S.heldDone = null;
+      if (held) {
+        if (held.key === to0) { held.msg = m; return true; }      // the same change, newer settings: still waiting for its model
+        clearTimeout(held.timer); held = null;                    // he picked something else: the wait is over
+      }
+      if (holdFor(m, a, to0)) return true;
+    } catch (e) { held = null; }
     let acts;
     try {
       const was = D.running, to = Eng.faceKey(a), ok = !D.running && to !== D.current && Eng.isFace(to) && Eng.isFace(D.current) ? targetReady(to) && canRun() : true;
@@ -315,7 +354,7 @@
       // its own ready signal, not how much of it shows (the Visualizer and the V8 effects hold that below 1 for good)
       return ss.ready && S.snapM === m && S.sinceSnap >= 1;
     }
-    if (isHeroKey(key)) { const v = vt(); return !!(v && v.debug && v.debug.ready); }
+    if (isHeroKey(key)) { const v = vt(); return !!(v && v.debug && v.debug.ready && (typeof v.hostShown !== 'function' || v.hostShown(key.slice(5)))); }
     return true;
   }
 
@@ -420,10 +459,11 @@
 
   // ---------------------------------------------------------------- warm-up: the layer's programs once, unseen, a while after the first face is drawn
   function warmSoon() {
-    if (S.warm || S.warmAt) return;
+    if (S.warm || S.warmAt || S.prep) return;
     S.warmAt = Date.now();
     setTimeout(() => {
-      if (D.running || S.shown) { S.warmAt = 0; return; }      // mid-run: not now (the page's 1 s timer asks again after it; hardening, Dec 3)
+      if(S.warm)return;
+      if (D.running || S.shown || S.prep) { S.warmAt = 0; return; }      // mid-run: not now (the page's 1 s timer asks again after it; hardening, Dec 3)
       try { if (layer()) { S.gl.warm(); S.warm = true; S.idleSince = now(); } hookHeroes(); prepIdle(); } catch (e) { S.failed = S.failed || 'warm: ' + String(e && e.message || e).slice(0, 120); }
     }, 1500);
   }
@@ -435,11 +475,26 @@
   }
   if (!Boot.MANUAL) setInterval(() => { stallCheck(); if (!S.warm && S.a && S.a.on && oldDrawn(D.current)) warmSoon(); if (!S.scene && root.BABYLON) hookHeroes(); idleWork(); }, 1000);
 
+  Boot.cancelCast = lost => {
+    const hit = key => lost.includes(String(key || '').split(':')[1]);
+    if (![D.current,D.run?.from,D.run?.to,D.queued].some(hit)) return false;
+    if (D.running) D.abort(); // Do not deliver the queued, revoked selection.
+    ended();
+    S.loop = false;
+    return true;
+  };
+  Boot.resetCast = next => { S.a = L.readAvatarMessage(next); D.setCurrent(S.a); };
   Boot.gate = gate;
   const busy = () => !!(D.running || S.shown);
   try { Object.defineProperty(root, 'VTFaceTfRunning', { get: busy, configurable: true, enumerable: true }); } catch (e) { /* stays false */ }
   root.VTFaceTfPage = {
     afterMask,
+    prepareOffAir(){
+      if(S.warm||S.prep||S.failed||S.made||S.a?.on||D.running||S.shown)return;
+      S.warmAt=Date.now();
+      if(layer()){S.gl.warm();S.warm=true;S.idleSince=now();}
+      hookHeroes();
+    },
     /** true while a transform runs (the same as window.VTFaceTfRunning) */
     busy,
     /** Ruling R25: multiply the hook extras (gear, cable, backdrop, glow) of the Mask style `look` by this, every frame */

@@ -9,15 +9,8 @@
 //  black; the boss's hyper beam flash is a glow round its own point (mask-v8.js FLASH_R); boss-cam / galaxy-cam never flash.)
 //   * Storm Throne's strikes ..................... mask/v9/worlds.js STRIKE.step()        'strike'   routine
 // THE RULE: at most 3 flash STARTS in any 1 s, all sources together (the stream's photosensitivity rule: mask-v8.js FLASH_GAP).
-// THE PRIORITY (simple and deterministic, no clock of its own beyond the page's):
-//   * a BIG flash needs the rule only: fewer than 3 started in the last 1 s;
-//   * a ROUTINE flash also leaves one place free (it starts only while fewer than 2 started in the last 1 s) and never starts
-//     within 334 ms of any start before it (it yields, as the strobe always yielded to its own last flash);
-//   * THE SHARE: a routine source that already has a start in the last 1 s yields its next one to ANOTHER routine source refused
-//     in that second (since its own last start), so two routine sources on the same beats (the strobe and Storm's strikes, both
-//     on the kick) take turns instead of the first asker taking every place. One source alone is unchanged.
-//   So the routine sources can never take the last place of a second: a big event is refused only when two others already
-//   started in that second and at least one of them was big too. The strobe never starves a Universe or a fight flash.
+// 2.7: every source, including major events, waits 334 ms after the previous start.
+// Routine sources also reserve the third slot for a major event and take turns.
 // A REFUSED flash is not a lost event: every source keeps all but the full-frame jump in light (its particles, its shake, its
 // colour, a strike's rolling light held under the flash level); see each file.
 // Pure: no element, no timer, no frame loop. The clock is the page's (performance.now(), ms); create({ now }) for a check.
@@ -44,9 +37,9 @@
       prune(t);
       const n = live.length;
       if (n >= P.max) return false;                       // THE RULE
+      if (n && t - live[n - 1].at < P.gap) return false;
       if (big) return true;
       if (n >= P.routineMax) return false;                // the place kept for a big event
-      if (n && t - live[n - 1].at < P.gap) return false;  // the routine flash yields to the start before it
       return !(live.some((e) => e.src === s) && waiting(t, s));      // THE SHARE: the next routine place goes to a source still waiting
     }
     const isBig = (opts) => !!(opts && opts.big);

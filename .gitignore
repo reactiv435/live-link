@@ -4,3 +4,6 @@ dist-source/
 *.log
 dist-mac/
 vendor/ffmpeg/
+
+out/
+probe/

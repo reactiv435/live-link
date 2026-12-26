@@ -42,38 +42,37 @@
 
   // THE EFFECTS a gesture can fire (js/v9/fx-face-cam.js draws each, anchored on his face). `where` = what it sits on.
   const EFFECTS = Object.freeze({
+    smileLight: { label: 'Warm smile', where: 'cheeks', hold: true, secs: 1.35 },
+    wow: { label: 'Eye light', where: 'eyes', hold: true, secs: 1.4 },
+    sparkleTears: { label: 'Tears', where: 'cheeks', hold: true, secs: 2.65 },
+    halo: { label: 'Hair light', where: 'head', hold: true, secs: 2.4 },
     fireBreath: { label: 'Fire breath', where: 'mouth', hold: true, secs: 1.4 },
     laserEyes: { label: 'Laser eyes', where: 'eyes', hold: false, secs: 1.6 },
-    sparkleTears: { label: 'Sparkle tears', where: 'cheeks', hold: true, secs: 2.2 },
-    halo: { label: 'Halo', where: 'head', hold: true, secs: 2.4 },
-    horns: { label: 'Devil horns', where: 'head', hold: true, secs: 2.4 },
-    starWink: { label: 'Star glint', where: 'eye', hold: false, secs: 0.9 },
-    bleh: { label: '"BLEH!" sticker', where: 'mouth', hold: true, secs: 1.6 },
-    shockRing: { label: 'Shock rings', where: 'mouth', hold: false, secs: 1.2 },
-    stampYes: { label: '"YES!" stamp', where: 'side', hold: false, secs: 1.5 },
-    stampNope: { label: '"NOPE" stamp', where: 'side', hold: false, secs: 1.5 },
-    wow: { label: '"!?" sticker', where: 'head', hold: false, secs: 1.4 },
     none: { label: 'Nothing', where: '', hold: false, secs: 0 },
   });
+  // Old local presets can supply these IDs. No retired sticker artwork or
+  // hard-edged ring is reachable via a restored map or an old preview ID.
+  const legacy=Object.freeze({horns:'halo',starWink:'wow',bleh:'smileLight',shockRing:'wow',stampYes:'smileLight',stampNope:'none'});
   const FX_IDS = Object.keys(EFFECTS);
 
   // on / off = the level to reach / leave; dwell = s held before it counts; cooldown = s before it can fire again; mouth = gated by talking;
   // charge = s a held gesture takes to fill (it fires when he LETS GO: the long blink's lasers come out when he opens his eyes)
-  // V2 (Dec 11, the show-safe pass): CONSERVATIVE. Every gesture is held a while (dwell >= 0.25 s), rests >= 3 s after it fires
-  // (cooldown), and any two effects are >= GLOBAL.gap apart. `talk` = waits while he talks (the jaw going up and down, + TALK.hold after).
+  // Only compound expressions are enabled out of the box. Larger powers
+  // and custom triggers need their switch on the host's Face Cam card.
   const DEFAULT_MAP = {
-    roar: { label: 'Jaw open wide (roar)', fx: 'fireBreath', enabled: true, sens: 1, on: 0.68, off: 0.45, dwell: 0.4, cooldown: 4, talk: true },
-    longBlink: { label: 'Eyes shut, held (then open)', fx: 'laserEyes', enabled: true, sens: 1, on: 0.7, off: 0.5, dwell: 0.3, charge: 0.7, max: 3, cooldown: 4, smileMax: 0.5 },
-    wideEyes: { label: 'Eyes wide', fx: 'laserEyes', enabled: true, sens: 1, on: 0.55, off: 0.38, dwell: 0.45, cooldown: 5, talk: true },
-    smile: { label: 'Big smile', fx: 'sparkleTears', enabled: true, sens: 1, on: 0.9, off: 0.72, dwell: 1.0, cooldown: 8, talk: true },
-    browsUp: { label: 'Brows up', fx: 'halo', enabled: true, sens: 1, on: 0.82, off: 0.6, dwell: 0.4, cooldown: 5, talk: true },
-    browsDown: { label: 'Brows down (frown)', fx: 'horns', enabled: true, sens: 1, on: 0.65, off: 0.38, dwell: 0.6, cooldown: 5, smileMax: 0.4, talk: true },
-    winkLeft: { label: 'Wink (left eye)', fx: 'starWink', enabled: true, sens: 1, on: 0.55, off: 0.4, other: 0.3, dwell: 0.25, cooldown: 3, yawMax: 30, talk: true },
-    winkRight: { label: 'Wink (right eye)', fx: 'starWink', enabled: true, sens: 1, on: 0.55, off: 0.4, other: 0.3, dwell: 0.25, cooldown: 3, yawMax: 30, talk: true },
-    tongue: { label: 'Tongue out', fx: 'bleh', enabled: true, sens: 1, on: 0.55, off: 0.3, dwell: 0.45, cooldown: 5, talk: true, tongueGap: 0.16, smileMax: 0.3 },
-    mouthO: { label: 'Mouth "O"', fx: 'shockRing', enabled: true, sens: 1, on: 0.7, off: 0.62, dwell: 0.4, cooldown: 4, talk: true },
-    nod: { label: 'Nod', fx: 'stampYes', enabled: true, sens: 1, amp: 10, big: 20, swings: 3, window: 3.5, swingMax: 1.3, cooldown: 5, talk: true },
-    shake: { label: 'Head shake', fx: 'stampNope', enabled: true, sens: 1, amp: 12, big: 24, swings: 3, window: 2.0, swingMax: 0.75, cooldown: 5, talk: true },
+    smile: { label: 'Big smile', fx: 'smileLight', enabled: true, sens: 1, on: .63, off: .37, dwell: .19, cooldown: .6, talk: false },
+    wideEyes: { label: 'Surprised eyes', fx: 'wow', enabled: true, sens: 1, on: .46, off: .23, dwell: .17, cooldown: .65, talk: false },
+    sad: { label: 'Sad expression', fx: 'sparkleTears', enabled: true, sens: 1, on: .29, off: .16, dwell: .28, cooldown: .9, talk: true },
+    browsUp: { label: 'Brows up', fx: 'halo', enabled: false, sens: 1, on: .84, off: .56, dwell: .48, cooldown: 4, talk: true },
+    roar: { label: 'Jaw open wide (roar)', fx: 'fireBreath', enabled: false, sens: 1, on: .74, off: .46, dwell: .48, cooldown: 4, talk: true },
+    longBlink: { label: 'Eyes shut, held (then open)', fx: 'laserEyes', enabled: false, sens: 1, on: .7, off: .5, dwell: .35, charge: .7, max: 3, cooldown: 4, smileMax: .5 },
+    browsDown: { label: 'Brows down (frown)', fx: 'sparkleTears', enabled: false, sens: 1, on: .65, off: .38, dwell: .6, cooldown: 5, smileMax: .4, talk: true },
+    winkLeft: { label: 'Wink (left eye)', fx: 'wow', enabled: false, sens: 1, on: .55, off: .4, other: .3, dwell: .3, cooldown: 3, yawMax: 30, talk: true },
+    winkRight: { label: 'Wink (right eye)', fx: 'wow', enabled: false, sens: 1, on: .55, off: .4, other: .3, dwell: .3, cooldown: 3, yawMax: 30, talk: true },
+    tongue: { label: 'Tongue out', fx: 'smileLight', enabled: false, sens: 1, on: .55, off: .3, dwell: .45, cooldown: 5, talk: true, tongueGap: .16, smileMax: .3 },
+    mouthO: { label: 'Mouth "O"', fx: 'wow', enabled: false, sens: 1, on: .7, off: .62, dwell: .4, cooldown: 4, talk: true },
+    nod: { label: 'Nod', fx: 'smileLight', enabled: false, sens: 1, amp: 10, big: 20, swings: 3, window: 3.5, swingMax: 1.3, cooldown: 5, talk: true },
+    shake: { label: 'Head shake', fx: 'wow', enabled: false, sens: 1, amp: 12, big: 24, swings: 3, window: 2.0, swingMax: .75, cooldown: 5, talk: true },
   };
   const GLOBAL = { gap: 1.2 };      // s: no two effects closer than this (a fire that would land sooner waits while the gesture is still held)
   const GESTURES = Object.keys(DEFAULT_MAP);
@@ -156,8 +155,11 @@
     return ok;
   }
 
+  // The same reader as the camera's own reactions (js/v9/face-read.js): smile, surprise
+  // and sad mean the same on the card and on the show. It compares with his own rest.
+  const reading = () => { try { return (typeof globalThis !== 'undefined' ? globalThis : self).RVFaceRead || null; } catch (e) { return null; } };
   function create(opts) {
-    const o = opts || {}, map = cleanMap(o.map), names = o.bsNames || MP_NAMES;
+    const o = opts || {}, map = cleanMap(o.map), names = o.bsNames || MP_NAMES, reader = (o.reader || reading())?.create() || null;
     const idx = names === MP_NAMES ? MP_IDX : Object.fromEntries(names.map((n, i) => [n, i]));
     const st = {}; for (const k of GESTURES) st[k] = { phase: 'idle', since: 0, coolUntil: -1e9 };
     const levels = {}; for (const k of GESTURES) levels[k] = 0;
@@ -185,13 +187,24 @@
       }
       const D = derive(M, rest, g, map);
       const smile = Math.min(g('mouthSmileLeft'), g('mouthSmileRight'));
+      const cheek = (g('cheekSquintLeft') + g('cheekSquintRight')) * .5;
+      const inner = g('browInnerUp'), brow = Math.max(inner, (g('browOuterUpLeft') + g('browOuterUpRight')) * .5);
+      const frown = Math.min(g('mouthFrownLeft'),g('mouthFrownRight'));
       const bl = g('eyeBlinkLeft'), br = g('eyeBlinkRight'), yaw = head ? head.yaw : 0;
       const L = {
         roar: jaw, longBlink: Math.min(bl, br), wideEyes: Math.min(g('eyeWideLeft'), g('eyeWideRight')), smile,
+        sad: frown,
         browsUp: Math.max(g('browInnerUp'), 0), browsDown: D.browsDown, winkLeft: bl, winkRight: br, tongue: D.tongue, mouthO: D.mouthO,
       };
+      // A natural face the reader is sure of counts as reached. His own sensitivity still scales it.
+      const mild = reader && b && inp.found !== false ? reader.read(t, g, inp.lm, (inp.w || 1) / (inp.h || 1)) : null;
+      const sure = { smile: mild?.level.smile > 0, wideEyes: mild?.level.wow > 0, sad: mild?.level.sad > 0 };
+      for (const id of Object.keys(sure)) if (sure[id]) L[id] = Math.max(L[id], map[id].on * 1.15);
       const allowed = {
-        roar: true, wideEyes: true, smile: true, browsUp: true, mouthO: true,
+        roar: true, mouthO: true, browsUp: true,
+        smile: smile > .33 && (cheek > .12 || smile > .72),
+        wideEyes: brow > .29 && Math.max(bl,br) < .42,
+        sad: inner > .28 && smile < .19 && frown > .12,
         // the tongue: never on a grin or a sneer (both part the lips too), never on a wide jaw
         tongue: jaw < map.roar.on && smile <= map.tongue.smileMax && D.sneer < 0.35 && Math.max(g('mouthUpperUpLeft'), g('mouthUpperUpRight')) < 0.35 && Math.max(g('mouthStretchLeft'), g('mouthStretchRight')) < 0.4,
         longBlink: smile <= map.longBlink.smileMax,
@@ -199,15 +212,23 @@
         winkLeft: br * map.winkLeft.sens <= bl * map.winkLeft.sens - map.winkLeft.other && Math.abs(yaw) <= map.winkLeft.yawMax,
         winkRight: bl * map.winkRight.sens <= br * map.winkRight.sens - map.winkRight.other && Math.abs(yaw) <= map.winkRight.yawMax,
       };
+      for (const id of Object.keys(sure)) if (sure[id]) allowed[id] = true;
       for (const id of Object.keys(L)) {
         const m = map[id], s = st[id], lv = lost ? 0 : L[id] * m.sens;
-        const ok = m.enabled && !lost && allowed[id] && !((m.talk || m.mouth) && talking && (s.phase === 'idle' || s.phase === 'arming'));
+        const ok = m.enabled && m.fx !== 'none' && !lost && allowed[id] && !((m.talk || m.mouth) && talking && (s.phase === 'idle' || s.phase === 'arming'));
+        // A source starting on a stationary pose must see that gesture
+        // released before a fresh hold can begin, including restored settings.
+        if(lost || !m.enabled) {s.ready=false;s.neutral=null;}
+        else if(lv < m.off) {
+          if(s.neutral == null)s.neutral=t;
+          if(t-s.neutral>=.09)s.ready=true;
+        } else s.neutral=null;
         if (s.phase === 'idle') {
           levels[id] = 0;
-          if (ok && lv >= m.on && t >= s.coolUntil) { s.phase = 'arming'; s.since = t; }
+          if (s.ready && ok && lv >= m.on && t >= s.coolUntil) { s.phase = 'arming'; s.since = t; s.samples=1; }
         } else if (s.phase === 'arming') {
           if (!ok || lv < m.off) s.phase = 'idle';
-          else if (t - s.since >= m.dwell && t >= lastFireAt + GLOBAL.gap) {
+          else if (++s.samples>=3 && t - s.since >= m.dwell && t >= lastFireAt + GLOBAL.gap) {
             if (m.charge) { s.phase = 'charging'; s.since = t; events.push({ gesture: id, fx: m.fx, phase: 'start', t, k: 0 }); }
             else { s.phase = 'held'; s.coolUntil = t + m.cooldown; lastFireAt = t; levels[id] = 1; events.push({ gesture: id, fx: m.fx, phase: 'fire', t, k: 1 }); }
           }
@@ -216,13 +237,19 @@
           const held = t - s.since, k = clamp01(held / m.charge), gone = !m.enabled || lost || lv < m.off;
           levels[id] = k;
           if (gone || held >= m.max) {
-            if (k >= 1 && t >= lastFireAt + GLOBAL.gap) { events.push({ gesture: id, fx: m.fx, phase: 'fire', t, k: 1 }); s.coolUntil = t + m.cooldown; lastFireAt = t; }
+            if (ok && lv < m.off && k >= 1 && t >= lastFireAt + GLOBAL.gap) { events.push({ gesture: id, fx: m.fx, phase: 'fire', t, k: 1 }); s.coolUntil = t + m.cooldown; lastFireAt = t; }
             else { events.push({ gesture: id, fx: m.fx, phase: 'cancel', t, k }); s.coolUntil = t + 0.4; }
             s.phase = gone ? 'idle' : 'held'; levels[id] = 0;
           }
         } else if (s.phase === 'held') {
           levels[id] = m.charge ? 0 : 1;
-          if (lost || lv < m.off || !m.enabled) { s.phase = 'idle'; levels[id] = 0; events.push({ gesture: id, fx: m.fx, phase: 'end', t, k: 0 }); }
+          if (!ok || lv < m.off) {
+            if(s.release==null)s.release=t;
+            if(!m.enabled||lost||t-s.release>=.105) {
+              s.phase='idle';s.release=null;levels[id]=0;
+              events.push({ gesture:id,fx:m.fx,phase:'end',t,k:0 });
+            }
+          } else s.release=null;
         }
       }
       // the head: a shake (yaw) and a nod (pitch), each three swings in its window. (Winking, he jerks his head: no shake within 0.8 s of one eye shut.)
@@ -252,20 +279,20 @@
       phases: () => Object.fromEntries(GESTURES.map((k) => [k, st[k].phase])),
     };
   }
-  // PRESETS (the board's one button can name one): each is a map patch over the defaults. default = every gesture on as tuned;
-  // chill = the big four only (wink, smile, brows up, roar), a little less touchy; wild = everything on, a little more touchy.
-  const PRESETS = {
-    default: {},
-    chill: Object.fromEntries(GESTURES.map((g) => [g, ['winkLeft', 'winkRight', 'smile', 'browsUp', 'roar'].includes(g) ? { enabled: true, sens: 0.85 } : { enabled: false }])),
-    wild: Object.fromEntries(GESTURES.map((g) => [g, { enabled: true, sens: 1.3 }])),
-  };
+  // A recalled preset changes expression sensitivity only. Bigger powers
+  // cannot be armed by simply selecting a more responsive expression preset.
+  const accents = sens => Object.fromEntries(['smile','wideEyes','sad'].map(g=>[g,{sens}]));
+  const PRESETS = { default:{}, chill:accents(.88), wild:accents(1.16) };
   /** a map patch from anywhere (saved, sent) -> a clean one: { gesture: { fx, enabled, sens, tongueGap? } } (unknown = dropped, numbers clamped) */
   function cleanPatch(v) {
     const out = {}; if (!v || typeof v !== 'object') return out;
     for (const g of GESTURES) {
       const p = v[g]; if (!p || typeof p !== 'object') continue;
       const r = {};
-      if (typeof p.fx === 'string' && FX_IDS.includes(p.fx)) r.fx = p.fx;
+      if (typeof p.fx === 'string') {
+        const fx=Object.prototype.hasOwnProperty.call(legacy,p.fx)?legacy[p.fx]:p.fx;
+        if(FX_IDS.includes(fx))r.fx=fx;
+      }
       if (typeof p.enabled === 'boolean') r.enabled = p.enabled;
       if (Number.isFinite(+p.sens) && p.sens !== null && p.sens !== '') r.sens = Math.min(2, Math.max(0.5, +p.sens));
       if (g === 'tongue' && Number.isFinite(+p.tongueGap) && p.tongueGap !== null && p.tongueGap !== '') r.tongueGap = Math.min(0.3, Math.max(0.08, +p.tongueGap));
@@ -278,7 +305,7 @@
     if (!v || typeof v !== 'object' || v.on !== true) return null;
     const o = { on: true, map: cleanPatch(v.map) };
     if (typeof v.preset === 'string' && PRESETS[v.preset]) o.preset = v.preset;
-    if (v.pulse === false) o.pulse = false;      // the beat at the picture's edges: on unless switched off
+    if (v.pulse === false) o.pulse = false; // beat light only while an intentional power is visible
     if (v.hands === 'camhands' || v.hands === 'powers' || v.hands === 'off') o.hands = v.hands;      // not there = auto (powers when the page has them, else Camera Hands)
     const t = v.test; if (t && typeof t === 'object' && typeof t.fx === 'string' && FX_IDS.includes(t.fx) && Number.isFinite(+t.n)) o.test = { fx: t.fx, n: +t.n, at: Number.isFinite(+t.at) ? +t.at : 0 };
     return o;

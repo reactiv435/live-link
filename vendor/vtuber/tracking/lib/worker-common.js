@@ -18,6 +18,40 @@ self.VTW = (() => {
   const epoch = () => performance.timeOrigin + performance.now();
   let mp = null, fileset = null, version = '';
 
+  // Dec 25: a reader is prepared when the page says so (tracking/lib/build-queue.js), and can be stopped between two steps.
+  // `gentle` (nobody waits for it): after every drawing program this worker sleeps about as long as the graphics card worked,
+  // so that the pictures of the other windows get their turn in between.
+  let held = false, gentle = false, open = [], bed = null;
+  function sleep(ms) {
+    try { bed = bed || new Int32Array(new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer); Atomics.wait(bed, 0, 0, ms); } catch (e) { gentle = false; }
+  }
+  try {
+    const P = self.WebGL2RenderingContext.prototype, get = P.getProgramParameter;
+    P.getProgramParameter = function (p, what) {
+      if (!gentle || what !== 0x8B82) return get.call(this, p, what);
+      const a = performance.now(), r = get.call(this, p, what);
+      sleep(Math.min(250, Math.max(34, performance.now() - a)));
+      return r;
+    };
+  } catch (e) { /* no WebGL2 here: nothing to be gentle with */ }
+  const gate = {
+    hold() { held = true; },
+    /** true = the message was for the gate */
+    take(m) {
+      if (m.t === 'wait') held = true;
+      else if (m.t === 'go') { held = false; gentle = m.gentle === true; for (const f of open.splice(0)) f(); }
+      else return false;
+      return true;
+    },
+    /** between two steps: lets the page's messages in, and waits here while it is held */
+    async turn() {
+      if (gentle) await new Promise((r) => setTimeout(r, 0));
+      while (held) await new Promise((r) => open.push(r));
+    },
+    /** prepared: from now on at full speed */
+    done() { gentle = false; },
+  };
+
   /** ver: '0.10.21' (tracking/vendor/tasks-vision) or '1.2.3' (tracking/vendor/tasks-vision-1.2.3). */
   async function loadVision(ver) {
     const base = ver === '1.2.3' ? './vendor/tasks-vision-1.2.3' : './vendor/tasks-vision';
@@ -78,5 +112,5 @@ self.VTW = (() => {
     return ts;
   }
 
-  return { here, epoch, loadVision, glRenderer, makeTask, warmUp, get version() { return version; } };
+  return { here, epoch, gate, loadVision, glRenderer, makeTask, warmUp, get version() { return version; } };
 })();

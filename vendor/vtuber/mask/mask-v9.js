@@ -317,6 +317,8 @@
     const gl = G.gl, M4 = root.VTMaskGL.M4;
     const st = { want: 'classic', k: 0, need: 0, ready: false, failed: '', loading: null, core: null, set: null, ringT: [0.0, 0.31, 0.62, 0.17], drop: 0, lastT: null, iris: [null, null] };
     let assets = given, prog = null;
+    const brain = root.VTMaskBrain ? root.VTMaskBrain.on(G, base) : null;      // the working brain on top of Reactiv Core (js/v9/mask-brain.js)
+    const jewel = root.VTMaskEyes ? root.VTMaskEyes.on(G) : null;      // the gold eyes (js/v9/mask-eyes.js); without them the lit openings below
     const kickU = new Float32Array(16), hitU = new Float32Array(8), IMP0 = new Float32Array(40), IMPC0 = new Float32Array(30);
     const glowData = new Float32Array(20 * 7), eyeData = new Float32Array(2 * 16 * 3 * 4), mouthData = new Float32Array(20 * 3 * 3);
 
@@ -350,6 +352,7 @@
     function build() {
       if (!assets || !st.core) return;
       const M = st.core.mesh, P = programs(), B = buildCore(M, root.VTFaceCanonical.UV, assets.form, assets.lines);
+      if (brain) brain.sort(B);
       const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
       G.attrib(P.pt, 'aTri', G.buffer(B.tri), 3); G.attrib(P.pt, 'aBary', G.buffer(B.bary), 3); G.attrib(P.pt, 'aRnd', G.buffer(B.rn), 4); G.attrib(P.pt, 'aRest', G.buffer(B.rest), 3); G.attrib(P.pt, 'aTex', G.buffer(B.tx), 4);
       gl.bindVertexArray(null);
@@ -363,7 +366,7 @@
       st.ready = true;
     }
     function setCore(core) { st.core = core; st.set = null; st.ready = false; st.iris = [null, null]; if (assets) { try { build(); } catch (e) { st.failed = String(e && e.message ? e.message : e); } } }
-    function setStyle(name) { if (!STYLES.includes(name)) return false; st.want = name; if (name !== 'classic') load(); return true; }
+    function setStyle(name) { if (!STYLES.includes(name)) return false; st.want = name; if (name !== 'classic') { load(); if (brain) brain.load(); } return true; }
 
     /** once per frame. null = nothing of V9 is on: the caller draws the classic look exactly as before. */
     function pre(t, dt, { palette, fx, v8u, audio, hits }) {
@@ -398,7 +401,9 @@
       const com = (p) => p.use().u('uModel', model).u('uViewProj', vp).u('uCam', cam).u('uTime', t).u('uBass', A.bass).u('uMid', A.mid).u('uHigh', A.high).u('uBeat', A.beat).u('uLevel', A.level).u('uGain', gain);
       // 1. the cranium is solid: what passes behind the head is hidden (depth only, no colour)
       gl.disable(gl.BLEND); gl.depthMask(true); gl.colorMask(false, false, false, false);
-      if (form > 0.5) { P.occ.use().u('uModel', model).u('uViewProj', vp).u('uC', SKULL.c).u('uRad', [SKULL.r[0] * 0.965, SKULL.r[1] * 0.965, SKULL.r[2] * 0.965]); gl.bindVertexArray(P.occVao); gl.drawElements(gl.TRIANGLES, P.occN, gl.UNSIGNED_SHORT, 0); }
+      const BR = brain ? brain.step(ctx, e, t) : 0;
+      if (BR > 0 && form > 0.5) brain.skull(ctx, SKULL.c, SKULL.r);
+      else if (form > 0.5) { P.occ.use().u('uModel', model).u('uViewProj', vp).u('uC', SKULL.c).u('uRad', [SKULL.r[0] * 0.965, SKULL.r[1] * 0.965, SKULL.r[2] * 0.965]); gl.bindVertexArray(P.occVao); gl.drawElements(gl.TRIANGLES, P.occN, gl.UNSIGNED_SHORT, 0); }
       if (ctx.solo) {
         // the mouth is shut by a sheet just behind the lips (the classic look's own mouth is not drawn while the style is fully on)
         const ring = core.mouth.ring, NR = ring.length / 3; let mx = 0, my = 0, mz = 0;
@@ -408,6 +413,7 @@
         P.occ.use().u('uModel', model).u('uViewProj', vp).u('uC', [0, 0, 0]).u('uRad', [1, 1, 1]); gl.bindVertexArray(P.mouthVao); gl.drawArrays(gl.TRIANGLES, 0, NR * 3);
       }
       gl.colorMask(true, true, true, true); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      if (BR > 0) brain.draw(ctx, gain);
       // 2. the points
       const pd = S.posData, nd = S.nrmData, Pp = core.pos, Nn = core.nrm, act = core.act;
       for (let i = 0; i < nF; i++) { pd[i * 4] = Pp[i * 3]; pd[i * 4 + 1] = Pp[i * 3 + 1]; pd[i * 4 + 2] = Pp[i * 3 + 2]; pd[i * 4 + 3] = act[i]; nd[i * 4] = Nn[i * 3]; nd[i * 4 + 1] = Nn[i * 3 + 1]; nd[i * 4 + 2] = Nn[i * 3 + 2]; }
@@ -416,8 +422,9 @@
       P.pt.ui('uPosTex', 0).ui('uNrmTex', 1).ui('uStrands', 2).u('uAsp', G.W / G.H).u('uPx', G.H * 0.0225 * ps).u('uMinPx', 1.35).u('uForm', form).u('uShatter', FX ? FX.shatter : 0).u('uPulse', FX ? FX.pulse : 0).u('uSpark', 0.25 + 1.1 * A.high + 0.5 * st.drop).u('uDrop', st.drop)
         .uv('uKick', 2, kickU).uv('uHit', 2, hitU).ui('uNImp', FX ? FX.nImp : 0).uv('uImp', 4, FX ? FX.imp : IMP0).uv('uImpT', 4, FX ? FX.impT : IMP0).uv('uImpC', 3, FX ? FX.impC : IMPC0).u('uFlash', FX ? FX.flash : [0, 0, 0, 0]);
       gl.bindVertexArray(S.vao);
-      P.pt.ui('uMode', 1); gl.drawArrays(gl.POINTS, S.nFace, S.nDome);
-      P.pt.ui('uMode', 0); gl.drawArrays(gl.POINTS, 0, S.nFace);
+      const cut = BR > 0 ? brain.cut() : null, part = (all, n) => n + Math.round((all - n) * (1 - BR));      // the closed head's points step aside for the brain, and come back as it goes
+      P.pt.ui('uMode', 1); gl.drawArrays(gl.POINTS, S.nFace, cut ? part(S.nDome, cut.dome) : S.nDome);
+      P.pt.ui('uMode', 0); gl.drawArrays(gl.POINTS, 0, cut ? part(S.nFace, cut.face) : S.nFace);
       P.pt.ui('uMode', 2).u('uPx', G.H * 0.026 * ps); gl.drawArrays(gl.POINTS, S.nFace + S.nDome, S.nSparks);
       // 3. the rings: three orbits round the middle of the head, each tilted its own way, each with comets running on it
       const mw = (p) => [model[0] * p[0] + model[4] * p[1] + model[8] * p[2] + model[12], model[1] * p[0] + model[5] * p[1] + model[9] * p[2] + model[13], model[2] * p[0] + model[6] * p[1] + model[10] * p[2] + model[14]];
@@ -463,10 +470,12 @@
         lit.push({ x: ix, y: cy + ir[1], z, x0, x1, y0, y1, r: rI, open: E.open, light: open });
       }
       st.eyeDbg = lit;
+      const cut2 = !!jewel && jewel.draw({ look: 'core', co, eyes: core.eyes, t, audio: A, kicks: ctx.kicks, model, vp, fade: sstep(0.5, 1.0, e) * (ctx.faceK === undefined ? 1 : ctx.faceK), gain });
       gl.bindBuffer(gl.ARRAY_BUFFER, P.eyeBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, eyeData);
       com(P.eye); gl.bindVertexArray(P.eyeVao); gl.disable(gl.DEPTH_TEST);
       lit.forEach((L, ei) => {
         if (L.light <= 0) return;
+        if (cut2) return;      // the new eyes are solid and have their own light: no glow over a black pupil
         P.eye.u('uIris', [L.x, L.y, L.z]).u('uIrisR', L.r).u('uOpen', L.light);
         gl.drawArrays(gl.TRIANGLES, ei * 48, 48);
         halo.push([mw([L.x, L.y, L.z + 0.06]), 0.50 * L.light * (0.9 + 0.3 * A.beat)]);

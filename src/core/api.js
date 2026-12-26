@@ -13,6 +13,7 @@ class ApiError extends Error {
     this.details = extra.details || null;
     this.tokenUsed = extra.tokenUsed || null;     // which device token this request carried
     this.body = extra.body || null;               // V9 roll call: the whole answer of a refusal (a 410 carries present / moved)
+    this.json = extra.json || null;               // review desk bridge: the refusal's body ONLY when the site sent a JSON object
   }
   get isNetwork() { return this.status === 0 || this.status >= 500; }
 }
@@ -28,7 +29,7 @@ class LiveLinkApi {
     this.userAgent = opts.userAgent || 'ReactivVibe-LIVE-Link';
   }
 
-  async _call(method, path, body, { auth = true } = {}) {
+  async _call(method, path, body, { auth = true, timeoutMs = 0 } = {}) {
     const headers = { 'content-type': 'application/json', 'x-client-info': this.userAgent };
     if (this.apiKey) headers.apikey = this.apiKey;
     let token = null;
@@ -38,7 +39,7 @@ class LiveLinkApi {
       headers.authorization = `Bearer ${token}`;
     }
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), this.timeoutMs);
+    const timer = setTimeout(() => ctl.abort(), timeoutMs > 0 ? timeoutMs : this.timeoutMs);
     let res, text;
     try {
       res = await this.fetch(this.baseUrl + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal });
@@ -57,7 +58,8 @@ class LiveLinkApi {
     }
     const retryHeader = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
     const retryAfterMs = (data && Number(data.retry_after_ms)) || (retryHeader > 0 ? retryHeader * 1000 : null);
-    throw new ApiError(res.status, data && data.error, data && data.message, { retryAfterMs, details: data && data.details, tokenUsed: token, body: data && typeof data === 'object' ? data : null });
+    throw new ApiError(res.status, data && data.error, data && data.message, { retryAfterMs, details: data && data.details, tokenUsed: token, body: data && typeof data === 'object' ? data : null,
+      json: parsed && data && typeof data === 'object' && !Array.isArray(data) ? data : null });
   }
 
   pair(code, deviceName, appVersion) {
@@ -75,6 +77,9 @@ class LiveLinkApi {
   // 2.0.9 viewer samples (contract item 33): their own endpoint, so the count never travels with taps or gifts.
   viewers(body) { return this._call('POST', 'live-link-viewers', body); }
   // 2.0 review clips (contract items 22-25): which reviews played in a recording, one-time upload links, "it's ready".
+  // ll_reviews joins the submission even for an open play. This contract
+  // comes from our adapter, never from the contents of a website response.
+  get reviewIdentifiers() { return 'uuid-pair'; }
   reviews(since, until) { return this._call('GET', `live-link-reviews?since=${encodeURIComponent(since)}&until=${encodeURIComponent(until)}`); }
   clipUpload(body) { return this._call('POST', 'live-link-clip-upload', body); }
   clipComplete(body) { return this._call('POST', 'live-link-clip-complete', body); }
@@ -85,6 +90,16 @@ class LiveLinkApi {
     catch (e) {
       const http = e && Number.isFinite(e.status) ? e.status : 0;
       return { http, body: (e && e.body) || { error: (e && e.code) || 'network', ...(e && e.retryAfterMs ? { retry_after_ms: e.retryAfterMs } : null) } };
+    }
+  }
+  // REVIEW DESK BRIDGE (core/review-device-link.js, which allow-lists fn/method/query before this is reached): the same
+  // device credential and gateway headers as device(), GET or POST, its own timeout, ONE attempt. Never throws.
+  // { http, body, retryAfterMs }: body is the site's JSON object or null (never the error, its text or the token).
+  async deviceCall(method, path, body, timeoutMs) {
+    try { return { http: 200, body: await this._call(method === 'GET' ? 'GET' : 'POST', path, method === 'GET' ? undefined : body, { timeoutMs }), retryAfterMs: null }; }
+    catch (e) {
+      const http = e && Number.isFinite(e.status) ? e.status : 0;
+      return { http, body: (http && e && e.json) || null, retryAfterMs: (e && e.retryAfterMs) || null };
     }
   }
 }

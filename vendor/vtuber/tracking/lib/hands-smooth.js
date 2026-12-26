@@ -177,7 +177,11 @@
       for (let i = 0; i < 21; i++) { const o = tr.off[i].x; lm[i * 3] = (cx + o[0]) / aspect; lm[i * 3 + 1] = cy + o[1]; lm[i * 3 + 2] = tr.z[i].x[0]; }
       let world = null;
       if (tr.hasWorld) { world = new Float32Array(63); for (let i = 0; i < 21; i++) { const w = tr.wd[i].x; world[i * 3] = w[0]; world[i * 3 + 1] = w[1]; world[i * 3 + 2] = w[2]; } }
-      return { lm, world, handed: tr.label > 0 ? 'Right' : tr.label < 0 ? 'Left' : null, score: held ? tr.score * 0.9 : tr.score, index: tr.index };
+      const result = { lm, world, handed: tr.label > 0 ? 'Right' : tr.label < 0 ? 'Left' : null, score: held ? tr.score * 0.9 : tr.score, index: tr.index };
+      // Internal only. A coasting drawing must not count as a new measured
+      // hand when Flow has an independently observed wrist available.
+      if (held) result.coasting = true;
+      return result;
     }
 
     function forget() { slots[0] = slots[1] = null; lastT = null; lastOut = []; }

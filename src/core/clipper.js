@@ -299,9 +299,21 @@ function brandTexts(size, { artist, title, host }) {
   };
 }
 
+function scaleForCanvas({width:w, height:h, n, d}) {
+  if (![w,h,n,d].every(x => Number.isSafeInteger(x) && x > 0 && x <= 65535) ||
+      w % 2 || h % 2 || w > 16384 || h > 16384)
+    throw Error('Could not fit recorded pictures to one frame');
+  const sar = n + '/' + d;
+  const width = 'max(2,2*round(min('+w+','+h+'*dar/('+sar+'))/2))';
+  const height = 'max(2,2*round(min('+h+','+w+'*('+sar+')/dar)/2))';
+  return "scale=w='"+width+"':h='"+height+"',setsar="+sar+":max=65535,pad="+w+":"+h+":(ow-iw)/2:(oh-ih)/2:color=black";
+}
+
 function brandFilter({ hasHot, hotDur, verdictDur, size, font, endSec = 2.4, introSec = 4.5, hasAudio = [true, true], texts = {} }) {
   const { w: W, h: H, portrait } = size;
-  const fit = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p`;
+  const fit = size.fitDisplay
+    ? scaleForCanvas({width:W,height:H,n:1,d:1}) + ',fps=30,format=yuv420p'
+    : `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p`;
   // Sound keeps its own place in time (a late start is filled with silence, never slid forward).
   const aud = 'aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo';
   // A piece without sound gets silence of its own length, so the crossfade and the end card still line up.
@@ -429,6 +441,6 @@ function parseProbe(text) {
   };
 }
 
-module.exports = { DEFAULTS, readSession, readParts, joinedPartsFor, fullShowPlan, joinArgs, mediaToWall, wallToMedia, timeline, cutsFor, coveredMs, planReview,
+module.exports = { scaleForCanvas, DEFAULTS, readSession, readParts, joinedPartsFor, fullShowPlan, joinArgs, mediaToWall, wallToMedia, timeline, cutsFor, coveredMs, planReview,
   planMoments, momentTexts, concatList, copyArgs, targetSize, brandLayout, topBarFrom, cropdetectArgs, brandTexts, fitText, brandFilter,
   highlightArgs, socialPlan, verticalArgs, posterArgs, parseProbe, streamEndArgs, parseStreamEnd, pieceLength };

@@ -52,7 +52,8 @@
       vec2 q = vec2(vS, vV); float r = length(q) * 2.8;
       if (r > 1.0) { float g = exp(-(r - 1.0) * 1.35) * (0.15 + 0.9 * flash) + exp(-(r - 1.0) * 0.45) * 0.25 * max(flash - 0.6, 0.0);
         float star = pow(max(1.0 - abs(q.x * q.y) * 60.0, 0.0), 3.0) * max(flash - 0.3, 0.0) * 0.8;
-        o = vec4(ramp(0.9 + 0.5 * flash) * (g + star) * 0.55 * uGlow * uAlpha, 0.0); return; }
+        float soft = 1.0 - smoothstep(0.45, 1.0, length(q));      // gone before its square ends
+        o = vec4(ramp(0.9 + 0.5 * flash) * (g + star) * soft * 0.55 * uGlow * uAlpha, 0.0); return; }
       float ang = atan(q.y, q.x);
       vec3 col; float a = 1.0;
       if (r > 0.56) {      // the collar: a brass band with a chrome lip, lit from up-left
@@ -72,7 +73,7 @@
     // the pulses: a hot head with a comet's tail behind it
     float P = 0.0;
     for (int k = 0; k < ${NP}; k++) { vec4 q = uP[ti * ${NP} + k]; if (q.w < 0.5) continue; float ds = (vS - q.x) * vL / 46.0;
-      P += q.y * (exp(-ds * ds * 2.6) * 2.4 + (ds < 0.0 ? exp(ds * 0.55) * 0.75 : 0.0)); }
+      P += q.y * (exp(-ds * ds * 2.6) * 2.4 + 0.75 * (ds < 0.0 ? exp(ds * 0.55) : exp(-ds * ds * 2.6))); }
     float near = smoothstep(0.86, 1.0, vS);
     float n1 = vn(vec2(fl * 1.15, vV * 1.7 + vT * 7.3)), n2 = vn(vec2(fl * 2.9 + 3.1, vV * 3.6 - uTime * 0.45 + vT));
     float dens = 0.35 + 0.65 * (0.62 * n1 + 0.38 * n2);
@@ -255,6 +256,8 @@
       draw, clear, pointAt: (i, s) => { const o = pointAt(i, s, [0, 0, 0, 0]); return o ? [o[0], o[1]] : null; }, setHue(h) { S.hue = h === 'rave' ? 1 : 0; },
       stats: () => ({ gpuMs: tq.avg === null ? (tq.ext ? 'pending' : 'no timer ext') : +tq.avg.toFixed(3), gpuP50: pct(tq.samples, 0.5), gpuP95: pct(tq.samples, 0.95), drawMs: +S.drawMs.toFixed(2), tubes: S.specs.length, lost: S.lost }),
       resetTimer() { tq.samples.length = 0; tq.avg = null; },
+      /** the countdown is over: the card's memory goes back now, not when the page is next cleaned up */
+      dispose() { try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (e) { /* gone already */ } canvas.width = canvas.height = 1; },
     };
   }
   root.VTHatterTubes = { create };

@@ -87,7 +87,8 @@ function createSongNext(opts = {}) {
         }
         const present = Number.isFinite(Number(r.body.present_count)) ? Math.max(0, Math.min(100000, Math.floor(Number(r.body.present_count)))) : 0;
         log('info', `Song vote: ${list.length} free songs from ${present} artists in the LIVE`);
-        out({ phase: 'candidates', ask, candidates: list, present, error: null });
+        // safe names, and one song for each account (core/show-names.js)
+        out({ phase: 'candidates', ask, candidates: opts.names ? await opts.names(list) : list, present, error: null });
         return true;
       } finally { asking = false; }
     },

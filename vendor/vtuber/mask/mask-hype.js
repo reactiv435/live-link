@@ -32,6 +32,7 @@
   const TONES = {
     classic: { deep: [0.95, 0.055, 0.03], mid: [1.0, 0.36, 0.06], hot: [1.0, 0.72, 0.30], gold: [1.0, 0.70, 0.22], smoke: [0.090, 0.070, 0.062] },
     quantum: { deep: [0.30, 0.06, 1.20], mid: [0.66, 0.20, 1.50], hot: [1.0, 0.70, 0.95], gold: [1.0, 0.62, 0.14], smoke: [0.060, 0.045, 0.095] },
+    matrix: { deep: [0.03, 0.80, 0.16], mid: [0.12, 1.25, 0.42], hot: [0.72, 1.10, 0.66], gold: [0.62, 1.20, 0.40], smoke: [0.045, 0.085, 0.060] },
   };
 
   /** r = rank + 1: 0 no rank, 1 WARMING UP, 2 HEATING UP, 3 ON FIRE, 4 WILDFIRE, 5 LEGENDARY, 6 MYTHIC. seg(r, n) = how much of rank n is there */

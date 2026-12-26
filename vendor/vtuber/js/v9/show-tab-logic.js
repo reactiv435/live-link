@@ -20,6 +20,8 @@
   ].map(([id, label]) => Object.freeze({ id, label })));
   /** the worlds: the four music-reactive 3D worlds first, then the 2D ones he uses, then plain black */
   const WORLDS = Object.freeze([
+    ['foundry3d', 'The Foundry', 'Rave'],
+    ['willow3d', 'Willow Farm', 'Country'],
     ['helix3d', 'Helix 3D', '3d'], ['subway3d', 'Subway 3D', '3d'], ['fractal3d', 'Fractal 3D', '3d'], ['drive3d', 'Night Drive 3D', '3d'],
     ['abyss-club', 'Abyss Club', '2d'], ['storm-throne', 'Storm Throne', '2d'], ['neon-city', 'Neon City', '2d'], ['helix-tunnel', 'Helix Tunnel', '2d'],
     ['storm', 'Storm', '2d'], ['aurora', 'Aurora', '2d'], ['black', 'Black', 'plain'],
@@ -28,7 +30,12 @@
 
   // ---------------------------------------------------------------- health
   /** the avatar page's frames a second -> a level: ok >= 50, warn >= 35, bad below (0 / unknown = 'off') */
-  function fpsLevel(fps) { const f = num(fps); if (!(f > 0)) return 'off'; return f >= 50 ? 'ok' : f >= 35 ? 'warn' : 'bad'; }
+  // obs-scene.js provisions a browser source at 30 fps. Other render surfaces can still request the 60 fps scale.
+  const OBS30 = Object.freeze({goal:30, good:28, low:24, ok:29, lowSecs:5, okSecs:20});
+  function fpsLevel(fps, scale) {
+    const f=num(fps); if (!(f > 0)) return 'off';
+    return f >= (scale?.good || 50) ? 'ok' : f >= (scale?.low || 35) ? 'warn' : 'bad';
+  }
   /** the tracker's state (the iframe's __tracker.state()) -> what the strip says. Phone first (his S26 app), else the PC camera. */
   function trackerLine(ts, now) {
     if (!ts || typeof ts !== 'object') return { level: 'off', source: '-', text: 'Tracker starting', fps: 0, hands: 0, ms: 0, phone: null };
@@ -36,8 +43,13 @@
     const flowing = Number.isFinite(s.lastFrameAgo) && s.lastFrameAgo >= 0 && s.lastFrameAgo < 1500;
     if (p && p.live) {
       const f = Math.round(num(p.faceFps) || 0), h = Math.round(num(p.handFps) || 0), lat = Math.round(num(p.latencyMs) || num(p.delay && p.delay.med) || 0);
-      const hot = Number.isFinite(p.thermal) && p.thermal >= 3;
-      return { level: f >= 24 && !hot ? 'ok' : 'warn', source: 'Phone', text: 'Phone ' + f + ' fps' + (lat ? ' · ' + lat + ' ms' : '') + (hot ? ' · HOT' : ''), fps: f, hands: h, ms: lat, phone: { device: p.device || '', thermal: p.thermal, battery: p.batteryC, plugged: p.plugged } };
+      const hot = !p.stale && (p.thermal >= 3 || p.heatLevel > 0), saver=!p.stale && p.saver===true;
+      const paired=s.lowerBody?.paired===true, active=paired&&s.lowerBody.desktop;
+      const tip=s.faceFound===false?' · No face':paired&&!active?' · Check body camera':hot?' · Heat guard':saver?' · Saver':'';
+      return {level:f >= (saver?14:24) && !hot && s.faceFound!==false && (!paired||active)?'ok':'warn',
+        source:active?'Phone + PC':'Phone',text:'Phone '+f+' fps'+(lat?' · '+lat+' ms':'')+tip,
+        fps:f,hands:paired?0:h,ms:lat,phone:{device:p.device||'',thermal:p.thermal,battery:p.batteryC,
+          percent:p.battery,stale:p.stale,plugged:p.plugged,paired:active,body:Math.round(num(s.bodyFps)||0)}};
     }
     const f = Math.round(num(s.perfFps) || num(s.faceFps) || num(s.fps) || 0);
     if (p && p.on !== false && p.relay && !p.live) {
@@ -59,7 +71,9 @@
     const st = s || {}, x = extra || {}, snap = {}, patch = {};
     const now = { maskBg: st.maskBg, shuffle: !!st.shuffle, maskCam: !!st.maskCam, galaxyOn: !!(st.galaxy && st.galaxy.on), handKind: st.handFxKind === 'particle' ? 'particle' : 'powers', strobe: !!x.strobe };
     for (const k of Object.keys(SAFE)) {
-      if (k === 'handKind' && !st.handFx) continue;      // the hand effect is off: nothing to lighten there
+      // No snap means recovery cannot overwrite a host's later choice either.
+      if (k === 'handKind' && (!st.handFx || x.keepHandKind)) continue;
+      if (k === 'maskBg' && x.keepPicture) continue;
       if (now[k] !== SAFE[k]) { snap[k] = now[k]; patch[k] = SAFE[k]; }
     }
     return { snap, patch, empty: !Object.keys(patch).length };
@@ -118,7 +132,7 @@
     const x = i || {}, t = x.tracker || {}, items = [];
     const add = (id, label, ok, fix, must) => items.push({ id, label, ok: !!ok, fix: ok ? '' : fix, must: !!must });
     add('avatar', 'Avatar on', x.on === true && !x.maskErr, x.maskErr ? 'The Mask says: ' + String(x.maskErr).slice(0, 60) : 'Press the big ON at the top of the board.', true);
-    add('fps', 'Smooth (50+ fps)', Number(x.fps) >= 50, Number(x.fps) > 0 ? 'Only ' + Math.round(x.fps) + ' fps: press SAFE MODE, or pick a lighter world.' : 'The avatar page is not answering: is OBS open?', true);
+    add('fps', x.scale===OBS30?'Smooth OBS picture (28–30 fps)':'Smooth (50+ fps)', fpsLevel(x.fps,x.scale)==='ok', Number(x.fps) > 0 ? 'Only ' + Math.round(x.fps) + ' fps: press SAFE MODE, or pick a lighter world.' : 'The avatar page is not answering: is OBS open?', true);
     add('tracker', 'Tracking live', t.level === 'ok', t.level === 'bad' ? 'No picture: press Reconnect tracker.' : 'Check your phone app / camera, then Reconnect tracker.', true);
     add('link', 'LIVE Link linked', x.link === 'ok', 'Open LIVE Link and switch the VTuber card on.', false);
     add('obs', 'OBS linked', x.obs === 'ok', 'Open OBS (Settings: OBS password).', false);
@@ -126,7 +140,16 @@
     return { go: items.every((it) => it.ok || !it.must), all: items.every((it) => it.ok), items };
   }
 
+  // Frame rate exists only after ON. Using it as a trigger starts a second
+  // WebGL world on the first visible frames of the selected scene.
+  function canPrepareSpare(v, now) {
+    const s = v?.settings, st = v?.st, phase = st?.maskAck?.prepare?.step;
+    if (!v?.live || v.live.on !== false || !s?.mask || s.camMode || /3d$/.test(s.maskBg || '')) return false;
+    const age = now - st?.maskAckAt;
+    return age >= 0 && age < 3000 && ['scene','gifts','transitions','opening','hands','face'].includes(phase);
+  }
+
   /** the tab's key: F9 (free on this window: the deck uses Alt+1..6, the scenes F8, the show pack Home/PgDn/Z/S/Q/End) */
   const KEY = 'F9';
-  return { MASKS, WORLDS, offered, fpsLevel, trackerLine, pushRing, SAFE, SAFE_GIFT_CAP, safePlan, autoSafe, PRESETS, presetNow, MOMENTS, litOf, showCheck, KEY, clamp };
+  return { MASKS, WORLDS, offered, OBS30, fpsLevel, trackerLine, pushRing, SAFE, SAFE_GIFT_CAP, safePlan, autoSafe, PRESETS, presetNow, MOMENTS, litOf, showCheck, canPrepareSpare, KEY, clamp };
 });

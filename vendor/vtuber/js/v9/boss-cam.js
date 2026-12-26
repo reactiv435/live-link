@@ -46,11 +46,12 @@
    *  intro, a few a frame and unseen, so no frame of the charge or the beam stops to make one (that was round 2's 80 ms frame). */
   const WARM_COLS = (() => { const out = [], keys = new Set(), add = (c) => { const k = spriteKey(c); if (!keys.has(k)) { keys.add(k); out.push(c); } }; for (const c of [CRIMSON, GOLD, WHITE, DEEP, CHROME]) add(c); for (let i = 0; i <= 120; i++) { const q = i / 120; add(mix(CRIMSON, WHITE, q)); add(mix(CRIMSON, GOLD, q)); add(mix(GOLD, WHITE, q)); add(mix(DEEP, WHITE, q)); } return out; })();
 
-  function create({ avatarOf = null, trace = false, gl = true } = {}) {
+  let live = null;      // the newest layer: there is one Face Cam on the page
+  function create({ avatarOf = null, trace = false, gl = true, parallelOnly = false } = {}) {
     let cam = null, B = null, HN = null, ms = 0, drawn = 0, lastT = null, made = 0;
     // DEC 9: the plasma of the hyper beam's new look (a small WebGL picture laid into this layer); null where there is no WebGL: the old drawing
     let FXL;
-    const fxl = () => { if (FXL === undefined) { try { FXL = gl && root.VTHyperFx && root.document ? root.VTHyperFx.create() : null; } catch (e) { FXL = null; } } return FXL; };
+    const fxl = () => { if (FXL === undefined) { try { FXL = gl && root.VTHyperFx && root.document ? root.VTHyperFx.create({parallelOnly}) : null; } catch (e) { FXL = null; } } return FXL; };
     const ops = [], cues = [], sprites = new Map();
     const seen = new Map();          // missile id -> { x, y, vx, vy, state, at, col, u, back }
     const fx = [];                   // one-shot effects: { kind, t0, x, y, ... }
@@ -145,7 +146,7 @@
         ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.moveTo(gx(v) + sl - 1.5 * K, y0); ctx.lineTo(gx(v) + sl + 1.5 * K, y0); ctx.lineTo(gx(v) + 1.5 * K, y0 + h); ctx.lineTo(gx(v) - 1.5 * K, y0 + h); ctx.closePath(); ctx.fill();
       }
       ctx.strokeStyle = 'rgba(0,0,0,0.42)'; ctx.lineWidth = 1.5 * K;
-      for (let i = 1; i < 10; i++) { const px = gx(i / 10); ctx.beginPath(); ctx.moveTo(px + sl, y0); ctx.lineTo(px, y0 + h); ctx.stroke(); }
+      for (let i = 1; i < 4; i++) { const px = gx(i / 4); ctx.beginPath(); ctx.moveTo(px + sl, y0); ctx.lineTo(px, y0 + h); ctx.stroke(); }
       if (hit > 0.01) { ctx.fillStyle = 'rgba(255,255,255,' + (0.5 * hit).toFixed(3) + ')'; ctx.fillRect(x0 - sl, y0, w + sl * 3, h); }
       if (heal > 0.01) { ctx.fillStyle = 'rgba(255,214,120,' + (0.4 * heal).toFixed(3) + ')'; ctx.fillRect(x0 - sl, y0, w + sl * 3, h); }
       ctx.restore();
@@ -166,6 +167,26 @@
       ctx.lineWidth = Math.max(1.5, 2.5 * K); ctx.strokeStyle = ring; ctx.beginPath(); ctx.arc(cx, cy, r + 1 * K, 0, TAU); ctx.stroke();
       ctx.restore();
     }
+    const stand = new WeakSet();
+    /** a real picture of the viewer, not the letter that stands in for one */
+    /** 1 beside his head, 0 on it: a gift goes out as it arrives, it never lies on his face */
+    const offFace = (p) => ss(1.12, 1.3, Math.hypot((p[0] - A.x) / A.rx, (p[1] - A.y) / A.ry));
+    const hasPic = (img) => !!img && !stand.has(img);
+    /** no picture: what was thrown. A gift with a gold bow, or a heart for the taps */
+    function token(cx, cy, r, kind, ring, a) {
+      if (a <= 0.01) return; drawn++;
+      ctx.save(); ctx.globalAlpha = clamp(a); ctx.translate(cx, cy);
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fillStyle = '#1a070b'; ctx.fill(); ctx.lineWidth = Math.max(1.5, 2.5 * K); ctx.strokeStyle = ring; ctx.stroke();
+      const q = r * 0.62;
+      if (kind === 'tap') {
+        ctx.beginPath(); ctx.moveTo(0, q); ctx.bezierCurveTo(-q * 1.9, -q * 0.25, -q * 0.75, -q * 1.45, 0, -q * 0.45); ctx.bezierCurveTo(q * 0.75, -q * 1.45, q * 1.9, -q * 0.25, 0, q); ctx.fillStyle = '#f0304a'; ctx.fill();
+      } else {
+        ctx.fillStyle = '#c9142f'; ctx.fillRect(-q * 0.85, -q * 0.15, q * 1.7, q * 1.05); ctx.fillStyle = '#ef3550'; ctx.fillRect(-q, -q * 0.5, q * 2, q * 0.42);
+        ctx.fillStyle = '#ffd27a'; ctx.fillRect(-q * 0.15, -q * 0.5, q * 0.3, q * 1.4);
+        ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = q * 0.2; for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * q * 0.36, -q * 0.78, q * 0.34, q * 0.2, s * 0.5, 0, TAU); ctx.stroke(); }
+      }
+      ctx.restore();
+    }
     /** a viewer with no picture (yet): a warm two-tone disc with the first letter of the name, in the house colours (never a purple or a blue one) */
     const phs = new Map();
     function warmPh(name) {
@@ -177,7 +198,7 @@
       const g = x.createLinearGradient(0, 0, 96, 96); g.addColorStop(0, tone[0]); g.addColorStop(1, tone[1]); x.fillStyle = g; x.fillRect(0, 0, 96, 96);
       x.fillStyle = 'rgba(255,255,255,0.14)'; x.beginPath(); x.arc(48, 112, 46, 0, TAU); x.fill();
       x.fillStyle = 'rgba(255,250,244,0.96)'; x.font = '700 50px ' + FONT; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(key.replace(/^@/, '').charAt(0).toUpperCase() || '?', 48, 52);
-      phs.set(key, c); if (phs.size > 300) phs.delete(phs.keys().next().value); return c;
+      phs.set(key, c); stand.add(c); if (phs.size > 300) phs.delete(phs.keys().next().value); return c;
     }
     const picOf = (v) => { if (!v) return null; let p = null; try { p = avatarOf ? avatarOf(v) : v.avatar && typeof v.avatar === 'object' ? v.avatar : null; } catch (e) { p = null; } return p || warmPh(v.name); };
     function pop(t0, textS, x, y, col) {
@@ -315,9 +336,9 @@
           if (s.u > 0 && lastT !== null && t > lastT) { s.vx = (p[0] - s.x) / (t - lastT); s.vy = (p[1] - s.y) / (t - lastT); }
           s.x = p[0]; s.y = p[1]; s.u = m.u;
           const N = s.size >= 2 ? 20 : 14;
-          for (let j = N; j >= 1; j--) { const u = m.u - j * 0.013; if (u <= 0) continue; const q = s.path(u), f = 1 - j / (N + 1); spr(q[0], q[1], base * (0.5 + 0.8 * f) * (1 + 1.3 * (1 - q[2])), j % 4 === 1 ? mix(col, WHITE, 0.5) : col, a * 0.5 * f * f, 0, 'trail'); }
-          spr(p[0], p[1], base * 2.3 * z, col, a * 0.75, 0, 'missile'); spr(p[0], p[1], base * 0.95 * z, WHITE, a, 0, 'missile');
-          if (m.u >= 0.12) st.pts.push({ id: m.id, x: p[0], y: p[1], r: base * 1.2 * z, u: m.u, pic: picOf(m.viewer), name: m.viewer ? m.viewer.name : '', size: s.size, z });
+          for (let j = N; j >= 1; j--) { const u = m.u - j * 0.013; if (u <= 0) continue; const q = s.path(u), f = 1 - j / (N + 1); spr(q[0], q[1], base * (0.3 + 0.5 * f) * (1 + 0.8 * (1 - q[2])), col, a * 0.3 * f * f * offFace(q), 0, 'trail'); }
+          spr(p[0], p[1], base * 1.55 * z, col, a * 0.4 * offFace(p), 0, 'missile');
+          if (m.u >= 0.12) st.pts.push({ id: m.id, x: p[0], y: p[1], r: base * 1.2 * z, u: m.u, pic: picOf(m.viewer), name: m.viewer ? m.viewer.name : '', size: s.size, z, kind: m.kind });
         } else {
           const age = t - s.at;
           if (m.state === 'pulled' || m.state === 'gulped') { const mp = A.proj([0, -0.95, 0.35]), kk = clamp(age / (m.state === 'pulled' ? 0.25 : 0.5)); spr(lerp(s.x0, mp[0], kk * kk), lerp(s.y0, mp[1], kk * kk), base * 1.6 * (1 - 0.6 * kk), col, a * (1 - kk * 0.6), age, 'missile'); }
@@ -338,7 +359,8 @@
       for (const id of seen.keys()) if (!live.has(id)) seen.delete(id);
       // the viewers' pictures ride on the missiles (drawn after every light, so they read)
       ink();
-      for (const p of st.pts) { const r = clamp(U * 0.19 * Math.sqrt(p.size) * (0.8 + 0.25 * p.z), 19 * K, 40 * K); disc(p.pic, p.x, p.y, r, p.size >= 2 ? '#ffd27a' : 'rgba(255,255,255,0.9)', a * ss(0.1, 0.2, p.u), p.name); }
+      for (const p of st.pts) { const r = clamp(U * 0.24 * Math.sqrt(p.size) * (0.8 + 0.25 * p.z), 26 * K, 50 * K), al = a * ss(0.1, 0.2, p.u) * offFace([p.x, p.y]), ring = p.size >= 2 ? '#ffd27a' : 'rgba(255,255,255,0.9)';      // (it goes out as it reaches his face)
+        if (hasPic(p.pic)) disc(p.pic, p.x, p.y, r, ring, al, p.name); else token(p.x, p.y, r, p.kind, ring, al); }
       lights();
     }
     function fxLayer(t, a) {
@@ -497,7 +519,7 @@
         const pw = clamp(sp.power || 1, 0.15, 1), on = ba < HYPER, q = clamp(ba / HYPER), sw = q * q * (3 - 2 * q), fade = on ? Math.min(1, ba / 0.04) * (1 - ss(0.8, 1, q)) : 0;
         const dir = A.x < W / 2 ? 1 : -1, ex = (0.5 - dir * 0.42 + dir * 0.84 * sw) * W, ey = 0.99 * H, to = [ex, ey];
         if (on) {
-          const dx = to[0] - mp[0], dy = to[1] - mp[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, fl = 0.86 + 0.14 * Math.sin(ba * 110), w0 = U * (0.26 + 0.34 * pw) * fl, wE = Math.min(U * (1.4 + 2.6 * pw), W * 0.24) * fl;      // (huge where it lands, never the whole width)
+          const dx = to[0] - mp[0], dy = to[1] - mp[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, fl = 0.86 + 0.14 * Math.sin(ba * 110), w0 = U * (0.30 + 0.38 * pw) * fl, wE = Math.min(U * (2.2 + 3.4 * pw), W * 0.36) * fl;      // (huge where it lands, never the whole width)
           if (trace) ops.push({ k: 'hbeam', from: [mp[0], mp[1]], to, a: 0.9 * fade, age: ba, w: wE, tag: 'hyper-beam' });
           drawn++;
           ctx.globalAlpha = clamp(a);      // (the layer's own fade: 1 in a fight; the intro's ghost of the beam is 2 %)
@@ -517,6 +539,7 @@
             spr(mp[0] + dx * k2 + nx * off * s, mp[1] + dy * k2 + ny * off * s, wv * (0.5 + 0.3 * h), heat > 0.55 ? mix(CRIMSON, GOLD, heat) : CRIMSON, a * fade * (0.3 + 0.35 * heat), 0, 'hyper-beam');
             if (n1 > 0.45) { const out = wv * (1.2 + 1.1 * (n1 - 0.45) / 0.55 + 0.4 * h); spr(mp[0] + dx * (k2 - 0.03) + nx * out * s, mp[1] + dy * (k2 - 0.03) + ny * out * s, wv * (0.22 + 0.2 * h), i % 2 ? CRIMSON : DEEP, a * fade * 0.5, 0, 'hyper-beam'); }
           } }
+          finery(ba, a * fade, U, mp, dx, dy, nx, ny, (s) => w0 + (wE - w0) * clamp(s), 1);
           // light that bleeds off its length
           for (let i = 1; i <= 7; i++) { const ph = i / 8, wv = w0 + (wE - w0) * ph; spr(mp[0] + dx * ph, mp[1] + dy * ph, wv * 2.2, CRIMSON, a * fade * 0.28, 0, 'hyper-beam'); }
           // the edges tear: bright threads that run down the cone
@@ -546,6 +569,40 @@
     // layer's own: the embers that spiral in, the crimson lightning, the sparks the beam throws, the embers in the air.
     //   the charge (B): the ball in front of his mouth.   the beam at the camera (A): from his mouth down the picture, huge at the
     //   bottom.   his head turned (C): a long blast to that side with a flare and rings where it lands.
+    // DEC 24 (evening), "hyper beam definitely needs to be improved. On the look of it": what makes it a jewel, not a lamp. Two gold
+    // ribbons and a crystal one wind round the plasma, engraved hoops of gold run down it, and a wide ruby and gold glow
+    // stands round the whole length. It starts under his lip, so nothing of it lies on his mouth or his eyes.
+    const FOIL = [0.86, 0.48, 0.05];
+    function finery(ba, al, U, mp, dx, dy, nx, ny, wAt, front) {
+      if (al < 0.02) return;
+      const grow = clamp(ba / 0.22), end = 0.99 * grow;
+      const off = (p) => p[1] < mp[1] + U * 0.28 && Math.hypot((p[0] - A.x) / A.rx, (p[1] - A.y) / A.ry) < 1.06;      // on his face
+      const at = (s, k) => { const w = wAt(s) * k; return [mp[0] + dx * s + nx * w, mp[1] + dy * s + ny * w]; };
+      // the glow round it, soft and wide
+      for (let i = 1; i <= 6; i++) { const s = (0.12 + 0.15 * i) * grow, p = at(s, 0); if (off(p)) continue; spr(p[0], p[1], wAt(s) * 2.5, i % 2 ? CRIMSON : GOLD, al * 0.2, 0, 'hyper-beam'); }
+      // the ribbons: near the front they are bright and thick, behind it thin and dim
+      for (let r = 0; r < 2; r++) {
+        const col = FOIL, turn = r * TAU / 2 - ba * 9, n = 84;
+        let run = [], side = 0;
+        const put = () => { if (run.length > 1) { const s = run[run.length - 1][2]; line(run, col, al * (side > 0 ? 0.62 : 0.18), Math.max(1.4, U * (0.012 + 0.022 * s * (0.4 + 0.6 * front)) * (side > 0 ? 1 : 0.5)), 0, 'hyper-beam'); ctx.globalCompositeOperation = 'lighter'; } };      // (in front it is metal: laid over the plasma, not added to it, or it burns out to white)
+        for (let i = 0; i <= n; i++) {
+          const s = 0.08 + (end - 0.08) * i / n; if (s <= 0.08 && i) break;
+          const ph = turn + 11 * Math.pow(s, 0.62), p = at(s, 1.16 * Math.sin(ph)), sd = Math.cos(ph) > 0 ? 1 : -1;
+          p.push(s); if (off(p)) { put(); run = []; continue; }
+          if (sd !== side) { if (run.length) run.push(p); put(); run = []; side = sd; }
+          run.push(p);
+        }
+        put();
+      }
+      // the hoops: a ring seen from the side, growing as it runs at the picture
+      for (let i = 0; i < 4; i++) {
+        const q = (ba * 1.25 + i / 4) % 1, s = 0.1 + 0.88 * q * q; if (s > end) continue;
+        const c0 = at(s, 0), w = wAt(s) * 1.45, l = Math.hypot(dx, dy) || 1, d = w * 0.3, pts = [];
+        for (let j = 0; j < 48; j++) { const g = j / 48 * TAU; pts.push([c0[0] + nx * w * Math.cos(g) + dx / l * d * Math.sin(g), c0[1] + ny * w * Math.cos(g) + dy / l * d * Math.sin(g)]); }
+        if (pts.some(off)) continue;
+        line(pts, i % 2 ? GOLD : CRIMSON, al * 0.5 * Math.sin(Math.PI * clamp(0.12 + 0.88 * q)), Math.max(1.4, U * (0.012 + 0.03 * s)), 0, 'hyper-beam', true);
+      }
+    }
     function hyperFx(t, a, c, sp, U, W, H, mp, G) {
       const hT = fxT('hyper'), ba = sp && sp.name === 'hyper' && sp.age !== null && sp.age !== undefined ? sp.age * hT.speed : -1, live = ba >= 0 && ba < HYPER_FX + 0.6, on = live && ba < HYPER_FX;
       if (!(c > 0) && !live) { st.fxDim = 0; return; }
@@ -556,7 +613,7 @@
       const tf = [(0.5 - dir * 0.27 + dir * 0.54 * sw) * W, 0.995 * H];      // (at the camera: down the picture, and across its bottom, where chat is)
       const sx = fwx >= 0 ? W * 0.93 : W * 0.07, tsd = [sx, clamp(mp[1] + clamp(fwy / Math.max(0.3, Math.abs(fwx)), -0.35, 0.5) * Math.abs(sx - mp[0]) + U * 0.2, 0.08 * H, 0.92 * H)];
       const to = [lerp(tsd[0], tf[0], front), lerp(tsd[1], tf[1], front)];
-      const w0 = U * (0.24 + 0.30 * pw) * fl, wE = lerp(U * (0.62 + 0.50 * pw), Math.min(U * (2.3 + 3.6 * pw), 0.45 * W), front) * fl;      // (huge where it lands, never the whole width)
+      const w0 = U * (0.20 + 0.20 * pw) * fl, wE = lerp(U * (0.80 + 0.62 * pw), Math.min(U * (2.6 + 3.8 * pw), 0.36 * W), front) * fl;      // (huge where it lands, never the whole width)
       const kx = st.kx || 0, ky = st.ky || 0;
       // DEC 10: the music's pulse (the page hands it over with beat(); without one, a steady 128 a minute): the beam's width and its mouth shockwaves ride it
       const beat = c > 0 || on ? (BEAT !== null ? clamp(BEAT) : Math.pow(1 - ((t * 128 / 60) % 1), 3)) : 0;
@@ -566,8 +623,20 @@
       const hands = []; if (HN && HN.hands) for (const h of HN.hands) if (hands.length < 2 && h.k > 0.05 && !h.held) hands.push([h.x + kx, h.y + ky, h.r * 1.25, clamp(h.k)]);
       if (trace) ops.push({ k: 'fx', tag: 'hyper-fx', c, beam: fade, front, dim: st.fxDim });
       drawn++;
-      G.draw(ctx, { W, H, t, mouth: [mp[0] + kx, mp[1] + ky], unit: U, charge: c, beam: fade, age: Math.max(0, ba), to: [to[0] + kx, to[1] + ky], front, w0, wE, head: [A.x + kx, A.y + ky, A.rx, A.ry], hands, dim: st.fxDim, lite: Math.max(0.75 * c, fade, 0.4 * after), alpha: a, beat,
+      G.draw(ctx, { W, H, t, mouth: [mp[0], mp[1]], unit: on ? U * 0.3 : U,      // (the flare round its start is kept small: it sits on his mouth, not over his nose and eyes)
+        charge: c, beam: fade, age: Math.max(0, ba), to: [to[0] + kx, to[1] + ky], front, w0, wE, head: [A.x + kx, A.y + ky, A.rx, A.ry], hands, dim: st.fxDim, lite: Math.max(0.75 * c, fade, 0.4 * after), alpha: a, beat,
         back: BACK, backFlip: BACKFLIP, shake: [kx, ky], ca: on ? (ba < 0.3 ? 1 : 0.4) + 0.4 * beat : 0.2 * c * c });      // (DEC 10: over a picture of this page, the Mask's world, it is bent, shaken and lit: js/v9/hyper-fx.js)
+      // the plasma's heart is white light; seen on a phone it hid the host. It is toned to molten gold, a thin white thread left in it.
+      if (on && fade > 0.02) {
+        const ex = to[0] - mp[0], ey = to[1] - mp[1], el = Math.hypot(ex, ey) || 1, px = -ey / el, py = ex / el;
+        ctx.save(); ctx.globalCompositeOperation = 'source-atop';      // (only what is lit already: nothing is painted on him)
+        for (const [k, al2] of [[0.62, 0.2], [0.42, 0.24], [0.26, 0.24]]) {
+          const m = ctx.createLinearGradient(mp[0], mp[1], to[0], to[1]); m.addColorStop(0, 'rgba(255,158,38,0)'); m.addColorStop(0.22, 'rgba(255,158,38,1)'); m.addColorStop(1, 'rgba(255,158,38,1)');
+          ctx.globalAlpha = a * fade * al2; ctx.fillStyle = m; ctx.beginPath();
+          ctx.moveTo(mp[0] + px * w0 * k, mp[1] + py * w0 * k); ctx.lineTo(to[0] + px * wE * k, to[1] + py * wE * k); ctx.lineTo(to[0] - px * wE * k, to[1] - py * wE * k); ctx.lineTo(mp[0] - px * w0 * k, mp[1] - py * w0 * k); ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
       // ---- embers in the air (they keep off his eyes and mouth)
       { const E = Math.max(0.55 * c, fade, after);
         for (let i = 0; i < 96; i++) { const h = hash(i * 2.17), h2 = hash(i * 7.31), h3 = hash(i * 4.43), ph = (t * (0.10 + 0.22 * h) + h2) % 1, big = h > 0.86 ? 2.6 : 1;
@@ -590,7 +659,7 @@
         for (let k = 0; k < arcs; k++) {
           const s0 = tick * 13.7 + k * 5.1, a0 = hash(s0) * TAU, from = at(a0, Rs * 0.96), a1 = a0 + (hash(s0 + 2) - 0.5) * 1.3, far = Rs + U * (0.5 + (1.2 + 2.2 * c) * hash(s0 + 4));
           const hand = HN && HN.hands && HN.hands.length && k % 3 === 0 ? HN.hands[k % HN.hands.length] : null;
-          const end = hand && hand.k > 0.05 ? [hand.x + (hash(s0 + 6) - 0.5) * hand.r, hand.y + (hash(s0 + 7) - 0.5) * hand.r] : k % 4 === 1 ? rim(hash(s0 + 2) * TAU, 1.0) : at(a1, far);
+          const end = hand && hand.k > 0.05 ? [hand.x + (hash(s0 + 6) - 0.5) * hand.r, hand.y + (hash(s0 + 7) - 0.5) * hand.r] : k % 4 === 1 ? rim(-Math.PI * hash(s0 + 2), 1.0) : at(a1, Math.sin(a1) < -0.15 ? Rs + U * 0.35 : far);      // (never up across his eyes)
           const pts = bolt(from, end, s0, U * 0.42, Math.max(1.4, U * (0.014 + 0.02 * c)), k % 3 ? mix(CRIMSON, WHITE, 0.25) : hot);
           if (c > 0.3) { const m = pts[4 + (k % 3)], ab = a1 + (hash(s0 + 11) - 0.5) * 2.2; bolt(m, [m[0] + Math.cos(ab) * U * (0.5 + 0.9 * hash(s0 + 12)), m[1] + Math.sin(ab) * U * (0.5 + 0.9 * hash(s0 + 13))], s0 + 31, U * 0.22, Math.max(1.1, U * 0.011), CRIMSON); }      // a fork
         }
@@ -605,6 +674,7 @@
       const dx = to[0] - mp[0], dy = to[1] - mp[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, nx = -uy, ny = ux, wAt = (s) => (w0 + (wE - w0) * Math.pow(clamp(s), lerp(0.8, 1.2, front))) * (1 + 0.3 * front * clamp(s)) * hT.size;      // (fine controls: the plasma's own width is scaled in js/v9/hyper-fx.js)
       if (on) {
         if (trace) ops.push({ k: 'hbeam', from: [mp[0], mp[1]], to, a: 0.9 * fade, age: ba, w: wE, tag: 'hyper-beam', front });
+        finery(ba, a * fade, U, mp, dx, dy, nx, ny, wAt, front);
         for (let i = 0; i < 120; i++) {      // off its sides: they fly out and on with it (at the camera: they grow)
           const h = hash(i * 5.3), h2 = hash(i * 11.9), h3 = hash(i * 3.1), sd = i % 2 ? 1 : -1, s0 = 0.04 + 0.8 * h3, al0 = a * fade * (0.5 + 0.5 * h);
           const P = (ph) => { const s = s0 + 0.28 * ph * (0.4 + s0), out = wAt(s) * (0.9 + 1.9 * ph * (0.5 + h)); return [mp[0] + dx * s + nx * out * sd, mp[1] + dy * s + ny * out * sd + U * 1.2 * ph * ph * (1 - front), s]; };
@@ -641,63 +711,78 @@
     // ---- the bars, above his head (they glide after him; they never sit on his face and never leave the free part)
     function barsLayer(t, a, dt) {
       const boss = B.boss, chat = B.chat, E = B.ending, U = A.unit;
-      const bw = clamp(U * 3.5, 420 * K, 540 * K), ph = 118 * K;
+      // While a film plays the host is small under it (js/v9/camera-view.js): the bars stand beside that window, never behind the film.
+      let film = false; try { film = (root.RVCameraView?.film?.()?.s ?? 1) < 0.7; } catch (e) { /* no film */ }
+      const bw = film ? 444 * K : clamp(U * 3.5, 450 * K, 540 * K), ph = 168 * K;
       // above his head (the place he asked for); `bars` 0..1 slides them down to under his chin for a layout that has something up there
       const above = A.top - U * 0.16 - ph, under = A.y + A.ry * 1.12 + 26 * K;
       let tx = clamp(A.x - bw / 2, (SAFE.x0 + 14) * K, SAFE.x1 * K - bw - 14 * K), ty = clamp(lerp(above, under, st.place), (SAFE.y0 + 12) * K, (SAFE.y1 - 12) * K - ph);
+      if (film) { tx = 470 * K; ty = 744 * K; }
       if (!st.bar || Math.hypot(st.bar.x - tx, st.bar.y - ty) > A.H * 0.25) st.bar = { x: tx, y: ty, chatX: 0, chatY: 0 };
       else { const k = 1 - Math.exp(-dt / 0.22); st.bar.x += (tx - st.bar.x) * k; st.bar.y += (ty - st.bar.y) * k; }
       const sh = st.kick > 0.02 ? st.kick : 0, x0 = Math.round(st.bar.x + (hash(Math.floor(t * 40)) - 0.5) * 10 * K * sh), y0 = Math.round(st.bar.y + (hash(Math.floor(t * 40) + 9) - 0.5) * 8 * K * sh);
       let aB = a, aC = a, shatter = -1, who = null;
-      if (B.phase === 'intro') { const q = ss(0, 0.5, B.phaseT); aB *= q; aC *= q; }
+      if (B.phase === 'intro') { let q = ss(0, 0.5, B.phaseT); const ty0 = titleY(); if (ty0 - 70 * K < y0 + ph + 10 * K && ty0 + 80 * K > y0 - 8 * K) q = Math.min(q, ss(0, 0.35, 0.35 - (B.introLeft || 0))); aB *= q; aC *= q; }      // the title first, where both want one place
       if (E) {
         const out = E.winner === null ? 1 - ss(0, 1, E.t) : 1 - ss(3.2, 3.9, E.t); aB *= out; aC *= out;
         if (E.winner === 'boss') { shatter = clamp(E.t / 1.0); who = 'chat'; } else if (E.winner === 'chat') { shatter = clamp(E.t / 1.0); who = 'boss'; }
       }
       st.bar.chatX = x0 + bw * 0.5; st.bar.chatY = y0 + 77 * K;
+      // The roll call board is glass over a camera: the fight's box leaves while the names are read, and comes back after.
+      let board = false; try { board = !!root.VTRollcall?.boardUp?.(); } catch (e) { /* no board */ }
+      st.away = clamp((st.away || 0) + (board ? dt / 0.2 : -dt / 0.3)); aB *= 1 - st.away; aC *= 1 - st.away;
+      if (st.away >= 1) st.plate = null;
       if (aB <= 0.01 && aC <= 0.01) return;
       const pct = (v) => Math.max(0, Math.ceil(v * 100)) + '%', stage = boss.stage;
       const bossCol = stage === 'demon' ? mix(DEEP, [1, 0.3, 0.1], 0.5 + 0.5 * Math.sin(t * 9)) : DEEP;
       // the plate: a dark panel with a chrome hairline and a crimson edge, so the bars read on any room and over anything of his layout
-      { const pa = Math.max(aB, aC), px = x0 - 14 * K, py = y0 - 8 * K, pw = bw + 28 * K, phh = ph + 10 * K;
+      { const pa = Math.max(aB, aC), px = x0 - 14 * K, py = y0 - 8 * K, pw = bw + 28 * K, phh = ph + 10 * K; st.plate = { x: px, y: py, w: pw, h: phh };
         if (trace) ops.push({ k: 'plate', x: px, y: py, w: pw, h: phh, a: 0.86 * pa, tag: 'plate' });
         drawn++;
         ctx.save(); ctx.globalAlpha = pa; ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 18 * K;
-        const pg = ctx.createLinearGradient(0, py, 0, py + phh); pg.addColorStop(0, 'rgba(26,13,12,0.9)'); pg.addColorStop(1, 'rgba(8,4,4,0.86)');
+        const pg = ctx.createLinearGradient(0, py, 0, py + phh); pg.addColorStop(0, 'rgba(44,14,20,0.94)'); pg.addColorStop(0.3, 'rgba(17,8,11,0.93)'); pg.addColorStop(1, 'rgba(5,3,4,0.92)');
         ctx.fillStyle = pg; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(px, py, pw, phh, 10 * K); else ctx.rect(px, py, pw, phh); ctx.fill(); ctx.shadowBlur = 0;
-        ctx.lineWidth = 1.5 * K; ctx.strokeStyle = 'rgba(232,226,220,0.42)'; ctx.stroke();
-        ctx.fillStyle = css(DEEP); ctx.fillRect(px, py + 10 * K, 4 * K, phh - 20 * K);
+        { const m = ctx.createLinearGradient(px, py, px + pw, py + phh); m.addColorStop(0, '#fff0b8'); m.addColorStop(0.3, '#c98a2c'); m.addColorStop(0.55, '#ffe49a'); m.addColorStop(0.8, '#8a5214'); m.addColorStop(1, '#ffdc8a'); ctx.lineWidth = 2.5 * K; ctx.strokeStyle = m; ctx.stroke(); }
+        ctx.lineWidth = 1 * K; ctx.strokeStyle = 'rgba(255,214,140,0.22)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(px + 5 * K, py + 5 * K, pw - 10 * K, phh - 10 * K, 7 * K); else ctx.rect(px + 5 * K, py + 5 * K, pw - 10 * K, phh - 10 * K); ctx.stroke();
         ctx.restore(); }
       const shards = (bx, by, w, h, col, q) => { ctx.save(); ctx.globalAlpha = a * (1 - q); for (let i = 0; i < 12; i++) { const r = hash(i * 12.9 + 1), u0 = i / 12; ctx.save(); ctx.translate(bx + u0 * w + w / 24 + (r - 0.5) * 200 * K * q, by + h / 2 + (100 + 480 * r) * K * q * q); ctx.rotate((r - 0.5) * 5 * q); ctx.fillStyle = css(mix(col, [1, 1, 1], r * 0.5)); ctx.fillRect(-w / 24, -h / 2, w / 12 - 2 * K, h); ctx.restore(); } ctx.restore(); drawn++; };
       // BOSS
       const by = y0 + 28 * K, bh = 30 * K, bwid = bw - 10 * K;
       if (who === 'boss' && shatter >= 0) { if (shatter < 1) shards(x0, by, bwid, bh, bossCol, shatter); }
       else {
-        const lw = text('BOSS', x0 + 4 * K, y0 + 21 * K, { size: 22, col: css(mix(bossCol, [1, 1, 1], 0.4)), track: 5, a: aB, stroke: 4 });
-        if (stage !== 'whole') text(stage === 'demon' ? 'DEMON MODE' : 'CRACKED', x0 + lw + 22 * K, y0 + 20 * K, { size: 19, col: stage === 'demon' ? '#ff5a2a' : '#ffc46b', track: 2.5, a: aB, stroke: 4, glow: stage === 'demon' ? '#ff2a00' : null });
-        text(pct(boss.shown), x0 + bw, y0 + 22 * K, { size: 30, align: 'right', a: aB, stroke: 5 });
+        const lw = text('BOSS', x0 + 4 * K, y0 + 21 * K, { size: 22, col: '#ffd98a', track: 5, a: aB, stroke: 2 });
+        if (stage !== 'whole') text(stage === 'demon' ? 'DEMON MODE' : 'CRACKED', x0 + lw + 22 * K, y0 + 20 * K, { size: 19, col: stage === 'demon' ? '#ff5a2a' : '#ffc46b', track: 2.5, a: aB, stroke: 2, glow: stage === 'demon' ? '#ff2a00' : null });
+        text(pct(boss.shown), x0 + bw, y0 + 22 * K, { size: 30, align: 'right', a: aB, stroke: 2 });
         bar(x0, by, bwid, bh, Math.min(boss.shown, boss.hp), boss.shown, bossCol, { hit: boss.hit || 0, heal: boss.heal || 0, marks: [0.5, 0.2], a: aB });
       }
       // CHAT
       const cy = y0 + 68 * K, chh = 18 * K, cx0 = x0 + 74 * K, cw = bw - 74 * K - 70 * K;
       if (who === 'chat' && shatter >= 0) { if (shatter < 1) shards(cx0, cy, cw, chh, CHROME, shatter); }
       else {
-        text('CHAT', x0 + 4 * K, cy + 16 * K, { size: 19, col: css(CHROME), track: 4, a: aC, stroke: 4 });
+        text('CHAT', x0 + 4 * K, cy + 16 * K, { size: 19, col: '#ffd98a', track: 4, a: aC, stroke: 2 });
         bar(cx0, cy, cw, chh, Math.min(chat.shown, chat.hp), chat.shown, CHROME, { hit: chat.hit || 0, a: aC });
-        text(pct(chat.shown), x0 + bw, cy + 17 * K, { size: 22, align: 'right', a: aC, stroke: 4 });
+        text(pct(chat.shown), x0 + bw, cy + 17 * K, { size: 22, align: 'right', a: aC, stroke: 2 });
       }
       // the one call to action (the engine's own words), and who is in front
       if (B.prompt && !E) {
-        const p = 0.84 + 0.16 * Math.sin(t * TAU * 0.8);
-        text('»', x0 + 4 * K + 4 * K * Math.sin(t * TAU * 0.8), y0 + 110 * K, { size: 24, col: css(CRIMSON), a: aB * p, stroke: 4 });
-        text(String(B.prompt).toUpperCase(), x0 + 26 * K, y0 + 109 * K, { size: 21, track: 2.5, a: aB * p, stroke: 5 });
-        if (B.top && B.top.length && B.phase === 'fight') { let px = x0 + bw - 2 * K; for (let i = Math.min(3, B.top.length) - 1; i >= 0; i--) { const v = B.top[i].viewer; disc(picOf(v), px - 13 * K, y0 + 102 * K, 12 * K, i === 0 ? '#ffd27a' : i === 1 ? '#e8e4e0' : '#c98a55', aB, v ? v.name : ''); px -= 31 * K; } text('TOP', px - 4 * K, y0 + 108 * K, { w: '600', size: 15, col: 'rgba(255,240,225,0.8)', align: 'right', track: 2, a: aB, stroke: 3 }); }
+        const p = 0.93 + 0.07 * Math.sin(t * TAU * 0.8);
+        text('»', x0 + 2 * K + 4 * K * Math.sin(t * TAU * 0.8), y0 + 150 * K, { size: 56, col: '#ffd98a', a: aB * p, stroke: 3 });
+        text(String(B.prompt).toUpperCase(), x0 + 40 * K, y0 + 150 * K, { w: '800', size: 64, track: 2, col: '#fff3d0', a: aB * p, stroke: 4, fit: (bw - 44 * K) / K });
+        if (B.top && B.top.length && B.phase === 'fight') { let px = x0 + bw - 92 * K; for (let i = Math.min(3, B.top.length) - 1; i >= 0; i--) { const v = B.top[i].viewer; disc(picOf(v), px - 11 * K, y0 + 13 * K, 10 * K, i === 0 ? '#ffd27a' : i === 1 ? '#e8e4e0' : '#c98a55', aB, v ? v.name : ''); px -= 26 * K; } }
       }
+    }
+    // 19 Dec sweep 2 (E3): the title's line. It was y 1356 of 1920, inside TikTok's chat column (the left side from ~64 %).
+    // Now: under his chin when the block (about 70 px over and 80 px under the line) fits above CHAT_TOP 1152; else above
+    // his head, never above the top band (y 297: TikTok's header, the waveform, the hype bar); else the lowest safe line.
+    function titleY() {
+      const up = 70 * K, down = 80 * K, floor = 1152 * K - down, roof = 297 * K + up;
+      const low = A.y + A.ry * 1.12 + 26 * K + up, under = low - floor < A.ry * 0.1 + 24 * K ? Math.min(low, floor) : low, over = A.top - A.unit * 0.16 - down;
+      return under <= floor ? under : over >= roof ? over : floor;
     }
     function titlesLayer(t, a) {
       const E = B.ending, cx = SAFE.cx * K;
       if (B.phase === 'intro') {
-        const q = ss(0, 0.35, B.phaseT) * (1 - ss(0, 0.5, 0.5 - (B.introLeft || 0))), sc = 1 + 0.25 * (1 - ss(0, 0.3, B.phaseT)), y = 1356 * K;
+        const q = ss(0, 0.35, B.phaseT) * (1 - ss(0, 0.5, 0.5 - (B.introLeft || 0))), sc = 1 + 0.25 * (1 - ss(0, 0.3, B.phaseT)), y = titleY();
         ctx.save(); ctx.translate(cx, y); ctx.scale(sc, sc);
         text('BOSS FIGHT', 0, 0, { w: '800', size: 104, align: 'center', track: 6, a: a * q, stroke: 10, glow: css(DEEP), fit: 800, tag: 'title', at: [cx, y] });
         ctx.restore();
@@ -705,7 +790,7 @@
         text('THE RAID GATHERS  ' + Math.ceil(B.introLeft || 0), cx, y + 60 * K, { w: '600', size: 32, align: 'center', track: 5, a: a * q, stroke: 6, col: css(CHROME), tag: 'title' });
       }
       if (E && E.winner) {
-        const q = ss(0.25, 0.5, E.t) * (1 - ss(0, 1, E.stage === 'reform' ? E.k : 0)), sc = 1 + 0.35 * (1 - ss(0.25, 0.55, E.t)), y = 1356 * K;
+        const q = ss(0.25, 0.5, E.t) * (1 - ss(0, 1, E.stage === 'reform' ? E.k : 0)), sc = 1 + 0.35 * (1 - ss(0.25, 0.55, E.t)), y = titleY();
         const head = E.winner === 'boss' ? 'THE BOSS WINS' : 'THE RAID WINS', sub = E.text && E.text.toUpperCase() !== head ? E.text : '';
         ctx.save(); ctx.translate(cx, y); ctx.scale(sc, sc);
         text(head, 0, 0, { w: '800', size: 96, align: 'center', track: 5, a: a * q, stroke: 10, glow: css(E.winner === 'boss' ? DEEP : GOLD), fit: 820, tag: 'title', at: [cx, y] });
@@ -810,18 +895,25 @@
       lights(); ctx.setTransform(1, 0, 0, 1, kx, ky);
       auraLayer(t, k); missileLayer(t, k); fxLayer(t, k); mouthLayer(t, k); handsLayer(t, k); endingLayer(t, k);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ink(); barsLayer(t, k, dt); titlesLayer(t, k);
+      ink(); barsLayer(t, k, dt); titlesLayer(t, k * (1 - (st.away || 0)));
       ctx.restore();
       lastT = t;
       if (root.performance) ms += (root.performance.now() - b0 - ms) * 0.05;
       void T;
     }
-    return {
+    return live = {
       attach(c) { cam = c; if (c && c.hooks && !c.hooks.includes(draw)) c.hooks.push(draw); return !!c; },
-      detach() { if (cam && cam.hooks) { const i = cam.hooks.indexOf(draw); if (i >= 0) cam.hooks.splice(i, 1); } cam = null; },
+      detach() { if (cam && cam.hooks) { const i = cam.hooks.indexOf(draw); if (i >= 0) cam.hooks.splice(i, 1); } cam = null; try { FXL?.release?.(); } catch (e) { /* gone */ } FXL = undefined; },
       state(bs) { B = bs && bs.phase && bs.phase !== 'idle' ? bs : null; const hy = bs && bs.phase === 'idle' && bs.v9 && (bs.v9.cam === true || (bs.v9.hyper && bs.v9.hyper.world === true)) ? bs.v9.hyper : null; FREE = hy && hy.free === true && (hy.charging || (hy.firedAge >= 0 && hy.firedAge * fxT('hyper').speed < HYPER_FX + 0.7)) ? bs : null; if (!FREE) freeAge = 9; },
       /** DEC 9: how many frames of the hyper beam without a fight were drawn (a proof's readout) */
       freeDrawn: () => free,
+      // Warm just the plasma. No director, fake attack, audio or audience draw.
+      warmPlasma(){
+        const g=fxl();
+        if(!g||g.ready())return true;
+        const s=g.stats();
+        return s.failed||s.lost||g.warm(1080,1920);
+      },
       /** DEC 10: true once every stage of the beam has been drawn once, unseen (preWarm) */
       warmed: () => pre >= PRE.length,
       /** DEC 10: the music's pulse for the beam (0..1; null = its own steady one) */
@@ -831,13 +923,16 @@
       hands(r) { HN = r || null; },
       /** where the bars sit: 0 = above his head (the default) .. 1 = under his chin */
       setBars(v) { st.place = clamp(Number(v) || 0); },
+      plate: () => st.plate && lastT !== null && B && B.phase !== 'idle' ? { ...st.plate } : null,
       missiles: () => st.pts.map((p) => ({ id: p.id, x: p.x, y: p.y, r: p.r })),
       takeCues() { return cues.splice(0); },
-      draw, debug: { ops, trace(v) { trace = !!v; }, st, seen, fx, pops },
+      draw, debug: { k: () => K * 1.5, ops, trace(v) { trace = !!v; }, st, seen, fx, pops },
       stats: () => ({ ms, drawn, sprites: sprites.size, made }),
       /** DEC 9: the beam's plasma (js/v9/hyper-fx.js): { ready, lost, failed, ms, draws, w, h }, or null where there is none */
       fxStats: () => (FXL ? FXL.stats() : null),
     };
   }
-  return { create, LINGER, FLASH, LASER, HYPER, HYPER_FX, SAFE, WARM_COLS, spriteKey };
+  /** where the bars of the fight on Face Cam stand, in the 720 x 1280 picture; null = none */
+  const plate = () => { const p = live && live.plate(), k = live && live.debug.k(); return p && k ? { x: p.x / k, y: p.y / k, w: p.w / k, h: p.h / k } : null; };
+  return { create, plate, LINGER, FLASH, LASER, HYPER, HYPER_FX, SAFE, WARM_COLS, spriteKey };
 });

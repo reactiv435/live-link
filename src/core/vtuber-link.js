@@ -16,7 +16,8 @@
 //  * Gifts: one event per finished combo (its end frame) or per single gift, with the final count. A combo whose end
 //    frame never arrives goes out after 5 s without a frame. Likes are summed and go out at most 4 times a second.
 //  * At most 20 gifts and 10 other events a second (the VTuber's own limits) and 8 requests at a time; anything over
-//    is dropped, never queued. Nothing is retried: a late effect is worse than none.
+//    is dropped on the standalone route. The current embedded overlay can
+//    hold a brief burst of named gift visuals in memory (no second credit).
 //  * Every listener is wrapped: nothing in here can throw into the TikTok feed, the gift crediting, the taps, the
 //    recording or the clips.
 // 2.2.0: the VTuber can also run INSIDE LIVE Link (the VTuber card). While it does, events are handed to it inside the
@@ -52,6 +53,9 @@ const http = require('http');
 const { clip } = require('./tiktok-link');
 const { cleanPictureUrl, cleanUid, cleanHandle, TIKTOK_PICTURE_HOSTS } = require('./pictures');
 const { hypeOf } = require('./show-feed');
+const { Audience, greet } = require('./audience');
+const { matchLinkCode } = require('./rollcall');
+const { isPreviewSignal } = require('./mochi-attendance');
 
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 8791;
@@ -63,9 +67,26 @@ const SEND_TIMEOUT_MS = 2000;
 const LIKE_EVERY_MS = 250;              // at most 4 like sends a second
 const COMBO_QUIET_MS = 5000;            // a combo with no frame for this long is over, end frame or not
 const MAX_IN_FLIGHT = 8;
-const RATE_PER_S = { gift: 20, other: 10 };
+// A room might answer in one beat. Reserve a separate limit for those
+// comments in the embedded overlay, without sending a second copy of chat.
+const RATE_PER_S = { gift: 20, other: 10, answer: 128, taps: 4 };
+// At most three additional batches on the already-active embedded overlay.
+// Don't send anything stale after a stall, a room change, or loss of the host.
+const GIFT_WAIT_MAX = 60, GIFT_WAIT_MS = 3500, GIFT_WINDOW_MS = 1020;
+const VOTE_PULSE_MS = 4000;
+// Match a whole answer only. Displayed chat is left untouched. One line
+// of flames is one vote. No names, handles or longer sentences are parsed.
+function voteWord(input) {
+  if (typeof input !== 'string' || input.length > 96) return '';
+  const v = input.normalize('NFKC').trim().toLowerCase().replace(/^[!#]+/, '').replace(/[.!?]+$/, '').trim();
+  if (/^(?:fire|pile|pop)$/.test(v)) return v;
+  if (/^(?:fire *)?(?:🔥[\uFE0E\uFE0F]? *){1,12}$/u.test(v)) return 'fire';
+  const score = /^(10|[1-9])(?: *\/ *10)?$/.exec(v);
+  return score ? score[1] : '';
+}
 const FOLLOW_REPEAT_MS = 10 * 60000;    // a follow-unfollow-follow loop shows once
 const TOLD_MAX = 2000;
+const GROW_MS = 700, GROW_ROOM = 12;     // a running combo's count on the picture: this often, and only while the gift line has room
 const CROWD_AFTER_MS = 3000;            // v2 taps: a viewer's taps that waited this long go out summed, with no viewer on them
 const TAPPERS_MAX = 300;                // v2 taps: viewers with waiting taps kept at once (the rest are summed)
 const SIDE_PER_S = 6;                   // show + control messages a second (their own cap, never the viewers' events')
@@ -96,6 +117,8 @@ function buildEvent(type, x = {}, at = Date.now(), v = 1) {
     ev.handle = cleanHandle(x.handle);
     ev.uid = cleanUid(x.uid);
     ev.avatar = cleanPictureUrl(x.avatar, TIKTOK_PICTURE_HOSTS);
+    if (type==='comment' && x.greetBatched===true)ev.greetBatched=true;
+    if (type==='gift' && x.combo)ev.combo={id:x.combo.id,total:Math.min(x.combo.total,100000),end:x.combo.end===true};
   }
   return ev;
 }
@@ -153,6 +176,7 @@ function buildSongNext(x = {}) {
 // (a gift's `userHandle` may be the display name, a fallback the site needs: only a real @id is passed on as the handle)
 const whoOf = (x) => ({ handle: 'handle' in x ? x.handle : x.userHandle, uid: x.userId, avatar: x.avatar });
 
+const { SafeNames } = require('./safe-name');
 class VtuberLink {
   constructor(opts = {}) {
     this.port = Number(opts.port) || DEFAULT_PORT;
@@ -188,12 +212,39 @@ class VtuberLink {
     this.lastLikeAt = -Infinity;
     this.combos = new Map();        // combo key -> { at, g }: running combos (from 'gift' frames)
     this.told = new Map();          // combo key -> count already sent (a combo that goes on after its end sends only more)
+    this.grow = new Map();          // combo key -> { id, at }: combos the picture already shows (id = a plain number, never the key)
+    this.growId = 0;
     this.sweepTimer = null;
     this.follows = new Map();       // viewer -> when their follow was sent (memory only)
-    this.rate = { gift: { at: -Infinity, n: 0 }, other: { at: -Infinity, n: 0 } };
+    this.rate = { taps: { at: -Infinity, n: 0 }, gift: { at: -Infinity, n: 0 }, other: { at: -Infinity, n: 0 }, answer: { at: -Infinity, n: 0 } };
     this.stats = { probes: 0, sent: 0, failed: 0, dropped: 0, direct: 0, show: 0, control: 0, roll: 0 };
     this.failedListener = new Set();
+    this.overlayReady=opts.overlayReady;this.giftOwner=opts.giftOwner;
+    this.giftQueue=[];this.giftTimes=[];this.giftTimer=null;
+    this.stats.giftsHeld=0;this.stats.giftsRecovered=0;this.stats.giftsDiscarded=0;
+    this.giftReported=0;
     this.stopped = false;
+    this.attendance = opts.attendance || null;
+    this.retainViewerRoom=opts.retainedRoom||(()=>null);
+    this.viewerRoom = typeof opts.viewerRoom === 'function' ? opts.viewerRoom : null;
+    this.names = new SafeNames();     // no slur or sexual word as a name on the picture
+    this.voteTimer = null;
+    this.voteSerial = 0;
+    this.voteRoom = 0;
+    this.audience = new Audience({
+      now:this.mono, later:(fn,ms)=>this._later(fn,ms), cancel:id=>this.clearTimeout(id),
+      lookup:opts.lookupViewers,walkIn:opts.walkIn===true,
+      permitted:opts.viewerRoom,appearance:(uid,previouslyAbsent)=>this._attendance('appearance',{uid,previouslyAbsent}),log:this.log,
+      post:msg=>{
+        const direct=this._inApp();
+        if (!direct || this._v(direct)<2 || direct.audience===false || (!msg.reset&&!(msg.hold&&!this.stopped)&&(this.stopped||!this.live||opts.overlayReady?.()===false))) return false;   // (ROLLCALL-MOCHI 12-18: + the reconnect hold, audience.js suspend)
+        if (direct.audience === true && this.viewerRoom) {
+          const voteRoom = msg.reset ? 0 : this._voteScope();
+          return this._out({ ...msg, connected: voteRoom > 0, voteRoom, voteAt: this.now() }, direct);
+        }
+        return this._out(msg,direct);
+      }
+    });
   }
 
   // Listens to a TikTokLink. Registered after the controller, so the site's gift and like handling runs first.
@@ -205,13 +256,46 @@ class VtuberLink {
       }
     });
     on('state', (st) => this._state(st || {}));
-    on('roomChanged', () => this._newRoom());
-    on('gift', (g) => this._giftFrame(g));
-    on('giftEnd', (g) => this._giftEnd(g));
-    on('like', (l) => this._like(l));
-    on('comment', (c) => this._send('comment', { name: c.name, text: c.text, ...whoOf(c) }, c.at));
-    on('follow', (f) => this._follow(f));
-    on('share', (s) => this._send('share', { name: s.name, ...whoOf(s) }, s.at));
+    on('roomChanged', (id) => this._newRoom(id));
+    // The host's own account watches and chats too: never a guest.
+    const mine=row=>!!link.username&&typeof row?.handle==='string'&&row.handle.replace(/^@/,'').toLowerCase()===link.username;
+    this.audience.self=mine;
+    const sight=(kind,row)=>{
+      this.names.meet(row?.userId,row?.handle);
+      if(!this.live||!row||isPreviewSignal(row))return;
+      if(!mine(row))this._attendance('sight',{kind,userId:row.userId});
+      if(!mine(row))this.audience.sight(row,kind);
+    };
+    on('member',row=>sight('join',row));
+    const giver=row=>{if(this.live&&row&&!isPreviewSignal(row))this.audience.gifted(row.userId);};
+    on('present',row=>{if(this.live&&row&&!isPreviewSignal(row)&&!mine(row))this.audience.sight(row,'join');});   // on TikTok's own list of who is watching: no check-in
+    on('giftActor',row=>{giver(row);sight('gift',row);});
+    on('gift', g => {
+      giver(g);
+      if(!isPreviewSignal(g))sight('gift',{userId:g?.userId,name:g?.userName,handle:g?.handle});
+      this._giftFrame(g);
+    });
+    on('giftEnd', (g) => { giver(g); this._giftEnd(g); });
+    on('like', (l) => {
+      if(Number.isSafeInteger(l?.count)&&l.count>0)sight('like',l);
+      this._like(l);
+    });
+    on('comment', (c) => {
+      // Codes are for the private account linker. Never send to an overlay or award attendance.
+      if (!c?.text || matchLinkCode(c.text)) return;
+      // A first comment can qualify even with no overlay or a full overlay queue.
+      const preview=isPreviewSignal(c);
+      this.names.meet(c.userId,c.handle);
+      if (this.attendance&&!preview&&!mine(c)) this._attendance('comment', { userId: c?.userId, text: c?.text });
+      // Always send the real comment at most once. In the embedded overlay,
+      // HERE cards use their own batch even when either normal throttle is full.
+      const direct = this.live && this._inApp();
+      const batched=!!direct&&this._v(direct)>=2&&direct.audience!==false&&greet(c.text);
+      const sent=this._send('comment', { name:c.name || c.handle, text:c.text, ...whoOf(c),greetBatched:batched }, c.at, c);
+      if(this.live&&!preview&&!mine(c))this.audience.comment(c,!batched&&sent);
+    });
+    on('follow', (f) => {sight('follow',f);this._follow(f);});
+    on('share', (s) => {sight('share',s);this._send('share', { name: s.name, ...whoOf(s) }, s.at);});
     this.pictures = link.pictures && typeof link.pictures.line === 'function' ? link.pictures : null;
     try { this._state(link.state || {}); } catch {}
     return this;
@@ -219,16 +303,35 @@ class VtuberLink {
 
   stop() {
     this.stopped = true;
+    this._attendance('stop');
     this._idle();
     try { this.agent.destroy(); } catch {}
   }
 
   // ---------------------------------------------------------------- is a VTuber listening?
+  // The optional room service can never interrupt the show or log a comment.
+  _attendance(method, value) {
+    try { this.attendance?.[method]?.(value); } catch {
+      if(!this.failedListener.has('attendance')){
+        this.failedListener.add('attendance');this.log('warn','Could not process a check-in signal. No private details recorded.');
+      }
+    }
+  }
+
   _state(st) {
+    this._attendance('state', st);
     const live = st.status === 'live';
-    if (live === this.live) return;
+    if (live === this.live) {
+      if(!live&&this.audience.paused&&!this.retainViewerRoom())this.audience.clear();
+      return;
+    }
     this.live = live;
-    if (live) this._probeLoop();
+    if (live) {
+      this.audience.resume();this._probeLoop();this._votePulse();
+      // A combo the link drop cut short is shown now (told keeps it to one time), unless it is over a minute old.
+      for(const [key,c] of this.combos)if(this.mono()-c.at>60000)this.combos.delete(key);
+      if(this.combos.size&&!this.sweepTimer)this.sweepTimer=this._later(()=>this._sweep(),Math.min(1000,this.comboQuietMs));
+    }
     else {
       // V8: the LIVE ended or dropped: a v2 desktop-shortcut VTuber (HTTP) is told "nothing is on air" at once (the
       // last word it gets: it is only reached during a LIVE), so the Mask does not go on believing the last song.
@@ -240,7 +343,8 @@ class VtuberLink {
           if (this._out({ v: 2, type: 'show', onAir: false, song: null, hype: hypeOf(0), score: null, at: this.now() }, null)) this.stats.show++;
         }
       } catch {}
-      this._idle();                // ask again when it is back (no log line)
+      const pause=!!st.roomId&&['connecting','reconnecting','error'].includes(st.status)&&st.roomId===this.retainViewerRoom();
+      this._idle(pause);
       // V8: which picture-server families this LIVE's viewers used (family names and counts only: no address, no viewer)
       try { const line = this.pictures && this.pictures.line(); if (line) { this.log('info', `VTuber link: ${line}`); this.pictures.reset(); } } catch {}
     }
@@ -252,17 +356,70 @@ class VtuberLink {
   /** the contract version the listening VTuber speaks: 2 = it takes who the viewer is, `show` and `control` */
   _v(inApp) { return inApp ? (Number(inApp.v) >= 2 ? 2 : 1) : (this.ok && this.peerV >= 2 ? 2 : 1); }
 
-  _idle() {
+  _idle(pause=false) {
+    this._discardGiftQueue();
+    this.clearTimeout(this.voteTimer); this.voteTimer = null; this.voteRoom = 0;
+    if(pause)this.audience.suspend();else this.audience.clear();
     this.live = false;
     this.ok = false;
     this.clearTimeout(this.probeTimer); this.probeTimer = null;
     if (this.likes) { this.clearTimeout(this.likes.timer); this.likes = null; }
     this.clearTimeout(this.tapTimer); this.tapTimer = null; this.tappers.clear(); this.crowd = 0;
     this.clearTimeout(this.sweepTimer); this.sweepTimer = null;
-    this.combos.clear();
+    if(!pause)this.combos.clear();
   }
 
-  _newRoom() { this.told.clear(); this.combos.clear(); this.follows.clear(); }
+  _newRoom(id) {
+    this._discardGiftQueue();
+    this.voteRoom = 0;
+    this._attendance('roomChanged', id);
+    this.audience.clear(); this.names.clear(); this.told.clear(); this.grow.clear(); this.combos.clear(); this.follows.clear();
+    if(this.likes){this.clearTimeout(this.likes.timer);this.likes=null;}
+    this.clearTimeout(this.tapTimer);this.tapTimer=null;this.tappers.clear();this.crowd=0;
+    this.clearTimeout(this.sweepTimer);this.sweepTimer=null;
+    this._votePulse();
+  }
+
+  // The same socket can outlive a host, device or Test-mode switch.
+  // Flush both the linked roster and delayed named event visuals.
+  resetViewerSession() { this._newRoom(null); }
+
+  // This is a local generation, never the TikTok room ID. A reconnect, a
+  // changed host/device or Test mode invalidates the previous generation.
+  _voteScope() {
+    let connected = false;
+    try { connected = !!(this.live && !this.stopped && this.viewerRoom?.()); } catch {}
+    if (!connected) this.voteRoom = 0;
+    else if (!this.voteRoom) this.voteRoom = ++this.voteSerial;
+    return this.voteRoom;
+  }
+
+  _votePulse() {
+    this.clearTimeout(this.voteTimer); this.voteTimer = null;
+    if (!this.viewerRoom || !this.live || this.stopped) return;
+    // Use the regular coalesced audience update even in a quiet room.
+    // Never synthesize counts, a second roster or a separate welcome.
+    if (this._inApp()?.audience === true) this.audience.schedule(0);
+    this.voteTimer = this._later(() => this._votePulse(), VOTE_PULSE_MS);
+  }
+
+  _stampAnswer(ev, c) {
+    if (!c || !voteWord(c.text) || voteWord(c.text) !== voteWord(ev.text) ||
+        isPreviewSignal(c) ||
+        !Number.isSafeInteger(c.at) || c.at <= 0 || ev.at !== c.at) return false;
+    const age = this.now() - c.at;
+    if (age < 0 || age > 2000) return false;
+    // Never turn a clipped display label into a voter identity. An exact
+    // public handle is useful for voting only, never for account linking.
+    const handle = typeof c.handle === 'string' && /^@?[A-Za-z0-9._]{1,40}$/.test(c.handle) ? ev.handle : '';
+    if (!ev.uid && !handle) return false;
+    const room = this._voteScope();
+    if (!room) return false;
+    ev.handle = handle;
+    ev.voteRoom = room;
+    ev.voteAt = c.at;
+    return true;
+  }
 
   _later(fn, ms) {
     const t = this.setTimeout(fn, ms);
@@ -334,6 +491,7 @@ class VtuberLink {
   _giftFrame(g) {
     if (!this.live || !g || !String(g.key || '').startsWith('c:')) return;
     this.combos.set(g.key, { at: this.mono(), g });
+    this._giftGrow(g);
     if (!this.sweepTimer) this.sweepTimer = this._later(() => this._sweep(), Math.min(1000, this.comboQuietMs));
   }
 
@@ -341,6 +499,7 @@ class VtuberLink {
     this.sweepTimer = null;
     const now = this.mono();
     for (const [key, c] of this.combos) if (now - c.at >= this.comboQuietMs) { this.combos.delete(key); this._giftOut(c.g); }
+      else this._giftGrow(c.g);
     if (this.combos.size && this.live) this.sweepTimer = this._later(() => this._sweep(), Math.min(1000, this.comboQuietMs));
   }
 
@@ -350,23 +509,46 @@ class VtuberLink {
     this._giftOut(e);
   }
 
+  // A combo is on the picture from its first gift and its count grows while it runs. What is sent adds up exactly: one
+  // unit is always kept back for the finish (_giftOut), so the end, or five quiet seconds, always has something to say.
+  _giftGrow(g) {
+    const to = this._inApp(), scope = to && to.combo === true && this._giftScope(to);
+    if (!scope) return;
+    const key = String(g.key || ''), total = Math.floor(Number(g.count) || 0), before = this.told.get(key) || 0, now = this.mono();
+    const upTo = before ? total - 1 : Math.max(1, total - 1);
+    if (!(total > 0) || !(upTo > before)) return;
+    let c = this.grow.get(key);
+    if (before) {
+      if (c && now - c.at < GROW_MS || this.giftQueue.length) return;
+      if (this.giftTimes.filter(t => now - t < GIFT_WINDOW_MS).length >= GROW_ROOM) return;
+    }
+    if (!c) { this.grow.set(key, c = { id: ++this.growId, at: now }); if (this.grow.size > TOLD_MAX) this.grow.delete(this.grow.keys().next().value); }
+    c.at = now;
+    this._giftTell(g, key, before, upTo, { id: c.id, total, end: false });
+  }
+
+  _giftTell(g, key, before, upTo, combo) {
+    this.told.delete(key);
+    this.told.set(key, upTo);
+    if (this.told.size > TOLD_MAX) this.told.delete(this.told.keys().next().value);
+    this._send('gift', { name: g.userName || g.userHandle, gift: g.name, coins: g.coins, count: upTo - before, combo, ...whoOf(g) }, g.at);
+  }
+
   // Sends what of this combo (or single gift) the VTuber hasn't had yet.
   _giftOut(g) {
     const key = String(g.key || '');
     const total = Math.floor(Number(g.count) || 0);
     const before = this.told.get(key) || 0;
     if (!(total > before)) return;
-    this.told.delete(key);
-    this.told.set(key, total);
-    if (this.told.size > TOLD_MAX) this.told.delete(this.told.keys().next().value);
-    this._send('gift', { name: g.userName || g.userHandle, gift: g.name, coins: g.coins, count: total - before, ...whoOf(g) }, g.at);
+    const c = this.grow.get(key);
+    this._giftTell(g, key, before, total, c ? { id: c.id, total, end: true } : null);
   }
 
   _like(l) {
     if (!this.live || !l || (!this.ok && !this._inApp())) return;   // nothing listening: nothing is kept for later
     const c = Math.floor(Number(l.count) || 0);
     if (!(c > 0)) return;
-    if (this._v(this._inApp()) >= 2) { this._tap(l, c); return; }
+    if (this._v(this._inApp()) >= 2) { this._tap(l, c); if(!isPreviewSignal(l))this.audience.like(l,c); return; }
     if (!this.likes) this.likes = { count: 0, name: null, timer: null };
     this.likes.count += c;
     if (l.name || l.handle) this.likes.name = l.name || l.handle;
@@ -414,7 +596,7 @@ class VtuberLink {
     // the waiting crowd and the named viewers take turns, so neither starves the other
     const crowdNow = this.crowd > 0 && (!top || this.lastTapNamed);
     this.lastLikeAt = now;
-    // a send the caps refused (10 other events a second, shared with comments) keeps its taps for the next turn
+    // a capped send keeps its taps for the next turn
     if (crowdNow) { this.lastTapNamed = false; if (this._send('like', { name: null, count: this.crowd }, this.now())) this.crowd = 0; }
     else { this.lastTapNamed = true; if (this._send('like', { name: top.name, count: top.count, handle: top.handle, uid: top.uid, avatar: top.avatar }, this.now())) this.tappers.delete(topKey); }
     if ((this.tappers.size || this.crowd) && this.live) this.tapTimer = this._later(() => this._flushTaps(), this.likeEveryMs);
@@ -433,15 +615,101 @@ class VtuberLink {
   }
 
   // ---------------------------------------------------------------- the send
-  _send(type, fields, at) {
+  _giftScope(inApp) {
+    try {
+      if(this.stopped || !this.live || inApp?.audience!==true || this._v(inApp)<2)return null;
+      const room=this.viewerRoom?.(),owner=this.giftOwner?this.giftOwner():inApp;
+      if(!room||!owner)return null;
+      return {room,owner,ready:this.overlayReady?.()!==false};
+    }catch{return null;}
+  }
+
+  _missedGifts(n) {
+    if(!n)return;
+    if(!this.stats.giftsDiscarded)this.log('warn','Gift visuals reached capacity, expired or lost their overlay. No stale replay.');
+    this.stats.giftsDiscarded+=n;this.stats.dropped+=n;
+  }
+
+  _discardGiftQueue() {
+    this.clearTimeout(this.giftTimer);this.giftTimer=null;
+    this._missedGifts(this.giftQueue.length);this.giftQueue.length=0;
+    const {giftsHeld,giftsRecovered,giftsDiscarded}=this.stats;
+    if(giftsHeld+giftsDiscarded!==this.giftReported){
+      this.giftReported=giftsHeld+giftsDiscarded;
+      this.log('info','Delayed gift visuals this session. Held '+giftsHeld+', recovered '+giftsRecovered+', discarded '+giftsDiscarded+'.');
+    }
+  }
+
+  // The child also caps gifts by wall-clock second. A sliding sender
+  // limit avoids straddling our own window and overfilling its single second.
+  // Never retry a successful handoff, even when this was a combo.
+  _drainGiftQueue() {
+    this.giftTimer=null;
+    const q=this.giftQueue,times=this.giftTimes;
+    while(q.length) {
+      const first=q[0],direct=this._inApp(),scope=this._giftScope(direct);
+      if(!scope || scope.owner!==first.owner || scope.room!==first.room){this._discardGiftQueue();return;}
+      const now=this.mono();
+      if(now>=first.expires){q.shift();this._missedGifts(1);continue;}
+      while(times.length&&now-times[0]>=GIFT_WINDOW_MS)times.shift();
+      const wait=!scope.ready?240:times.length>=RATE_PER_S.gift?times[0]+GIFT_WINDOW_MS-now:0;
+      if(!wait && this._out(first.ev,direct)) {
+        times.push(now);q.shift();
+        if(first.held)this.stats.giftsRecovered++;
+        continue;
+      }
+      // A false handoff was refused synchronously by the local process.
+      // Queue only that unsent visual. The website never sees a retry.
+      this.giftTimer=this._later(()=>this._drainGiftQueue(),
+        Math.max(1,Math.ceil(Math.min(first.expires-now,wait||240))));
+      return;
+    }
+  }
+
+  _embeddedGift(ev,{owner,room}) {
+    const q=this.giftQueue;
+    if(q.length && (q[0].room!==room||q[0].owner!==owner))this._discardGiftQueue();
+    if(q.length>=GIFT_WAIT_MAX){
+      // A full line gives up its least valuable gift, never a large one for a Rose. Its units still count.
+      const worth=e=>(Number(e.coins)||0)*(Number(e.count)||1);let low=0;
+      for(let i=1;i<q.length;i++)if(worth(q[i].ev)<worth(q[low].ev))low=i;
+      const lost=worth(ev)>worth(q[low].ev)?q.splice(low,1)[0].ev:ev;
+      this._missedGifts(1);this.audience.overflow(lost.count);if(lost===ev)return false;
+    }
+    const item={ev,owner,room,expires:this.mono()+GIFT_WAIT_MS,held:false};
+    q.push(item);
+    if(this.giftTimer===null)this._drainGiftQueue();
+    if(q.includes(item)){
+      item.held=true;
+      if(!this.stats.giftsHeld++)this.log('info','Briefly holding named gift visuals for the active overlay.');
+    }
+    return true;
+  }
+
+  _send(type, fields, at, sourceComment = null) {
     const inApp = this.live && !this.stopped ? this._inApp() : null;
     if (!this.live || this.stopped || (!inApp && !this.ok)) { this.stats.dropped++; return false; }
     const ev = buildEvent(type, fields, at || this.now(), this._v(inApp));
     if (!ev) return false;
-    const r = this.rate[type === 'gift' ? 'gift' : 'other'];
+    if(type==='gift'&&inApp){
+      const scope=this._giftScope(inApp);
+      if(scope)return this._embeddedGift(ev,scope);
+      if(this.giftQueue.length)this._discardGiftQueue();
+    }
+    const answer = type === 'comment' && ev.v === 2 && inApp?.audience === true && this._stampAnswer(ev, sourceComment);
+    // The paired desk already batches taps every 250 ms. A full chat bucket
+    // must not starve the room's tap total until the next song.
+    const directTaps=type==='like'&&ev.v===2&&inApp?.audience===true;
+    const bucket = answer ? 'answer' : type === 'gift' ? 'gift' : directTaps?'taps':'other';
+    const r = this.rate[bucket];
     const now = this.mono();
     if (now - r.at >= 1000) { r.at = now; r.n = 0; }
-    if (r.n >= RATE_PER_S[type === 'gift' ? 'gift' : 'other'] || (!inApp && this.inFlight >= MAX_IN_FLIGHT)) { this.stats.dropped++; return false; }
+    if (r.n >= RATE_PER_S[bucket] || (!inApp && this.inFlight >= MAX_IN_FLIGHT)) {
+      // Carry only the quantity of already de-duplicated gifts that missed
+      // this visual throttle. No second gift event or fake site transaction.
+      if (type === 'gift' && inApp && ev.v===2) this.audience.overflow(ev.count);
+      this.stats.dropped++; return false;
+    }
     r.n++;
     return this._out(ev, inApp);
   }
@@ -489,6 +757,7 @@ class VtuberLink {
 
   // one message out: handed over inside the app, or one POST to 127.0.0.1
   _out(ev, inApp) {
+    ev = this.names.clean(ev);
     if (inApp) {                                         // handed over inside the app: no request, nothing to wait for
       let took = false;
       try { took = inApp(ev) !== false; } catch { took = false; }

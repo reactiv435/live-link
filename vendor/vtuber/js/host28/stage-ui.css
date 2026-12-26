@@ -1,0 +1,340 @@
+/* PLAYTEST 22, stage lane. One small set of finishing styles laid over the existing desk. Nothing here moves a control.
+   Tokens come from the brand kit: near-black, ruby enamel, engraved gold, black chrome, crystal. */
+#rdLive,#rvTour,#rvTip{
+  --s-ink:#fff6ee;--s-dim:#c3b6b4;--s-gold:#f0c06a;--s-gold2:#a9641f;--s-ruby:#d5123a;--s-ruby2:#6d0a20;
+  --s-chrome:linear-gradient(180deg,#34323b,#1c1b22 46%,#121117 54%,#1b1a21);
+  --s-enamel:linear-gradient(180deg,#ff4c62 0,#d3143a 42%,#8f0b26 56%,#b01232);
+  --s-goldline:linear-gradient(180deg,#ffe9b8,#d99a3c 45%,#7e4815 60%,#e6b45c);
+  --s-lip:inset 0 1px #ffffff2e,inset 0 -1px #0009,0 1px 2px #000a,0 6px 14px -8px #000;
+}
+
+/* ---- the monitor while no fresh picture is in ---- */
+#rdLive .rd-stage #rdHold{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:blur(7px) brightness(.42) saturate(1.2)}
+#rdLive .rd-stage #rdHold[hidden]{display:none}
+#rdLive .rd-stage #rdWait:not([hidden]){position:absolute;inset:0;z-index:1;gap:.55em;padding:1em;justify-content:center;background:radial-gradient(62% 46% at 50% 40%,#5b0c1f66,#0a050800 75%)}
+#rdLive .rd-stage #rdWait .rv-emblem{--em:min(148px,38cqh,46%);width:clamp(74px,9.2vw,148px);height:clamp(74px,9.2vw,148px);filter:drop-shadow(0 10px 14px #000c)}
+#rdLive .rd-stage #rdWait b{font:700 clamp(16px,1.2vw,21px)/1.15 RDHead,Oxanium,sans-serif;color:var(--s-ink);text-shadow:0 2px 6px #000}
+#rdLive .rd-stage #rdWait small{max-width:25em;font-size:13px;line-height:1.4;color:#e2d6d2;text-shadow:0 1px 4px #000}
+#rdLive .rd-stage #rdWait .rd-primary{margin-top:.35em}
+#rdLive .rd-stage #rdWait:not([hidden]){container:rvwait/size}
+#rdLive .rd-stage:has(#rdOpening:not([hidden])) #rdWait{padding-bottom:66px}
+#rdLive .rd-stage #rdWait>*{flex:none}
+@container rvwait (max-height:330px){#rdLive .rd-stage #rdWait .rv-emblem{width:86px;height:86px}#rdLive .rd-stage #rdWait small{line-height:1.3}}
+@container rvwait (max-height:250px){#rdLive .rd-stage #rdWait .rv-emblem{width:62px;height:62px}#rdLive .rd-stage #rdWait small{display:none}}
+@container rvwait (max-height:150px){#rdLive .rd-stage #rdWait .rv-emblem{display:none}}
+#rdLive .rd-stage .rd-holdfix{min-height:38px;padding:0 18px;border-radius:9px;border:1px solid #c98a3c;background:var(--s-chrome);box-shadow:var(--s-lip);color:#ffe6b6;font:700 14px/1 RDLabel,'Chakra Petch',sans-serif;cursor:pointer}
+#rdLive .rd-stage .rd-holdfix[hidden]{display:none}
+#rdLive .rd-stage .rd-latelook{position:absolute;left:8px;right:8px;top:54px;z-index:3;display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;border:1px solid #c98a3c;background:#1c0c10f2;color:#ffe9d2;font-size:13px;line-height:1.35}
+#rdLive .rd-stage .rd-latelook[hidden]{display:none}
+#rdLive .rd-stage .rd-latelook span{flex:1;min-width:0}
+#rdLive .rd-stage .rd-latelook button{flex:none;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid #c98a3c;background:var(--s-chrome);color:#ffe6b6;font:700 13px/1 RDLabel,'Chakra Petch',sans-serif;cursor:pointer}
+
+/* ---- the countdown viewers see, on the host's own monitor ---- */
+#rdLive #rdOpening{position:absolute;z-index:3;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:center;gap:9px;white-space:nowrap;min-height:40px;padding:0 6px 0 14px;border-radius:10px;border:1px solid #ff8b97;background:var(--s-enamel);box-shadow:var(--s-lip),0 0 0 3px #0a0508c0;color:#fff;font:700 15px/1 RDLabel,'Chakra Petch',sans-serif;cursor:pointer}
+#rdLive #rdOpening[hidden]{display:none}
+#rdLive #rdOpening i{width:8px;height:8px;border-radius:50%;background:#fff;animation:sBlink 1.6s ease-in-out infinite}
+#rdLive #rdOpening b{font:700 19px/1 RDHead,Oxanium,sans-serif;font-variant-numeric:tabular-nums}
+#rdLive #rdOpening em{font-style:normal;font-size:12px;padding:8px 10px;border-radius:7px;background:#0a0508b3}
+@keyframes sBlink{50%{opacity:.35}}
+#rdLive .rd-lookhere{animation:sLook .8s ease-in-out 3}
+@keyframes sLook{50%{box-shadow:0 0 0 3px #ffd98a,0 0 0 7px #0a0508}}
+
+/* ---- one on and off switch, the same everywhere ---- */
+#rdLive .pp-switch,#rdLive .s-switch{flex:none;position:relative;display:inline-flex;align-items:center;height:30px;min-width:74px;padding:0 11px 0 34px;border-radius:16px;border:1px solid #5b5663;background:linear-gradient(180deg,#0e0d12,#232129);box-shadow:inset 0 2px 5px #000b,0 1px #ffffff1c;color:#cfc6c8;font:700 13px/1 RDLabel,'Chakra Petch',sans-serif;cursor:pointer;margin-left:0}
+#rdLive .pp-switch i,#rdLive .s-switch i{position:absolute;left:4px;top:3px;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 34% 26%,#f4f1f6,#8a8792 46%,#3b3942 78%);box-shadow:0 2px 4px #000c,inset 0 0 0 1px #0006;transition:left .16s,background .16s}
+#rdLive .pp-switch b,#rdLive .s-switch b{font:inherit}
+#rdLive .pp-switch[aria-checked=true],#rdLive .s-switch[aria-checked=true]{padding:0 34px 0 13px;border-color:#ff8c98;background:var(--s-enamel);color:#fff}
+#rdLive .pp-switch[aria-checked=true] i,#rdLive .s-switch[aria-checked=true] i{left:calc(100% - 26px);background:radial-gradient(circle at 34% 26%,#fff7dd,#f2c465 44%,#93591b 80%)}
+#rdLive :is(.pp-switch,.s-switch):is(:hover,:focus-visible){outline:2px solid #ffe2a6;outline-offset:2px}
+#rdLive #rvStudio .sp-group .pp-fx h3 .pp-switch{height:36px;min-width:88px;margin-block:-6px;border-radius:18px;font-size:15px}
+#rdLive #rvStudio .sp-group .pp-fx h3 .pp-switch i{top:6px}
+
+/* ---- a named switch row ---- */
+#rdLive .s-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;min-height:40px;padding:4px 6px 4px 12px;border-radius:10px;border:1px solid #ffffff1a;background:var(--s-chrome);box-shadow:var(--s-lip)}
+#rdLive .s-row span b{display:block;font:700 14px/1.15 RDLabel,'Chakra Petch',sans-serif;color:var(--s-ink)}
+#rdLive .s-row span small{font-size:12px;line-height:1.1;color:var(--s-dim)}
+#rdLive .s-switch:disabled{opacity:.45;cursor:not-allowed}
+
+/* ---- sound effects, four by four ---- */
+#rdLive .mx-audio:has(+ .sg){display:none}
+#rdLive .sg{display:flex;flex-direction:column;gap:10px;min-width:0}
+#rdLive .sg-top{display:flex;gap:8px;align-items:center;min-width:0}
+#rdLive .sg-tabs{display:flex;flex:1;min-width:0;gap:4px;padding:4px;border-radius:11px;background:#08070a;box-shadow:inset 0 2px 5px #000,0 1px #ffffff14}
+#rdLive .sg-tabs button{flex:1;min-width:0;min-height:36px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--s-dim);font:700 14px/1.05 RDLabel,'Chakra Petch',sans-serif;cursor:pointer}
+#rdLive .sg-tabs button[aria-selected=true]{background:var(--s-enamel);color:#fff;box-shadow:var(--s-lip)}
+#rdLive :is(.sg-stop,.sg-close){flex:none;min-height:42px;padding:0 14px;border-radius:10px;border:1px solid #ffffff24;background:var(--s-chrome);box-shadow:var(--s-lip);color:#ffd9d9;font:700 14px/1 RDLabel,'Chakra Petch',sans-serif;cursor:pointer;display:flex;align-items:center;gap:8px}
+#rdLive .sg-stop i{width:10px;height:10px;border-radius:2px;background:#ff5a6e}
+#rdLive .sg-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,minmax(62px,1fr));gap:9px}
+#rdLive .sg-pad{position:relative;overflow:hidden;min-width:0;padding:7px 8px 18px;border-radius:11px;border:1px solid color-mix(in srgb,var(--led) 42%,#2a2730);cursor:pointer;color:var(--s-ink);
+  background:radial-gradient(120% 75% at 50% 118%,color-mix(in srgb,var(--led) 30%,#0000),#0000 72%),var(--s-chrome);box-shadow:var(--s-lip),inset 0 -3px color-mix(in srgb,var(--led) 70%,#000);transition:transform .07s,filter .12s}
+#rdLive .sg-pad span{position:relative;z-index:1;display:block;font:700 clamp(14px,1.05vw,17px)/1.1 RDLabel,'Chakra Petch',sans-serif;text-align:center;text-shadow:0 1px 3px #000;overflow-wrap:normal}
+#rdLive .sg-pad svg{position:absolute;left:10px;right:10px;bottom:7px;width:calc(100% - 20px);height:13px;stroke:var(--led);stroke-width:2;opacity:.55}
+#rdLive .sg-pad:is(:hover,:focus-visible){filter:brightness(1.16);border-color:var(--led)}
+#rdLive .sg-pad:active{transform:translateY(2px)}
+#rdLive .sg-pad:is([aria-pressed=true],[data-playing=true]){border-color:#fff3d0;background:radial-gradient(120% 90% at 50% 110%,color-mix(in srgb,var(--led) 75%,#0000),#0000 78%),var(--s-chrome)}
+#rdLive .sg-pad:is([aria-pressed=true],[data-playing=true]) svg{opacity:1;stroke:#fff}
+#rdLive .sg-pad:disabled{opacity:.5;cursor:not-allowed}
+#rvSoundSheet{position:fixed;z-index:60;right:max(12px,24vw);bottom:112px;width:min(680px,calc(100vw - 24px));max-height:calc(100vh - 130px);overflow:auto;padding:14px;border-radius:16px;border:1px solid #c98a3c;background:linear-gradient(180deg,#231d25,#0d0b10);box-shadow:inset 0 1px #ffe9b866,0 24px 60px #000d}
+#rvSoundSheet[hidden]{display:none}
+
+/* ---- the plain-words card ---- */
+#rvTip{position:fixed;z-index:2147483000;max-width:min(320px,calc(100vw - 16px));padding:11px 14px 12px;border-radius:11px;pointer-events:none;border:1px solid #c98a3c;background:linear-gradient(180deg,#2b2229,#110d13);box-shadow:inset 0 1px #ffe9b85c,0 14px 34px #000d;color:var(--s-ink);font:500 14px/1.4 'Noto Sans',system-ui,sans-serif}
+#rvTip[hidden],#rvTip [hidden]{display:none}
+#rvTip::before{content:"";position:absolute;left:calc(var(--nib,50%) - 6px);width:11px;height:11px;transform:rotate(45deg);border:1px solid #c98a3c}
+#rvTip[data-side=below]::before{top:-6.5px;border-right:0;border-bottom:0;background:#2b2229}
+#rvTip[data-side=above]::before{bottom:-6.5px;border-left:0;border-top:0;background:#110d13}
+#rvTip b{display:block;margin-bottom:3px;font:700 15px/1.2 RDHead,Oxanium,sans-serif;color:#ffdc9a}
+#rvTip p{margin:0}
+#rvTip em{display:block;margin-top:6px;padding-top:6px;border-top:1px solid #ffffff1f;font-style:normal;color:#ffb1b6}
+#rvTip p[hidden]+em{margin-top:0;padding-top:0;border:0}
+
+/* ---- longer plain names need two columns, not broken words ---- */
+#rdLive [data-tray=camera] .mx-travel>div{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+#rdLive [data-tray=camera] .mx-travel button span{overflow-wrap:normal;word-break:normal}
+
+/* ---- first-run tour ---- */
+#rvTour{position:fixed;inset:0;z-index:2147482000;background:#05030700}
+#rvTour[data-first=yes]{background:#050307c9}
+#rvTour .tour-ring{position:fixed;border-radius:14px;border:2px solid #f0c06a;box-shadow:0 0 0 9999px #050307b8,inset 0 0 0 1px #0009,0 0 0 5px #0a0508;transition:left .28s,top .28s,width .28s,height .28s}
+#rvTour .tour-ring[hidden]{display:none}
+#rvTour .tour-card{position:fixed;left:0;top:0;width:min(400px,calc(100vw - 24px));box-sizing:border-box;padding:18px 20px 16px;border-radius:16px;border:1px solid #c98a3c;background:radial-gradient(90% 60% at 50% 0,#5b0c1f8c,#0000),linear-gradient(180deg,#271f27,#0d0a10);box-shadow:inset 0 1px #ffe9b880,0 26px 70px #000;color:var(--s-ink);transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+#rvTour .tour-mark{display:none;justify-content:center;margin:2px 0 10px}
+#rvTour[data-first=yes] .tour-mark{display:flex}
+#rvTour[data-first=yes] :is(h2,p){text-align:center}
+#rvTour h2{margin:0 0 6px;font:700 22px/1.15 RDHead,Oxanium,sans-serif;color:#ffdc9a}
+#rvTour p{margin:0;font:500 16px/1.45 'Noto Sans',system-ui,sans-serif;color:#f3e8e3}
+#rvTour footer{display:flex;align-items:center;gap:8px;margin-top:16px}
+#rvTour .tour-dots{display:flex;gap:6px;margin:0 auto}
+#rvTour .tour-dots i{width:8px;height:8px;border-radius:50%;background:#5c4c50}
+#rvTour .tour-dots i[data-on]{background:var(--s-gold)}
+#rvTour button{min-height:42px;padding:0 16px;border-radius:10px;border:1px solid #ffffff2b;background:var(--s-chrome);box-shadow:var(--s-lip);color:#f3e8e3;font:700 15px/1 RDLabel,'Chakra Petch',sans-serif;cursor:pointer}
+#rvTour button[hidden]{display:none}
+#rvTour button[data-tour=next]{border-color:#ff8b97;background:var(--s-enamel);color:#fff}
+#rvTour button:focus-visible{outline:2px solid #ffe2a6;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){#rvTour *{transition:none!important}}
+
+/* ---- the face scan (js/v9/rv27-fit.js + scan-look.js) ---- */
+dialog#rvFitGuide{--s-ink:#fff6ee;width:min(1040px,96vw);border:1px solid #b9803a;border-radius:20px;background:radial-gradient(70% 60% at 22% 30%,#3c0a19,#0000 78%),linear-gradient(180deg,#1d161d,#0b090d);box-shadow:inset 0 1px #ffe9b880,0 36px 100px #000e;scrollbar-width:thin;scrollbar-color:#c98a3c #15121a}
+dialog#rvFitGuide::backdrop{background:#050307e6}
+dialog#rvFitGuide header{padding:16px 24px;background:linear-gradient(180deg,#2c1119,#170c12);border-bottom:1px solid #7e4815}
+dialog#rvFitGuide h2{font:700 21px/1.2 RDHead,Oxanium,"DK Chakra Petch",sans-serif;color:var(--s-ink)}
+dialog#rvFitGuide header b{color:#f4c878;letter-spacing:.02em;text-transform:none;font:700 16px/1 RDLabel,"DK Chakra Petch",sans-serif}
+dialog#rvFitGuide .fitBody{grid-template-columns:1.18fr 1fr;gap:30px;padding:24px}
+dialog#rvFitGuide .fitView{--fv:clamp(300px,58vh,540px);height:var(--fv);border:0;border-radius:16px;background:#0a0508;box-shadow:0 0 0 1px #ffe2a1,0 0 0 4px #7e4815,0 0 0 5px #f0c06a99,0 0 0 9px #141016,0 22px 44px -10px #000}
+dialog#rvFitGuide .fitView:before{display:none}
+dialog#rvFitGuide .fitView:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 60px #000b,inset 0 2px 0 #ffffff1f;background:linear-gradient(115deg,#ffffff12,#0000 24%)}
+dialog#rvFitGuide .fitWait{position:absolute;inset:0;padding-bottom:40px;display:none;place-items:center;pointer-events:none}
+dialog#rvFitGuide .fitWait .rv-emblem{--em:min(46%,220px);width:min(220px,60%,calc(var(--fv) - 78px));height:auto;aspect-ratio:1;filter:drop-shadow(0 16px 18px #000c)}
+dialog#rvFitGuide:is([data-phase=warm],[data-phase=connect]) .fitWait{display:grid}
+dialog#rvFitGuide .fitTag{z-index:1;border-color:#ffffff24;background:#0d0a0ee0;letter-spacing:0;text-transform:none;font:600 12.5px/1 "Noto Sans","Segoe UI",sans-serif}
+dialog#rvFitGuide .fitSource{z-index:1;background:#0d0a0ee0;font:600 13px/1.2 "Noto Sans","Segoe UI",sans-serif;color:#f3e6df}
+dialog#rvFitGuide .fitSteps{gap:0;margin-bottom:26px;flex-wrap:nowrap}
+dialog#rvFitGuide .fitSteps li{position:relative;flex:1;flex-direction:column;gap:8px;font:700 14px/1.1 RDLabel,"DK Chakra Petch",sans-serif;color:#a99c99;text-align:center}
+dialog#rvFitGuide .fitSteps li:not(:first-child):before{content:"";position:absolute;right:calc(50% + 22px);left:calc(-50% + 22px);top:18px;height:3px;border-radius:2px;background:#3b3036}
+dialog#rvFitGuide .fitSteps li:not([data-state=upcoming]):not(:first-child):before{background:linear-gradient(90deg,#a9641f,#ffe2a1)}
+dialog#rvFitGuide .fitSteps i{width:38px;height:38px;border:1px solid #5b5058;background:linear-gradient(180deg,#34323b,#15131a);box-shadow:inset 0 1px #ffffff2e,0 4px 8px #0009;color:#c3b6b4;font:700 17px/1 RDHead,Oxanium,sans-serif;font-style:normal}
+dialog#rvFitGuide .fitSteps [data-state=current]{color:#fff}
+dialog#rvFitGuide .fitSteps [data-state=current] i{border:2px solid #ffdc9a;background:linear-gradient(180deg,#ff4c62,#d3143a 45%,#8f0b26);box-shadow:0 0 0 3px #0a0508,0 0 0 4px #a9641f,0 6px 12px #000a}
+dialog#rvFitGuide .fitSteps [data-state=done] i{border-color:#fff0c4;background:linear-gradient(180deg,#ffe9b8,#d99a3c 50%,#93591b);color:#2b1206}
+dialog#rvFitGuide h3{font:700 clamp(27px,2.9vw,38px)/1.06 RDHead,Oxanium,"DK Chakra Petch",sans-serif;letter-spacing:0;color:var(--s-ink);text-wrap:balance}
+dialog#rvFitGuide p{font:500 16.5px/1.5 "Noto Sans","Segoe UI",sans-serif;color:#eaded8;margin:12px 0 22px}
+dialog#rvFitGuide .fitWide{align-items:flex-end}
+dialog#rvFitGuide #rvFitTip{font:600 15px/1.35 "Noto Sans","Segoe UI",sans-serif;color:#ffd88f}
+dialog#rvFitGuide #rvFitPct{font:700 30px/1 RDHead,Oxanium,sans-serif;color:#fff;font-variant-numeric:tabular-nums}
+dialog#rvFitGuide .fitMeter{height:16px;margin:10px 0 22px;padding:3px;border-radius:9px;background:#060507;box-shadow:inset 0 2px 5px #000,0 1px #ffffff1f,0 0 0 1px #7e4815}
+dialog#rvFitGuide .fitMeter div{border-radius:6px;background:linear-gradient(180deg,#ffffff80,#0000 42%),linear-gradient(90deg,#8f0b26,#e01f40 60%,#ffcf7a);transition:width .12s linear}
+dialog#rvFitGuide .fitRule{font:500 13.5px/1.45 "Noto Sans","Segoe UI",sans-serif;color:#b8aaa7}
+dialog#rvFitGuide #rvFitFloor:not([hidden]){margin-bottom:14px}
+dialog#rvFitGuide .fitCard{border-color:#8a5a22;background:linear-gradient(180deg,#241a20,#120e14);box-shadow:inset 0 1px #ffffff1f,0 10px 24px -14px #000}
+dialog#rvFitGuide .fitCard>b{letter-spacing:0;text-transform:none;font:700 16px/1.2 RDHead,Oxanium,sans-serif}
+dialog#rvFitGuide .fitCard>b:before{box-shadow:none}
+dialog#rvFitGuide .fitCard dt{letter-spacing:0;text-transform:none;font:700 14px/1.3 RDLabel,"DK Chakra Petch",sans-serif}
+dialog#rvFitGuide .fitCard dd{font:500 14px/1.3 "Noto Sans","Segoe UI",sans-serif}
+dialog#rvFitGuide footer{padding:14px 24px;background:#100c11;border-top:1px solid #4e3524}
+dialog#rvFitGuide button:where(:not(#rvFitExit)){min-height:44px;padding:0 20px;border-radius:10px;border:1px solid #ffffff2b;background:linear-gradient(180deg,#34323b,#1c1b22 46%,#121117 54%,#1b1a21);box-shadow:inset 0 1px #ffffff2e,0 6px 14px -8px #000;font:700 16px/1 RDLabel,"DK Chakra Petch",sans-serif}
+dialog#rvFitGuide #rvFitNext{min-width:170px;border-color:#ff8b97;background:linear-gradient(180deg,#ff4c62 0,#d3143a 42%,#8f0b26 56%,#b01232);color:#fff}
+@media(max-width:760px){dialog#rvFitGuide .fitBody{grid-template-columns:1fr;gap:20px;padding:16px}dialog#rvFitGuide .fitView{--fv:max(210px,36vh)}dialog#rvFitGuide .fitSteps{margin-bottom:16px}}
+@media(max-height:640px) and (min-width:761px){dialog#rvFitGuide .fitView{--fv:max(200px,46vh)}dialog#rvFitGuide .fitSteps{margin-bottom:14px}dialog#rvFitGuide p{margin:8px 0 12px}dialog#rvFitGuide .fitBody{padding:16px 20px}}
+
+/* ---- the two large private previews show the same turning emblem while they wait for a picture ---- */
+@keyframes sGearX{to{background-position-x:114.2857%}}
+@keyframes sGearY{to{background-position-y:125%}}
+:is(#rvSimWait,#rvMaskWait):not([hidden])::before{content:"";display:block;width:min(56%,190px);aspect-ratio:1;margin:0 auto 14px;background:url("../../assets/host28/Gear-Atom.webp") 0 0/800% 500%;filter:drop-shadow(0 10px 12px #000c);animation:sGearX .4s steps(8) infinite,sGearY 2s steps(5) infinite}
+@media(prefers-reduced-motion:reduce){:is(#rvSimWait,#rvMaskWait)::before{animation:none!important}}
+
+/* ---- one finish for the whole desk ----
+   Same places, same names. One title, one caption, one panel. A lit dot means a state, so titles no longer carry one. */
+#rdLive.rd-refined:not(.rd-sections) :is(h2,.sp-head b,.bk-sec h3,.pp-group h3),#rdLive #rvStudio .sp-group :is(h2,h3),#rdLive .rd-dance .pp-face h3{font-family:RDHead,Oxanium,"Segoe UI",sans-serif;letter-spacing:0;text-transform:none;color:var(--s-ink)}
+#rdLive.rd-refined:not(.rd-sections) h2{font-size:1.06em}
+#rdLive.rd-refined:not(.rd-sections) .sp-head b{font-size:18px}
+#rdLive #rvStudio .sp-group :is(h2,h3){font-size:17px}
+#rdLive.rd-refined:not(.rd-sections) :is(.bk-sec,.pp-group) h3 small,#rdLive.rd-refined:not(.rd-sections) .sp-head small,#rdLive #rvStudio .sp-group :is(h2,h3) small,#rdLive #rvStudio .sp-dance .rd-dance h2::after{font:500 13px/1.2 "Noto Sans","Segoe UI",sans-serif;letter-spacing:0;text-transform:none;color:var(--s-dim)}
+#rdLive #rvStudio .sp-dance .rd-dance h2::after{content:"Press again to stop"}
+#rdLive #rvStudio .sp-worlds .rd-place>span small{font:600 12.5px/1.25 "Noto Sans","Segoe UI",sans-serif;letter-spacing:0;text-transform:none;color:#f3dcc0}
+#rdLive.rd-refined:not(.rd-sections) :is(.rd-tile>h2,[data-bankbody] h2)::before{content:none}
+#rdLive.rd-refined:not(.rd-sections) .mx-performance .mx-tabs button::before{content:none}
+#rdLive.rd-refined:not(.rd-sections) .mx-performance .mx-tabs button:not([aria-pressed=true]){box-shadow:inset 0 -2px color-mix(in srgb,var(--tick,#8b90a3) 75%,#0000)}
+#rdLive.rd-refined:not(.rd-sections) :is(.mx-knob,.mx-channel)>span,#rdLive .mx-layout::before,#rdLive.rd-refined:not(.rd-sections) :is(.bk-favs>b,.bk-grid>em,.bk-range span,.bk-field span,.bk-step span,.bk-read span,.bk-big),#rdLive .mx-care :is(.mx-readings,.mx-trace,.mx-fault) span{letter-spacing:0;text-transform:none}
+#rdLive.rd-refined:not(.rd-sections) :is(.mx-knob,.mx-channel)>span{font-size:.94em;color:#e6dcd8}
+#rdLive #rvStudio .sp-group{border-color:#3d3843;background:linear-gradient(180deg,#28252d,#141218 62%);box-shadow:inset 0 1px #ffffff29,0 1px #000,0 12px 26px -16px #000}
+#rdLive #rvStudio .sp-group::before{content:none}
+#rdLive .id-show summary,#rdLive .id-show summary :is(b,span){letter-spacing:0;text-transform:none}
+/* engraved gold marks the three fixed parts of the desk: the bar on top, the deck below, the picture viewers see */
+#rdLive.rd-refined:not(.rd-sections)>.rd-main{border-bottom:1px solid #8a5a22;box-shadow:inset 0 -1px #1b0d04,0 1px #ffe2a12e,0 10px 20px -14px #000}
+#rdLive.rd-refined:not(.rd-sections)>.rd-bottom{border-color:#8a5a22;box-shadow:inset 0 1px #ffe2a14d,0 16px 30px -20px #000}
+#rdLive.rd-refined:not(.rd-sections) .rd-monitor .rd-stage{box-shadow:0 0 0 1px #0a0508,0 0 0 2px #e0a549,0 0 0 4px #5a3510,0 0 0 5px #f0c06a80,0 14px 30px -12px #000}
+/* the automatic strip and the six show keys: sentence case, 12px or more, key hints inside the key */
+#rdLive .rd-bottom #rvDirector :is(.dr-run b,.dr-run small,.dr-energy button,.dr-skip,.dr-allowbtn,.dr-allow>b,.dr-spice button,.dr-lock){letter-spacing:0;text-transform:none}
+#rdLive .rd-bottom #rvDirector .dr-run b{font-size:14.5px}
+#rdLive .rd-bottom #rvDirector .dr-run b::after{content:" auto moments"}      /* the key reads as a whole phrase: Pause auto moments, Start auto moments */
+@media(max-width:1250px){#rdLive .rd-bottom #rvDirector .dr-run b::after{content:" auto"}}
+#rdLive .rd-bottom #rvDirector .dr-run small{font-size:12px}
+#rdLive .rd-bottom #rvDirector :is(.dr-energy button,.dr-skip,.dr-allowbtn){font-size:13px}
+#rdLive .rd-bottom #rvDirector .dr-live :is(b,span){font-size:12.5px}
+#rdLive[data-studio=on] .rd-bottom>.bk-cues .bk-cue{min-height:46px;padding:5px 12px 4px;gap:4px;justify-content:center}
+#rdLive .bk-cue kbd{font:600 11.5px/1 "Noto Sans","Segoe UI",sans-serif;letter-spacing:0;color:#ffffffd0}
+/* the setup reminder: whole words, no clipped lamp */
+#rdLive.rd-31:not(.rd-sections) .rd-nudge [data-nudge=open][data-n]{padding:0 9px 0 11px}
+@media(max-width:1700px){#rdLive.rd-31:not(.rd-sections) .rd-nudge [data-nudge=open][data-n]:after{content:"Setup: " attr(data-n) " left";font-size:13px}}
+
+/* ---- fewer keys at once: under the picture, Mochi, Worlds and Effects only repeated keys already on the Performance page.
+   Review keeps them, where they are the quick way over. ---- */
+#rdLive[data-page=perform][data-layout=studio] .rd-monitor .rvb-quick{display:none}
+
+/* ---- small repairs of crowded spots: nothing cut off, nothing touching ---- */
+#rdLive[data-studio=on] .sp-extra h2 small{display:none}
+#rdLive[data-studio=on] .sp-extra :is(.rd-beat,.rd-magic){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;margin:0!important}
+#rdLive[data-studio=on] .sp-extra :is(.rd-beat,.rd-magic) button{min-width:0;padding-inline:8px}
+#rdLive .rd-magic [data-magic]{border:1px solid #ffffff2b!important;border-radius:11px!important;background:var(--s-chrome)!important;box-shadow:var(--s-lip)!important;color:var(--s-ink)!important;font:700 14px/1.15 RDLabel,'Chakra Petch',sans-serif!important}
+#rdLive .rd-magic [data-magic=auto][aria-pressed=true]{border-color:#ff8c98!important;background:var(--s-enamel)!important}
+#rdLive.rd-refined:not(.rd-sections) .mx-center [data-snap-view=mirror]{gap:.4em}
+#rdLive.rd-refined:not(.rd-sections) .mx-center [data-snap-view=mirror] b{letter-spacing:0;font-size:12px;flex:none}
+#rdLive[data-more=open] .mx-center [data-snap-view=mirror] svg{display:none}
+#rdLive .rd-person button[data-locked]{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:8px;text-align:center}
+#rdLive .rd-person button[data-locked] img{width:24px;max-height:24px}
+#rdLive .rd-person button[data-locked] span{align-items:center}
+#rdLive .mx-care .mx-hz-meter small{width:max-content;max-width:4.6em;white-space:normal;line-height:1;text-align:center}
+#rdLive #rdVoiceSlot :is(span,b,small,.rd-voice-title){letter-spacing:0;text-transform:none}
+
+/* ---- words on the performance board stay 12px or more on the glass, whatever size the board is fitted to ---- */
+#rdLive #rvStudio .pp-name,#rdLive #rvStudio .sp-dance .rd-pads>.rd-pad span,#rdLive #rvStudio .sp-dance .rd-pads>[data-do=dance-stop],#rdLive #rvStudio .sp-worlds .rd-place>span,#rdLive #rvStudio .sp-worlds .pp-take :is(button,select),#rdLive #rvStudio .rb-open b{font-size:max(14px,calc(12.6px/var(--k,1)))}
+#rdLive #rvStudio :is(#rdDanceStatus,.pp-pickup,.pp-route,.rb-brief),#rdLive #rvStudio .sp-worlds .rd-place>span small,#rdLive #rvStudio .sp-group h2 .rd-flat,#rdLive #rvStudio .sp-dance .rd-dance h2::after{font-size:max(12px,calc(12px/var(--k,1)));letter-spacing:0;text-transform:none}
+#rdLive #rvStudio .pp-sec{font-size:max(11.5px,calc(12px/var(--k,1)))}
+#rdLive #rvStudio .sp-group .pp-fx h3 .pp-switch{font-size:max(15px,calc(12.5px/var(--k,1)))}
+#rdLive #rvStudio .sp-dance .rd-pad>i{display:none}
+#rdLive #rvStudio .pp-art text{display:none}
+#rdLive #rvStudio .sp-dance .rd-pads>.rd-pad svg{width:30%;right:2%}
+#rdLive #rvStudio .sp-dance .rd-pad:not([aria-pressed=true])::before{display:none}
+#rdLive #rvStudio .sp-dance .rd-pad::before{left:.8em}
+#rdLive .rd-monitor .pp-score b::before{content:'Hype ';color:#a8a6b2;font-weight:600;letter-spacing:0;text-transform:none}
+#rdLive .rd-monitor .pp-score span:last-child::after{content:' score'}
+/* one plain switch: while it is off, the readout beside it has nothing to add and only said "Off" a second time */
+#rdLive .pp-fx:has(.pp-switch[aria-checked=false]) .pp-signal{visibility:hidden}
+#rdLive #rvStudio .sp-more :is(button,[data-sp-open=all]){flex:1 0 auto;padding:0 4px;font-size:max(12.5px,calc(12px/var(--k,1)));letter-spacing:-.01em}
+#rdLive #rvStudio .sp-more button span{overflow:visible}
+/* a tall, narrow board (review-board.js sets data-narrow) has 883 of its own pixels for this row, and it needed 925 */
+#rdLive #rvBoard3[data-narrow] #rvStudio .sp-more{gap:3px}
+#rdLive #rvBoard3[data-narrow] #rvStudio .sp-more :is(button,[data-sp-open=all]){padding:0 2px}
+#rdLive #rvStudio .sp-group :is(h2,h3){font-size:max(17px,calc(13.5px/var(--k,1)))}
+#rdLive #rvStudio .sp-group .pp-fx h3 .pp-signal{font-size:max(16px,calc(12px/var(--k,1)))}
+#rdLive .rd-monitor #rdSoundOn small,#rdLive[data-page] .rd-monitor :is(.rvb-meter,.pp-score){font-size:12px;letter-spacing:0}
+#rdLive .rvb-meter span{text-transform:lowercase}
+#rdLive .rvb-meter span::first-letter{text-transform:uppercase}
+#rdLive .rd-monitor .pp-score b{letter-spacing:0}
+#rdLive #rdSongStatus{font-size:12px;letter-spacing:0;text-transform:none}
+#rdLive .bk-cue kbd{font-size:12px}
+#rdLive .bk-cue>:is(b,span){font-size:max(13px,1em)}
+/* the same floor for the small print around the pages */
+#rdLive .rd-main :is(.bk-helpkey b,.rd-chip,#rdSoundOn b,[data-do=advanced] span),#rdLive .rd-monitor .mx-lamps span b,#rdLive .rd-bottom .rvn-strip button,#rdLive .mx-care :is(.mx-readings span,.mx-trace span,.mx-trace b,.mx-fault span,.mx-feed small,.rd-stats span,.mx-hz-meter small,.mx-send b){font-size:max(12px,.86em)}
+@media(max-width:1430px){
+ #rdLive .mx-lamps span b{display:block}
+ #rdLive .rd-monitor .mx-lamps,#rdLive[data-page=review] .rd-monitor .mx-lamps{grid-template-columns:minmax(0,.89fr) minmax(0,1.02fr) minmax(0,1.1fr)}
+}
+/* Setup, Troubleshoot and Settings fill the desk instead of stopping short above the deck */
+#rdLive:is([data-page=setup],[data-page=repair],[data-page=settings]) .rd-book{grid-template-rows:minmax(0,1fr)}
+#rdLive.rd-31 .mx-care .id-show{margin-block:0}
+
+/* ---- a small window keeps readable controls and scrolls both ways, instead of squeezing them ----
+   The desk never gets narrower than 1080 or shorter than 690 (beside the picture window a 1536 wide screen leaves it 1088); the bar on top and the deck at the bottom stay in sight.
+   Between 761 and 995 wide it used to change into a second layout; now it is the same desk everywhere.
+   Below 760 wide the desk already stacks into one column (control-room.css) and scrolls down. */
+@media(min-width:761px) and (max-width:1079px),(min-width:761px) and (max-height:689px){
+ #rdLive{overflow:auto;grid-template-columns:minmax(1080px,1fr);grid-template-rows:52px minmax(560px,1fr) 58px;padding-inline:0;scrollbar-width:auto;scrollbar-color:#c98a3c #15121a;overscroll-behavior:contain}
+ #rdLive>.rd-main{position:sticky;top:0;z-index:20;margin-inline:0;overflow:visible}
+ #rdLive>.rd-bottom{position:sticky;bottom:0;z-index:20}
+ #rdLive>*{margin-inline:var(--gap)}
+ #rdLive>.rd-main{margin-inline:0}
+ #rdLive .s-row span b{white-space:nowrap;font-size:13px}
+ #rdLive>.rd-main nav button{font-size:13.5px}
+ #rdLive .s-switch{min-width:66px;padding-right:8px}
+}
+@media(min-width:761px) and (max-width:995px){
+ #rdLive .rd-main .mx-layout{display:flex}
+ #rdLive #rdLink{display:inline-flex}
+ #rdLive .rd-bottom #rvDirector .dr-energy{display:grid}
+ #rdLive .rd-bottom #rvDirector .dr-run span{display:block}
+ #rdLive .rd-bottom #rvDirector .dr-run{grid-template-columns:24px auto;gap:7px;padding:0 12px 0 7px}
+}
+@media(max-width:760px){#rdLive .rd-main{scrollbar-width:thin;scrollbar-color:#c98a3c #15121a}}
+/* a tight line cut the tails of g, p and y off the larger letters: "Test guest" read "Test quest" */
+#rdLive #rvStudio .pp-name{padding-block:.2em;margin-block:-.2em}
+/* a mask's whole name fits beside its picture ("Scarecrow" lost its last letter); a narrow box shows one mask to a row */
+#rdLive .mx-masks{grid-template-columns:repeat(auto-fill,minmax(max(104px,calc(50% - .45em)),1fr))}
+#rdLive .mx-masks button{font-size:max(12px,.86em);padding-inline:37% 2px}
+#rdLive .mx-masks button img{width:37%}
+/* the Worlds tray: the name of the world was cut to a few letters, and its captions were 8 to 11 px */
+#rdLive .wp{container:wp/inline-size}
+#rdLive .wp-nowtext :is(b,em){white-space:normal;overflow:visible}
+#rdLive .wp-nowtext small{font-size:12px;letter-spacing:.04em}
+#rdLive .wp :is(.wp-nowtext em,.wp-note){font-size:max(12px,.8em)}
+#rdLive .wp-quick .wp-tile>button{font-size:max(12.5px,.86em)}
+#rdLive .wp-tile>button span small{font-size:12px;letter-spacing:.03em}
+#rdLive .wp-tile>button :is(em,u){font-size:12px;letter-spacing:.02em}
+@container wp (max-width:330px){
+ #rdLive .wp-now{grid-template-columns:64px 1fr}
+ #rdLive .wp-open{grid-column:1/-1}
+}
+/* ---- More controls in a small window: two columns, so the mixer and the reasons on the keys keep their room ----
+   Three columns left the middle one 260 px: its three knobs were drawn on top of each other. */
+#rdLive[data-studio=on] .sp-head b{flex:none}
+@media(min-width:761px) and (max-width:1340px){
+ #rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck{grid-template-columns:minmax(0,290px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+ #rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck>.rd-board{grid-column:2;grid-row:2/4}
+ #rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck>.sp-extra{grid-column:1;grid-row:3}
+ #rdLive[data-studio=on] .sp-head small{display:none}
+ #rdLive .rd-monitor .mx-lamps span i{display:none}
+ #rdLive .rd-venue h2 [data-do=lights]{max-width:78%}
+}
+/* ---- a smaller window never means smaller letters ----
+   The desk's own size falls to 12px on a laptop, and labels are a part of it, so they ended at 8 to 11px.
+   More controls and the setup pages keep the size of a 1366 wide desk, All worlds that of a 1536 one, and no label goes under 12px. */
+#rdLive[data-page=perform][data-layout=studio][data-more=open] .rd-deck{font-size:max(13px,1em)}
+#rdLive .wp-drawer{font-size:max(14.7px,1em)}
+#rdLive[data-more=open] .rd-deck .mx-performance .mx-tabs button{font-size:max(12px,.96em)}
+#rdLive[data-more=open] .rd-deck .mx-picker .mx-tabs button{font-size:max(12px,.91em)}
+#rdLive[data-more=open] .rd-deck :is(.mx-center button,.mx-extra button,.mx-travel [data-more]){font-size:max(12px,.89em)}
+#rdLive[data-more=open] .rd-deck :is(.mx-cut button,[data-quiet],.wp-open b){font-size:max(12px,.84em)}
+#rdLive[data-more=open] .rd-deck :is(.rd-person-row button,.rd-queue .rd-wide,.mx-sound,.wp-auto){font-size:max(12px,.92em)}
+#rdLive[data-more=open] .rd-deck .mx-cut{gap:3px}
+#rdLive[data-more=open] .rd-deck .mx-cut button{padding-inline:0}
+#rdLive .mx-care{font-size:max(12.9px,1em)}
+#rdLive .rd-person button small{font-size:max(12px,.66em)}
+#rdLive.rd-refined:not(.rd-sections) .rd-person button[data-locked] small{font-size:12px}
+#rdLive .wp-drawer :is(.wp-legend,.wp-note){font-size:max(12px,.8em)}
+#rdLive :is(.wp-group,details.wp-group>summary) h3 small{font-size:max(12px,.9em)}
+@media(max-width:1090px){#rdLive.rd-31>.rd-main nav button{font-size:12.5px}}
+/* six sound keys in a row need 606px for "Applause"; with less they stand three to a row */
+#rdLive[data-layout=studio][data-more=open] .rd-deck .mx-fast{container:fast/inline-size}
+@container fast (max-width:606px){#rdLive .rd-deck .mx-fast .mx-sampler{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* All worlds: the tick stood on the kind of music and on long names, and Close dropped to a line of its own */
+#rdLive .wp-drawer>header{position:relative;padding-right:112px}
+#rdLive .wp-drawer .wp-close{position:absolute;right:12px;top:9px;margin:0}
+#rdLive .wp-drawer .wp-tile>button{height:clamp(62px,7.1vh,84px)}
+#rdLive .wp-drawer .wp-tile>button span{line-height:1.14}
+#rdLive .wp-drawer .wp-tile:has(.wp-tick)>button span small{position:absolute;left:33px;top:9px}
+/* a very narrow monitor (Setup on a laptop): the word stands above its state, so "Waiting" is never cut */
+#rdLive .rd-monitor .mx-lamps{container:lamps/inline-size;width:100%}
+@container lamps (max-width:266px){#rdLive .rd-monitor .mx-lamps span{flex-direction:column;align-items:flex-start;gap:0;line-height:1.2}}
+/* the older board behind All controls: its first row starts beside the way back, not under it */
+#rdBack:not([data-stranded=true]){top:5px;padding:8px 18px}
+body:has(>#rdBack:not([hidden],[data-stranded=true])) #shTab .sh-top{padding-left:176px}

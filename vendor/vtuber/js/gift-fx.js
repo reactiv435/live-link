@@ -140,11 +140,15 @@
       const need = name === 'chip' ? 2 : T.n;
       return air(t) + need <= MAX_AIR;
     }
-    /** what is waiting starts as soon as it may (the biggest first) */
+    const ORDER = ['shatter', 'grow', 'barrage', 'chip'], AGED = 20;
+    /** a bigger gift waits only for room in the air (its rest is over): smaller waves let the air clear for it */
+    const needsRoom = (name, t) => !!waiting[name] && t - lastWave[name] >= TIER[name].rest && !(TIER[name].finale >= 2 && t < finaleFreeAt);
+    const held = (name, t) => ORDER.slice(0, ORDER.indexOf(name)).some((k) => needsRoom(k, t));
+    /** what is waiting starts as soon as it may (the biggest first; one that has waited AGED seconds is not held back any more) */
     function drain(t) {
-      for (const name of ['shatter', 'grow', 'barrage', 'chip']) {
+      for (const name of ORDER) {
         const w = waiting[name];
-        if (w && free(name, t)) { waiting[name] = null; wave(name, t, w.count); }
+        if (w && (t - w.at >= AGED || !held(name, t)) && free(name, t)) { waiting[name] = null; wave(name, t, w.count); }
       }
     }
     const pick = (ev) => {
@@ -165,7 +169,7 @@
         const row = pick(ev), name = row && TIER[row.effect] ? row.effect : null;
         if (!name) { stats.ignored++; return false; }
         const count = clamp(Number(ev.count) || 1, 1, 9999);
-        if (!waiting[name] && free(name, t)) { wave(name, t, count); stats.fired++; return 'now'; }
+        if (!waiting[name] && !held(name, t) && free(name, t)) { wave(name, t, count); stats.fired++; return 'now'; }
         if (waiting[name]) { waiting[name].count = Math.min(8, waiting[name].count + count); stats.merged++; return 'merged'; }
         waiting[name] = { count: Math.min(8, count), at: t }; stats.queued++; return 'queued';
       }

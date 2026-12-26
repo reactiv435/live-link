@@ -31,10 +31,35 @@
 //     only counts as LIVE once real LIVE data arrives; otherwise it is "not live", checked less and less often.
 const EventEmitter = require('events');
 const crypto = require('crypto');
+const { isPreviewSignal } = require('./mochi-attendance');
 const { usableTotal } = require('./batcher');
 const { pickAvatar, cleanUid, TIKTOK_PICTURE_HOSTS, PictureStats } = require('./pictures');
 
 const validId = (v) => v !== undefined && v !== null && String(v) !== '' && String(v) !== '0';
+// TikTok identifiers routinely exceed Number.MAX_SAFE_INTEGER. Prefer the
+// original decimal string. Never turn a rounded number or display name into
+// a website identity or a second room's attendance key.
+const roomFields = s => [s?.roomIdStr, s?.room_id_str, s?.roomId, s?.room_id];
+const exactRoom = s => roomFields(s).map(cleanUid).find(Boolean) || null;
+// The socket is scoped to one room. A missing protobuf field is normal, a
+// conflicting ID is not. A rounded number cannot establish that scope.
+const agreesWithRoom = (s, id) => {
+  const fields = roomFields(s);
+  // Some decoders expose both a rounded numeric alias and the original
+  // string. Only a matching string on this record can disambiguate it.
+  return fields.every(value => !validId(value) || cleanUid(value) === id ||
+    (Number.isInteger(value) && !Number.isSafeInteger(value) && fields.includes(id)));
+};
+const ownerHandle = u => String(u?.unique_id || u?.uniqueId || u?.display_id || u?.displayId || '')
+  .trim().replace(/^@/, '').toLowerCase();
+const actorId = v => typeof v === 'string' && cleanUid(v) === v ? v : null;
+const actorFields = u => [u?.userIdStr,u?.user_id_str,u?.idStr,u?.id_str,u?.userId,u?.user_id,u?.id];
+function viewerId(u) {
+  // A nickname, user handle or rounded JS number is never a candidate.
+  // Skip ambiguous envelopes rather than crediting either of two people.
+  const ids = actorFields(u).map(actorId).filter(Boolean);
+  return ids.length && ids.every(id => id === ids[0]) ? ids[0] : null;
+}
 const sha = (x) => crypto.createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 24);
 // Cut a string to at most n UTF-16 units WITHOUT splitting an emoji: a lone surrogate makes the site's database
 // reject the whole push. Control characters are dropped too.
@@ -56,6 +81,7 @@ const CONNECTING_TIMEOUT_MS = 90000;
 const SILENT_SOCKET_MS = 120000;
 const FORCED_RECONNECT_GAP_MS = 300000;
 const WATCHDOG_EVERY_MS = 5000;
+const QUICK_BACK_MS = 3000, QUICK_GAP_MS = 5 * 60000;   // Dec 25: a LIVE that was healthy for a minute and drops: one try after 3 s, at most once in 5 min; then as ever
 const STABLE_MS = 60000;               // connected this long = healthy: the error backoff starts over
 const UNSTABLE_DROP_MAX_MS = 40000;    // a room that keeps dropping right after connecting: back off, but not for long
 const ENDED_ROOM_MS = 15 * 60000;      // how long TikTok may still offer a LIVE's room after it ended
@@ -75,6 +101,13 @@ const LOOKUP_KEY = 'tiktokLookupFail', CACHE_KEY = 'tiktokRoomCache', MANUAL_KEY
 //   not_found = TikTok's API says the account doesn't exist (wrong or changed username, banned account);
 //   offline   = the account exists but has no LIVE room right now (it simply isn't LIVE);
 //   blocked   = captcha / blocked page / HTTP 403-429 / timeouts: TikTok is refusing lookups from this network.
+// No internet on this computer: every source failed before it reached a server. That is not TikTok refusing.
+const NO_NET = /ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EADDRNOTAVAIL/i;
+const NO_NET_RETRY_MS = 10000;
+function noInternet(e) {
+  const subs = (e && e.config && Array.isArray(e.config.requestErrs)) ? e.config.requestErrs : [];
+  return (subs.length ? subs : [e]).every((x) => NO_NET.test(`${(x && x.code) || ''} ${(x && x.message) || x}`));
+}
 function classifyLookup(e) {
   const subs = (e && e.config && Array.isArray(e.config.requestErrs)) ? e.config.requestErrs : [];
   const msg = String((e && e.message) || e);
@@ -137,7 +170,8 @@ function findRoomData(o, depth) {
 
 function loadConnector() {
   // Lazy so tests can inject a fake without loading the real library.
-  const L = require('tiktok-live-connector');
+  // Not a bare require: Electron's main process ignores NODE_PATH (see core/modules.js).
+  const L = require('./modules').thirdParty('tiktok-live-connector');
   // The sign-server call has no timeout of its own: a stuck one used to hold the whole connect until our cutoff.
   // Set before the first connection creates (and caches) its client.
   try { if (L.SignConfig && L.SignConfig.baseOptions && !L.SignConfig.cachedInstance) L.SignConfig.baseOptions.timeout = 20000; } catch {}
@@ -158,7 +192,9 @@ class TikTokLink extends EventEmitter {
     this.signApiKey = opts.signApiKey || null;
     // Small key/value store that survives restarts (the app's settings file): refused lookups, the room cache and
     // a pasted room. Tests pass a plain object.
-    this.persist = opts.persist || { get: () => undefined, set: () => {} };
+    // A settings file that can't be written for a moment (Windows lock, full disk) never stops the connection.
+    const saved = opts.persist || { get: () => undefined, set: () => {} };
+    this.persist = { get: (k) => saved.get(k), set: (k, v) => { try { saved.set(k, v); } catch (e) { this.log('warn', `the settings could not be saved: ${(e && e.message) || e}`); } } };
     this.random = opts.random || Math.random;
     this.lookupStep = 0;                     // position in BLOCKED_BACKOFF_MS
     this.roomSource = null;                  // 'manual' | 'cache' | null: where the current attempt's room ID came from
@@ -179,7 +215,10 @@ class TikTokLink extends EventEmitter {
     this.state = { status: 'idle', roomId: null, viewers: 0, error: null, errorKind: null, retryAt: null, wrongOwner: null };
     this.pictures = new PictureStats();   // V8: which picture-server families this LIVE's viewers use (family names only)
     this.giftStreaks = new Map();   // combo base key -> { seq, last, ended, at }
+    this.viewerFrames = new Map();
+    this.likeTotal = 0;             // largest room like total passed on in this room
     this.giftMsgs = new Map();      // msgId of single gifts already seen -> at
+    this.skips = {};                // "kind: why" -> how many real frames intake refused (see _skipped)
   }
 
   get running() { return !!this.username; }
@@ -216,14 +255,15 @@ class TikTokLink extends EventEmitter {
     if (kind === 'blocked') return 'TikTok is blocking LIVE lookups from this network (room_id_blocked)';
     if (kind === 'not_found') return `TikTok can't find @${this.username} (tiktok_user_not_found)`;
     if (kind === 'rate-limit') return 'TikTok asked LIVE Link to slow down (rate_limited)';
-    if (kind === 'wrong_room') return 'The pasted LIVE belongs to another account (manual_room_rejected)';
+    if (kind === 'wrong_room') return 'TikTok did not confirm this LIVE belongs to the verified host (manual_room_rejected)';
     return null;
   }
 
   // ---------------------------------------------------------------- room cache + a pasted room
   _cachedRoom() {
     const c = this.persist.get(CACHE_KEY);
-    return c && c.username === this.username && /^\d{6,22}$/.test(String(c.roomId)) && this.now() - Number(c.at) < ROOM_CACHE_MS ? String(c.roomId) : null;
+    const id = exactRoom(c);
+    return id && c.username === this.username && id.length >= 6 && this.now() - Number(c.at) < ROOM_CACHE_MS ? id : null;
   }
   _clearCache(roomId) {
     const c = this.persist.get(CACHE_KEY);
@@ -231,7 +271,8 @@ class TikTokLink extends EventEmitter {
   }
   manualRoom() {
     const m = this.persist.get(MANUAL_KEY);
-    return m && m.username === this.username && /^\d{6,22}$/.test(String(m.roomId)) ? String(m.roomId) : null;
+    const id = exactRoom(m);
+    return id && m.username === this.username && id.length >= 6 ? id : null;
   }
   // The host pasted their LIVE (room ID): skip the lookup with it until that LIVE ends. null clears it.
   setManualRoom(roomId) {
@@ -247,6 +288,8 @@ class TikTokLink extends EventEmitter {
   // Ends the link with NO auto-reconnect. Bumping the generation mutes every callback of the old connection,
   // including its DISCONNECTED handler and a connect() still in flight.
   stop() {
+    this.viewerFrames.clear();
+    this.likeTotal = 0;
     this.generation++;
     this.username = null;
     this.connectStartedAt = 0;
@@ -305,8 +348,7 @@ class TikTokLink extends EventEmitter {
     const name = clip(gift.name || gift.giftName || d.giftName, 60) || 'Gift';
     const coins = Math.floor(Number(gift.diamondCount || d.diamondCount || 0));
     if (!(coins > 0)) { this.log('info', `skipped gift "${name}" with no coin price`); return null; }
-    const toUser = d.toUser || {};
-    const toName = String(toUser.displayId || toUser.uniqueId || '').replace(/^@/, '').toLowerCase();
+    const toName = ownerHandle(d.toUser);
     if (toName && this.username && toName !== this.username) { this.log('info', `skipped a gift to @${toName} (not this LIVE's host)`); return null; }
     const u = d.user || {};
     // The site refuses an empty handle, so fall back to the nickname, then a neutral word.
@@ -314,8 +356,8 @@ class TikTokLink extends EventEmitter {
     const userName = clip(u.nickname || rawHandle, 80) || 'Someone';
     const userHandle = rawHandle || clip(userName, 60) || 'viewer';
     const userId = String(u.userId || u.id || userHandle);
-    // V8, local only (the VTuber on this PC): the gifter's id and picture. The site's push names its fields one by one
-    // (controller.js), so these never leave this computer.
+    // Pictures stay on this PC. The room check-in adapter can send an exact
+    // viewer ID separately from the ordinary gift push.
     const who = this._safePicture(u);
     const rawGiftId = validId(d.giftId) ? String(d.giftId) : String(gift.id || '');
     const giftId = /^\d{1,24}$/.test(rawGiftId) ? rawGiftId : '0';
@@ -367,20 +409,23 @@ class TikTokLink extends EventEmitter {
     return { key, count, units, coins, giftId, name, imageUrl, userHandle, userName, handle: rawHandle || null, userId: who.uid, avatar: who.avatar, at: this.now() };
   }
 
-  // 2.1.2: who sent a comment, follow or share (the same cuts as for gifts). Local only: for the VTuber on this PC.
+  // Who sent the comment, follow or share. The appearance and attendance
+  // adapters take only the exact actor ID from this envelope.
   _viewer(d) {
     const u = (d && d.user) || {};
     const handle = clip(String(u.displayId || u.uniqueId || '').replace(/^@/, ''), 60) || null;
     const name = clip(u.nickname || '', 80) || handle || 'Someone';
-    const userId = String(u.userId || u.id || handle || '');
+    // A display handle, even a numeric one, is never proof of an account link.
+    const userId = viewerId(u);
     return { name, handle, userId, avatar: this._safePicture(u).avatar };
   }
 
   // V8, local only: a viewer's TikTok id (digits, or null) and profile picture (an allowed https address, or null; see
   // pictures.js). Never throws: a strange user object gives nulls.
   _safePicture(u) {
-    try { return { uid: cleanUid(u && (u.userId || u.id)), avatar: pickAvatar(u, TIKTOK_PICTURE_HOSTS, this.pictures) }; }
-    catch { return { uid: null, avatar: null }; }
+    const uid=viewerId(u);
+    try { return { uid, avatar: pickAvatar(u, TIKTOK_PICTURE_HOSTS, this.pictures) }; }
+    catch { return { uid, avatar: null }; }
   }
 
   // A local-only event (for vtuber-link.js). A listener that throws must never break the TikTok feed, the gifts or the
@@ -398,6 +443,27 @@ class TikTokLink extends EventEmitter {
     }
   }
 
+  // Intake refused a frame for a reason the host cannot see (a test flag, another room, two ids that disagree, no
+  // exact id). Count it and say so at the 1st, 10th, 100th... so a show where viewers go unrecognised explains itself.
+  // Only the reason and a count are kept or logged: never an id, a name or a comment. Always returns false.
+  _skipped(kind, why) {
+    const key = `${kind}: ${why}`, n = this.skips[key] = (this.skips[key] || 0) + 1;
+    if (/^10*$/.test(String(n))) this.log('info', `skipped a TikTok ${kind}: ${why} (${n} so far)`);
+    return false;
+  }
+
+  // Keep only exact message IDs. Chat text, tap totals and names are never
+  // identity keys. A socket reconnect in this same room keeps the window.
+  _replayed(kind,d) {
+    const msg=actorId(d?.common?.msgId),uid=viewerId(d?.user);
+    if(!msg||!uid)return false;
+    const key=kind+':'+uid+':'+msg,now=this.mono();
+    if(now-this.viewerFrames.get(key)<120000)return true;
+    this.viewerFrames.delete(key);this.viewerFrames.set(key,now);
+    if(this.viewerFrames.size>8192)this.viewerFrames.delete(this.viewerFrames.keys().next().value);
+    return false;
+  }
+
   _pruneGifts(now) {
     if (this.giftStreaks.size > 3000) for (const [k, v] of this.giftStreaks) if (now - v.at > 600000) this.giftStreaks.delete(k);
     if (this.giftMsgs.size > 3000) for (const [k, at] of this.giftMsgs) if (now - at > 600000) this.giftMsgs.delete(k);
@@ -407,7 +473,10 @@ class TikTokLink extends EventEmitter {
     this.state = { ...this.state, ...patch };
     // Only a genuinely different room counts as a new session (a reconnect to the same room keeps its totals).
     if (this.state.roomId && this.state.roomId !== this.lastRoomId) {
+      this.viewerFrames.clear();
+      this.likeTotal = 0;
       this.lastRoomId = this.state.roomId;
+      this.presentSeen = null;
       this.emit('roomChanged', this.state.roomId);
     }
     this.emit('state', { ...this.state });
@@ -446,20 +515,22 @@ class TikTokLink extends EventEmitter {
 
   _failed(e, source = null) {
     let msg = String((e && e.message) || e).slice(0, 500);   // sign-server errors can carry a whole HTML page
-    const lookup = classifyLookup(e);
+    const noNet = noInternet(e);
+    const lookup = noNet ? null : classifyLookup(e);
     if (lookup) {
       const subs = (e.config && e.config.requestErrs || []).map((x) => String((x && x.message) || x).slice(0, 160)).join(' | ');
       if (subs) msg = `${msg} [${subs}]`.slice(0, 500);
     }
     // A remembered room ID that no longer works (that LIVE ended, or TikTok won't open it): forget it and look the room
     // up again right away. A pasted room whose LIVE ended is dropped too.
-    if (source === 'cache') { this._clearCache(); this.log('info', `the remembered room no longer works (${msg.slice(0, 120)}); looking it up again`); this._schedule(1000); return; }
+    if (source === 'cache' && !noNet) { this._clearCache(); this.log('info', `the remembered room no longer works (${msg.slice(0, 120)}); looking it up again`); this._schedule(1000); return; }
     let f;
     if (lookup === 'offline') { this.retryStep = 0; this.lookupStep = 0; f = { kind: 'offline', ms: this.offlinePollMs }; }
     else if (lookup === 'blocked') {
       f = { kind: 'blocked', ms: this._jitter(BLOCKED_BACKOFF_MS[Math.min(this.lookupStep, BLOCKED_BACKOFF_MS.length - 1)]) };
       this.lookupStep++;
     } else if (lookup === 'not_found') f = { kind: 'not_found', ms: this._jitter(NOT_FOUND_RETRY_MS) };
+    else if (noNet && (source === 'cache' || e.config)) f = { kind: 'error', ms: NO_NET_RETRY_MS };
     else f = this._classify(e);
     if (f.kind === 'offline' && source === 'manual') { this.persist.set(MANUAL_KEY, null); this.log('info', 'the pasted LIVE has ended; it is cleared'); }
     this.connectStartedAt = 0;
@@ -468,7 +539,11 @@ class TikTokLink extends EventEmitter {
     if (['blocked', 'not_found', 'rate-limit'].includes(f.kind)) {
       this.persist.set(LOOKUP_KEY, { username: this.username, at: this.now(), kind: f.kind, step: this.lookupStep, retryAt });
     } else if (f.kind === 'offline' && this.persist.get(LOOKUP_KEY)) this.persist.set(LOOKUP_KEY, null);   // no settings write every poll
-    this._setState({ status: f.kind === 'offline' ? 'offline' : 'error', roomId: null, viewers: 0, error: f.kind === 'offline' ? null : (human || msg), errorKind: f.kind, retryAt });
+    // A failed discovery retry is not proof that the preceding LIVE ended.
+    // Keep its ID only as a paused scope. No events or submissions are
+    // accepted again until the socket confirms the actual room.
+    const retained = ['timeout','rate-limit','blocked','error'].includes(f.kind) ? this.state.roomId : null;
+    this._setState({ status: f.kind === 'offline' ? 'offline' : 'error', roomId: retained, viewers: 0, error: f.kind === 'offline' ? null : (human || msg), errorKind: f.kind, retryAt });
     this.log(f.kind === 'offline' ? 'info' : 'warn', `TikTok connect: ${f.kind}${f.kind === 'offline' ? '' : ' - ' + msg}; next try in ${Math.round(f.ms / 1000)} s`);
   }
 
@@ -487,6 +562,7 @@ class TikTokLink extends EventEmitter {
     // Skip the lookup TikTok rate-limits when the room is already known: a pasted room, or this LIVE's room from the
     // last connection (a reconnect after a drop then needs no lookup at all).
     const manual = this.manualRoom(), cached = manual ? null : this._cachedRoom();
+    let requested = manual || cached || undefined;
     let source = manual ? 'manual' : cached ? 'cache' : null;   // 'euler' = a room the sign server found (not checked live)
     this.roomSource = source;
     this._setState({ status: this.state.status === 'live' ? 'reconnecting' : 'connecting', error: null, errorKind: null, retryAt: null, wrongOwner: null });
@@ -503,19 +579,40 @@ class TikTokLink extends EventEmitter {
     this.conn = conn;
     const on = (event, cb) => { if (event) conn.on(event, (...a) => { if (generation === this.generation) cb(...a); }); };
     const C = L.ControlEvent || {}, W = L.WebcastEvent || {};
-    // Real LIVE data (viewers, taps, gifts) clears a room on probation.
+    // Live socket messages can clear room probation. processInitialData is
+    // off, so none of these callbacks can replay the signer's chat history.
     const confirm = () => { if (this.probation) this._confirmRoom(); };
+    const matchesRoom = d => {
+      // Normalization removes source flags. Reject marked test frames before actor or gift extraction.
+      if (isPreviewSignal(d) || isPreviewSignal(d?.common)) return this._skipped('frame','marked as a test');
+      const expected=this.probation?.roomId || this.state.roomId;
+      if (!expected || this.streamEnded || !(this.probation || this.state.status==='live')) return false;
+      return (agreesWithRoom(d?.common,expected) && agreesWithRoom(d,expected)) || this._skipped('frame','another room id');
+    };
 
     on(C.WEBSOCKET_DATA, () => { this.lastFrameAt = this.mono(); });
     on(C.CONNECTED, (s) => {
       this.lastFrameAt = this.mono();
       this.connectStartedAt = 0;
-      const roomId = (s && s.roomId) ? String(s.roomId) : null;
-      if (source === 'manual') {
-        // A pasted room must be this host's own LIVE: crediting another account's taps is never allowed.
-        const ri = conn.roomInfo || (s && s.roomInfo) || {};
-        const owner = String((ri.data && ri.data.owner && (ri.data.owner.display_id || ri.data.owner.unique_id)) || (ri.owner && ri.owner.display_id) || '').replace(/^@/, '').toLowerCase();
-        if (owner !== this.username) { this._rejectManual(owner); return; }
+      const info = [conn.roomInfo,s?.roomInfo].filter(Boolean);
+      const records = info.flatMap(ri => [ri.data,ri]).filter(Boolean);
+      const roomId = exactRoom(s) || exactRoom(conn) || records.map(ri=>cleanUid(ri.id_str)).find(Boolean);
+      if (!roomId) {
+        this.generation++;
+        this._dropConnection();
+        this._failed(new Error('TikTok did not provide an exact LIVE room ID'), source);
+        return;
+      }
+      const owners = records.map(ri=>ownerHandle(ri.owner)).filter(Boolean);
+      const foreign = owners.find(name=>name!==this.username);
+      const conflict = (requested && requested!==roomId) || !agreesWithRoom(s,roomId) || !agreesWithRoom(conn,roomId) ||
+        records.some(ri=>(validId(ri.id_str) && cleanUid(ri.id_str)!==roomId) || !agreesWithRoom(ri,roomId));
+      // Pasted rooms require a positive match. A conflicting owner is unsafe
+      // even on a remembered or automatically discovered room.
+      if (conflict || foreign || (source === 'manual' && !owners.length)) {
+        if (source === 'cache') this._clearCache();
+        this._rejectRoom(foreign);
+        return;
       }
       if (source === 'cache' || source === 'euler') {
         // A room nobody confirmed is LIVE right now: a remembered one (its LIVE may have ended while LIVE Link wasn't
@@ -544,9 +641,18 @@ class TikTokLink extends EventEmitter {
         return;
       }
       const stable = this.upSince && this.mono() - this.upSince >= STABLE_MS;
+      // A dropped live socket must not announce itself again while its
+      // replacement is waiting to connect. Preserve opening errors for the
+      // connect() catch below when the attempt never made it to LIVE.
+      if (this.state.status === 'live') {
+        this.generation++;
+        this._dropConnection();
+      }
       this.upSince = 0;
       let ms;
-      if (stable) { this.retryStep = 1; ms = RETRY_BACKOFF_MS[0]; }   // a real drop of a LIVE room: 10 s, then the normal backoff
+      const quick = stable && !(this.mono() - this.quickAt < QUICK_GAP_MS);
+      if (quick) { this.quickAt = this.mono(); this.retryStep = 0; ms = QUICK_BACK_MS; }   // its room is known, so this is one connect and no lookup
+      else if (stable) { this.retryStep = 1; ms = RETRY_BACKOFF_MS[0]; }   // a real drop of a LIVE room: 10 s, then the normal backoff
       else ms = Math.min(UNSTABLE_DROP_MAX_MS, this._nextBackoff());  // it keeps dropping right after connecting
       const retryAt = this._schedule(ms);
       this._setState({ status: 'reconnecting', retryAt });
@@ -555,78 +661,150 @@ class TikTokLink extends EventEmitter {
     on(C.ERROR, (e) => this.log('warn', `${(e && e.info) || 'connector'}: ${(e && e.exception && e.exception.message) || (e && e.message) || String(e)}`));
     // TikTok says the LIVE ended (or was suspended); the connector disconnects right after. Report 'offline' at
     // once instead of a reconnect attempt, so the app neither cries "lost" nor dates the end 10-20 s late.
-    on(W.STREAM_END, () => {
+    on(W.STREAM_END, (d) => {
+      if (!matchesRoom(d)) return;
       this.streamEnded = true;
-      const id = this.state.roomId || (this.probation && this.probation.roomId);
+      const id = this.probation?.roomId || this.state.roomId;
       if (id) {
         this.endedRoom = { id: String(id), at: this.mono() };
         this._clearCache(id);                                         // a finished LIVE's room is never reused
         if (this.manualRoom() === String(id)) this.persist.set(MANUAL_KEY, null);
       }
       this.log('info', 'TikTok says the LIVE ended');
+      // STREAM_END may arrive well before DISCONNECTED. End this generation
+      // now, before any late chats, queued awards or lookup responses arrive.
+      this._notLive();
     });
     on(W.ROOM_USER, (d) => {
+      if (!d || !matchesRoom(d)) return;
       confirm();
-      const v = Number((d && (d.viewerCount || d.total || d.totalUser)) || 0);
+      // A missing proto count is often the string "0". Use the alternate
+      // total only for display, never for linked attendance or gifts.
+      const v = [d.viewerCount,d.total,d.totalUser].map(Number).find(n=>Number.isSafeInteger(n)&&n>0)||0;
       if (v !== this.state.viewers) this._setState({ viewers: v });
+      // The same message names some of the people who are watching right now, also those who came before this link did.
+      // Not a join: nothing but their own Mochi comes from it. Each one at most once a minute.
+      this._safeLocal('present', () => {
+        const t=this.mono(),seen=this.presentSeen||(this.presentSeen=new Map());
+        for(const row of [d.ranksList,d.topViewers,d.ranks].find(Array.isArray)?.slice(0,30)||[]){
+          const who=this._viewer(row);
+          if(!who.userId||t-seen.get(who.userId)<60000)continue;
+          seen.delete(who.userId);seen.set(who.userId,t);if(seen.size>2000)seen.delete(seen.keys().next().value);
+          this._emitLocal('present',{userId:who.userId,name:who.name,handle:who.handle,at:this.now()});
+        }
+      });
     });
+    on(W.MEMBER, d => this._safeLocal('join', () => {
+      if (!d || !matchesRoom(d) || d.isSetToAdmin || validId(d.operatorId) || actorFields(d.operator).some(validId)) return;
+      // v3 MemberMessageAction JOINED = 1. Earlier shapes may omit the
+      // action. Never treat a moderator, subscriber target or rank as a join.
+      const action = d.action;
+      const entryText=[d.common?.displayText?.key,d.actionDescription,d.common?.displayText?.defaultPattern].join(' ');
+      if (!(action==null || action===1 || action==='1' || action==='MEMBER_MESSAGE_ACTION_JOINED' ||
+          ((action===0 || action==='0') && (d.enterType>0 || /(?:^|[^a-z])(?:join(?:ed|s)?|enter(?:ed|s)?)(?:$|[^a-z])/i.test(entryText))))) return;
+      const who=this._viewer(d);
+      // Only documented actor fields can stand in for an omitted user.
+      // The envelope's generic id belongs to the message, never the person.
+      const direct=[d.userIdStr,d.user_id_str,d.userId,d.user_id].map(actorId).filter(Boolean);
+      const id=direct[0];
+      if(direct.some(value=>value!==id) || (id && who.userId && id!==who.userId)) return void this._skipped('join','two different viewer ids');
+      if (!who.userId && !actorFields(d.user).some(validId)) who.userId=id;
+      if (!who.userId) return void this._skipped('join','no exact viewer id');
+      confirm();
+      if(this._replayed('join',d))return;
+      this._emitLocal('member',{userId:who.userId,name:who.name,handle:who.handle,at:this.now()});
+    }));
     on(W.GIFT, (d) => {
+      if(!d||!matchesRoom(d))return;
       confirm();
       this._giftEnd = null;
       const g = this._gift(d);
       if (g) this.emit('gift', g);
+      // Credit and sighting are independent. Recover the sender if this
+      // frame has no new units or price. Do not replay a paid gift.
+      else this._safeLocal('gift sender',()=>{
+        const target=ownerHandle(d?.toUser);
+        if(target&&target!==this.username)return;
+        const u=d?.user;
+        if(!u)return;
+        this._emitLocal('giftActor',{userId:viewerId(u),name:clip(u.nickname,80),handle:clip(u.displayId||u.uniqueId,60)});
+      });
       // 2.1.2, local only (after the credit, never instead); can't throw into the feed
       this._safeLocal('giftEnd', () => { const end = this._giftEnd; this._giftEnd = null; if (end) this._emitLocal('giftEnd', end); });
     });
     on(W.LIKE, (d) => {
+      if(!d||!matchesRoom(d))return;
       confirm();
       // tiktok-live-proto v3 (what 2.4.4 decodes): count = taps in this batch, total = room total as a STRING.
       // Older/other shapes use likeCount / totalLikeCount; read both.
       // v3 DEFAULTS total to "0" when the wire omits it: a total of 0 (or below this batch) means "no total".
-      const count = Math.max(0, Math.floor(Number(d && (d.count ?? d.likeCount)) || 0));
-      const t = usableTotal(d && (d.total ?? d.totalLikeCount), count);
+      const taps = [d.count,d.likeCount].map(Number).find(n=>Number.isSafeInteger(n)&&n>0) || 0;
+      const t = usableTotal(d.total,taps) ?? usableTotal(d.totalLikeCount,taps);
+      // A repeated message adds no taps. The site credits the room total, so a newer total is still passed on.
+      const again = taps>0&&this._replayed('like',d);
+      if(again&&!(t>this.likeTotal))return;
+      if(t>this.likeTotal)this.likeTotal=t;
+      const count = again ? 0 : taps;
       const total = t === null ? NaN : t;
       // Who tapped: the overlay's ticker names them ("@handle +12"). Display only; crediting uses the room total.
       const u = (d && d.user) || {};
       const handle = clip(String(u.displayId || u.uniqueId || '').replace(/^@/, ''), 60) || null;
       const name = clip(u.nickname || '', 80) || null;
-      // V8, local only: who tapped, with their id and picture (a boss-fight missile carries it). The site never gets these.
+      // An actor ID qualifies only with a positive tap count. Pictures stay local.
       const who = count > 0 ? this._safePicture(u) : { uid: null, avatar: null };
       if (count > 0 || t !== null) this.emit('like', { count, total, at: this.now(), handle, name, userId: who.uid, avatar: who.avatar });
     });
-    // 2.1.2, local only (the VTuber on this PC, see vtuber-link.js; nothing here reaches the site or the log).
+    // Comment text stays out of the automatic check-in adapters and log.
     // tiktok-live-connector 2.4.4: 'chat' = WebcastChatMessage (the comment is `content`; older shapes `comment`);
     // 'follow' / 'share' = a WebcastSocialMessage whose displayText key says follow / share (anything else is 'social',
-    // not used). They don't confirm a room on probation: only viewers, taps and gifts do, as before.
+    // not used). A real actor message can be the first live packet on a reconnect.
     // Each body is wrapped: no payload, however malformed, can throw into the connector (whose error log would carry it).
     on(W.CHAT, (d) => this._safeLocal('comment', () => {
-      const text = clip(String((d && (d.content ?? d.comment)) || '').replace(/\s+/g, ' '), 500);   // line breaks -> spaces
-      if (text) this._emitLocal('comment', { ...this._viewer(d), text, at: this.now() });
+      if(!matchesRoom(d))return;
+      const raw = typeof d?.content === 'string' && d.content.trim() ? d.content : d?.comment;
+      // A sticker (a viewer's emote) can come with no words at all: it is a hello like any emoji.
+      const sticker = Array.isArray(d?.emotes) && d.emotes.some((e) => e && typeof e === 'object' && e.emote) ? '[sticker]' : '';
+      const text = clip((typeof raw === 'string' ? raw : '').replace(/\s+/g, ' '), 500) || sticker;
+      if (text) {confirm();if(this._replayed('chat',d))return;this._emitLocal('comment', { ...this._viewer(d), text, at: this.now() });}
     }));
-    on(W.FOLLOW, (d) => this._safeLocal('follow', () => this._emitLocal('follow', { ...this._viewer(d), at: this.now() })));
-    on(W.SHARE, (d) => this._safeLocal('share', () => this._emitLocal('share', { ...this._viewer(d), at: this.now() })));
+    // 2.4.4 'emote' = WebcastEmoteChatMessage: a subscriber's sticker on its own.
+    if (W.EMOTE) on(W.EMOTE, (d) => this._safeLocal('comment', () => {
+      if(!matchesRoom(d)||!d?.user||!(d.emote||d.emoteList?.length))return;
+      confirm();if(this._replayed('chat',d))return;this._emitLocal('comment', { ...this._viewer(d), text:'[sticker]', at: this.now() });
+    }));
+    const social=(kind,d)=>{
+      if(!matchesRoom(d)||!d?.user)return;
+      const action=[d.action,d.common?.displayText?.key,d.displayType,d.common?.displayText?.defaultPattern].join(' ');
+      if(/(?:un[ _-]?follow|cancel[ _-]?follow|follow[ _-]?cancel|un[ _-]?share)/i.test(action))return;
+      confirm();this._emitLocal(kind, { ...this._viewer(d), at: this.now() });
+    };
+    on(W.FOLLOW, (d) => this._safeLocal('follow', () => social('follow',d)));
+    on(W.SHARE, (d) => this._safeLocal('share', () => social('share',d)));
     // 2.4.4 tells follow / share apart by common.displayText.key alone; if TikTok moves the word elsewhere (displayType,
     // the text pattern) the message arrives as 'social': read it there too. A message 2.4.4 already sorted never comes here.
     on(W.SOCIAL, (d) => this._safeLocal('social', () => {
       const dt = (d && d.common && d.common.displayText) || {};
       const what = `${dt.key || ''} ${(d && d.displayType) || ''} ${dt.defaultPattern || ''}`;
-      const kind = /follow/i.test(what) ? 'follow' : /share/i.test(what) ? 'share' : null;
-      if (kind) this._emitLocal(kind, { ...this._viewer(d), at: this.now() });
+      const kind = /(?:^|[^a-z])follow(?:ed|s)?(?:$|[^a-z])/i.test(what) ? 'follow' :
+        /(?:^|[^a-z])share(?:d|s)?(?:$|[^a-z])/i.test(what) ? 'share' : null;
+      if (kind) social(kind,d);
     }));
 
     try {
-      let roomId = manual || cached || undefined;
-      if (!roomId && L.fetchRoomInfoFromHtmlRoute) {
+      if (!requested && L.fetchRoomInfoFromHtmlRoute) {
         const look = await this._lookup(conn, L);
         if (generation !== this.generation) return;
+        if (look.wrongOwner) { this._rejectRoom(look.wrongOwner); return; }
         if (look.live === false) throw new (L.UserOfflineError || Error)("The requested user isn't online :(");
-        roomId = look.roomId;
+        requested = look.roomId;
         if (look.live === null) { source = 'euler'; this.roomSource = 'euler'; }
       }
-      await conn.connect(roomId);
+      await conn.connect(requested);
       if (generation !== this.generation) { try { conn.disconnect(); } catch {} }
     } catch (e) {
       if (generation !== this.generation) return;
+      this.generation++;
+      this._dropConnection();
       this._failed(e, source);
     }
   }
@@ -680,12 +858,14 @@ class TikTokLink extends EventEmitter {
       const d = (r && r.data) || r || {};
       const u = d.user || {}, room = d.liveRoom || {};
       const status = Number(room.status !== undefined ? room.status : u.status);
-      return { roomId: u.roomId ? String(u.roomId) : null, status };
+      const wrongOwner = [ownerHandle(u),ownerHandle(room.owner)].find(name=>name && name!==this.username);
+      return { roomId: exactRoom(u) || exactRoom(room) || cleanUid(room.id_str), status, wrongOwner };
     };
     for (const route of [L.fetchRoomInfoFromHtmlRoute, L.fetchRoomInfoFromApiLiveRoute]) {
       if (!route) continue;
       try {
         const s = read(await route({ webClient: conn.webClient, uniqueId: this.username }));
+        if (s.wrongOwner) return { wrongOwner:s.wrongOwner };
         // 4 = the LIVE is over; no room ID = the account has no LIVE room (never went LIVE).
         return { roomId: s.roomId, live: !!s.roomId && s.status !== 4 };
       } catch (e) {
@@ -696,7 +876,7 @@ class TikTokLink extends EventEmitter {
     if (L.fetchRoomIdFromEulerRoute && !errs.some((e) => /user_not_found|19881007/i.test(String(e && e.message)))) {
       try {
         const r = await L.fetchRoomIdFromEulerRoute({ webClient: conn.webClient, apiClient: conn.apiClient, uniqueId: this.username });
-        if (r && r.ok && r.room_id) return { roomId: String(r.room_id), live: null };
+        if (r?.ok && exactRoom(r)) return { roomId: exactRoom(r), live: null };
         errs.push(new Error(`[euler] ${(r && r.message) || 'no room id'}`));
       } catch (e) { errs.push(e); }
     }
@@ -705,15 +885,15 @@ class TikTokLink extends EventEmitter {
     throw e;
   }
 
-  // The pasted room belongs to someone else (or its owner can't be read): drop it and go back to the normal lookup.
-  _rejectManual(owner) {
+  // Reject a conflicting account or room, and a pasted room with no owner.
+  _rejectRoom(owner) {
     this.generation++;
     this._dropConnection();
     this.connectStartedAt = 0;
     this.persist.set(MANUAL_KEY, null);
-    const retryAt = this._schedule(5000);
+    const retryAt = this._schedule(this.roomSource === 'manual' ? 5000 : Math.max(30000,this._nextBackoff()));
     this._setState({ status: 'error', roomId: null, viewers: 0, error: this._kindText('wrong_room'), errorKind: 'wrong_room', wrongOwner: owner || null, retryAt });
-    this.log('warn', `the pasted room belongs to ${owner ? '@' + owner : 'an unknown account'}, not @${this.username}: ignored`);
+    this.log('warn', 'TikTok room or account mismatch. Ignored this connection and will look up the verified host again.');
   }
 
   _goLive(roomId) {

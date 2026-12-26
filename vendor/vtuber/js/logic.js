@@ -1,7 +1,7 @@
 // Pure logic shared by avatar.html, control.html and the tests (no DOM, no Babylon). All clocks are milliseconds.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.VTLogic = factory();
+  else { root.VTLogic = factory(); root.RVBoss = { available: root.VTLogic.bossAvailable, ATTACKS: root.VTLogic.BOSS_ATTACKS }; }      // HOST BOSS: window.RVBoss.available(mode) -> the attacks that work
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
@@ -20,7 +20,7 @@
   }
 
   // ------------------------------------------------------------------ characters
-  /** Faces per character, the mouth cells, the tracker mood map and the panel's face keys (Q W E R T Y). */
+  /** Faces per character, the mouth cells, the tracker mood map and the panel's face keys (I W E R T Y; Q is the Clip cue). */
   const CHARACTERS = {
     ryo: {
       label: 'Ryo',
@@ -42,9 +42,27 @@
       noBlink: ['blink'],
     },
   };
-  const FACE_KEYS = ['q', 'w', 'e', 'r', 't', 'y'];
-  const BACKGROUNDS = ['transparent', 'green', 'black', 'preset:courtyard', 'preset:grove', 'preset:frostkeep'];
-  const isCharacter = id => Object.prototype.hasOwnProperty.call(CHARACTERS, id);
+  // Keep the six familiar expression hotkeys on the two authored Faceit hosts.
+  const cast = globalThis.RVCast;
+  // Without the cast session (node tests, a page that loads logic.js alone) the installed-files list decides, read-only.
+  const installed = id => cast ? cast.allows(id) === true : globalThis.RVHostFiles?.[id] === true;
+  function refreshCharacters() {
+    for (const [id,label] of [['cat07','07 · Moon cat'],['hatter15','15 · Scientist']]) {
+      if (installed(id)) CHARACTERS[id] = {
+      ...CHARACTERS.ryo,label,
+      faces:[...CHARACTERS.ryo.faces,'sad','angry'],
+      faceLabels:{...CHARACTERS.ryo.faceLabels,sad:'Sad',angry:'Angry'}
+    };
+      else delete CHARACTERS[id];
+    }
+  }
+  refreshCharacters();
+  cast?.subscribe(refreshCharacters);
+  const FACE_KEYS = ['i', 'w', 'e', 'r', 't', 'y'];      // SHOW 3.1 (12-19): Q is the Clip cue, so the first face is I (v9-deck-logic.js HERO_FACE_KEYS)
+  const VENUES = Object.freeze(['foundry3d', 'willow3d', 'echo3d']);
+  const BACKGROUNDS = ['transparent', 'green', 'black', 'preset:courtyard', 'preset:grove', 'preset:frostkeep', ...VENUES];
+  const isCharacter = id => Object.prototype.hasOwnProperty.call(CHARACTERS, id) &&
+    (!['cat07','hatter15'].includes(id) || cast?.allows(id) === true);
   // every name the Mask's background may have (mask/mask-live.js stats().backgrounds is what the picker shows; a name
   // that is not in this list is never sent on)
   const MASK_BACKGROUNDS = ['black', 'summer', 'ice', 'forge', 'nebula', 'studio', 'street'];
@@ -52,9 +70,11 @@
   // that is on). Taking a name out of this list stops it being offered or sent; a saved one then reads as 'black'.
   // SCENE BACKGROUNDS: then the seven scenes (natural colours, his picks only: never in the beat shuffle, ruling R30)
   // (V9 PACK, Dec 4, the owner's call: + Storm Throne, last: selectable, not the opener; the default and every saved one unchanged)
-  const MASK_WORLDS = ['storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne', 'abyss-club', 'leviathan-sea', 'helix-tunnel', 'code-hallway', 'helix3d', 'subway3d', 'fractal3d', 'drive3d'];      // (+ DEC 9 WORLDS: mask/v9/worlds-dec9.js; + 3D WORLDS: js/v9/world3d-host.js, the ones it lists)
+  const MASK_WORLDS = ['storm', 'neon-city', 'aurora', 'matrix', 'circuit', 'shrine', 'hall', 'face-world', 'heaven', 'hell', 'ocean', 'hurricane', 'twister', 'beach', 'arctic', 'storm-throne', 'abyss-club', 'leviathan-sea', 'helix-tunnel', 'code-hallway', 'helix3d', 'subway3d', 'fractal3d', 'drive3d', 'foundry3d', 'willow3d', 'echo3d'];      // (+ DEC 9 WORLDS: mask/v9/worlds-dec9.js; + 3D WORLDS: js/v9/world3d-host.js, the ones it lists)
   const MASK_VISUALS = ['wormhole', 'ember', 'chrome'];      // >>> V9 JOURNEY (mask/v9/journey*.js): the visual systems the Mask's face transforms into <<<
   const maskBgKnown = (n) => MASK_BACKGROUNDS.includes(n) || MASK_WORLDS.includes(n);
+  /** HOST WORLDS: the Mask worlds that can play as the layer behind a 3D / classic host (every one but the venues, which the hosts draw themselves) */
+  const hostWorldKnown = (n) => typeof n === 'string' && maskBgKnown(n) && !VENUES.includes(n);
   // every name the Mask's Visualizer style may have (the same list as mask/mask-fx.js VISUALIZERS; a test keeps them
   // equal). A name that is not in it is never kept and never sent on, exactly as with the backgrounds.
   const MASK_VISUALIZERS = ['orb', 'tunnel', 'yinyang', 'ridges', 'blackhole', 'helix'];
@@ -67,6 +87,13 @@
   MASK_CABLE_STYLES.push('scarecrow');
   MASK_CABLE_STYLES.push('neoncat', 'toxiccat', 'conjure', 'hatter');   // V9 HOST MASKS (js/v9/mask-hostmasks.js; the other hosts' looks, they ride the same picker list)     // V9 SPECTRAL SCARECROW (js/v9/mask-scarecrow.js; not a cable look, it rides the same picker list)
   const MASK_STYLES_ALL = MASK_STYLES.concat(MASK_CABLE_STYLES);
+  // These looks draw their own wrist effect even without general hand powers.
+  // The Hatter shares the picker group but has no built-in hand layer.
+  const maskHasHands = style => style !== 'hatter' && MASK_CABLE_STYLES.includes(style);
+  const wantsMaskHands = a => !!(a?.on&&a.mask&&(
+    a.camMode||a.handFx||a.mochiPickup||a.galaxy?.on||maskHasHands(a.maskStyle)||
+    (a.v8?.on!==false&&a.v8?.hands===true)||
+    ['album','viz','hole','trails','fire'].some(k=>a.camHands?.[k]===true)));
   // V9 INTEGRATION (review/V9-INT-NOTES.md): what of V9 THIS BUILD shows. The one place. The owner's call (Nov 26):
   // everything built goes live on Saturday, so every name is in the list. Taking a name out hides that piece: it is
   // not offered in the VTuber window, not sent to the avatar page, and a saved setting for it reads as off.
@@ -79,7 +106,8 @@
   const V9_SHOW = ['countdown', 'nebula', 'smartcam', 'galaxy', 'styles', 'bgburn', 'handfx'];
   const v9Shows = (k) => V9_SHOW.includes(k);
   /** the Mask styles he can pick in this build (classic alone = no picker) */
-  const maskStylesOffered = () => (v9Shows('styles') ? MASK_STYLES_ALL : ['classic']);
+  const maskStylesOffered = () => v9Shows('styles') ? MASK_STYLES_ALL.filter(id =>
+    !['conjure','toxiccat','neoncat','hatter'].includes(id) || cast?.allows(id) === true) : ['classic'];
   // V9 TRANSFORMS (js/v9/face-tf-*.js): what plays when the face changes (Ryo, Melanie, the Mask's styles). The first is
   // the default and what an unknown or hidden name reads as. Shipping with only the scan line = FACE_TF ['scan'] (the
   // picker is then not shown, nothing else changes). `faceTfBeat`: the change lands on the next beat / bar line.
@@ -88,6 +116,8 @@
   // V9 HYPE: the look of the hype-bar ranks (mask/mask-hype.js STYLES; a test keeps them equal). The first one, 'nebula'
   // (Aura to Nebula), is the show's own and is never sent: a message without `hypeStyle` = nebula. 'classic' = the V8 ladder.
   const HYPE_STYLES = ['nebula', 'classic', 'aura', 'orbit', 'smoke', 'material', 'stage'];
+  // Source of the song strip across every picture, separate from the Mask's rank effects.
+  const HYPE_BARS = Object.freeze(['auto', 'external', 'stage']);
   /** the look the avatar page is REALLY drawing when it is not the one he picked ('' = nothing to say). The page's answer
    *  lags a click by up to about a second, so only an answer that arrived well AFTER the pick was sent counts (HYPE_ACK_LAG),
    *  and only a fresh one. times in ms on one clock: sentAt = the pick was sent, ackAt = the answer arrived. */
@@ -327,12 +357,58 @@
   /** A well-formed copy of an `avatar` message (unknown values fall back to safe ones), or null. */
   function readAvatarMessage(m) {
     if (!m || m.t !== 'avatar') return null;
+    if (cast) m = cast.safe(m);
+    else if ((!m.mask && ['cat07','hatter15'].includes(m.character)) ||
+             (m.mask && ['conjure','toxiccat','neoncat','hatter'].includes(m.maskStyle))) {
+      m = { ...m, character:'ryo', mask:false, camMode:false, face:'auto', bg:'black' };
+    }
     const character = isCharacter(m.character) ? m.character : 'ryo';
+    const host29=m.on===true&&m.mask!==true&&['cat07','hatter15'].includes(character);
+    const classic=m.on===true&&m.mask!==true&&(m.character==='ryo'||m.character==='melanie');
+    const stageHands=(host29||classic) && m.guestHands===true && (['flow','fire','space'].includes(m.hostHandMode)||(m.hostHandMode==='off'&&m.on===true&&m.mochiPickup===true&&m.fitHands!==true));
     const bg = typeof m.bg === 'string' && (BACKGROUNDS.includes(m.bg) || /^preset:[a-z0-9-]{1,40}$/.test(m.bg)) ? m.bg : 'transparent';
     const face = m.face === 'auto' ? 'auto' : (validFace(character, m.face) || 'auto');
     const num = (v, d, a, b) => (Number.isFinite(Number(v)) ? clamp(Number(v), a, b) : d);
     return {
       t: 'avatar', on: m.on === true, character, bg, face,
+      // HOST WORLDS (js/host28/host-world.js): a Mask world / Visualizer / Journey visual as the layer BEHIND a 3D or classic
+      // host (never with the Mask itself, never a venue or a plate: the hosts draw those themselves). Not there = as before.
+      ...(m.on === true && m.mask !== true && hostWorldKnown(m.hostWorld) ? { hostWorld: m.hostWorld,
+        ...(MASK_VISUALIZERS.includes(m.hostViz) ? { hostViz: m.hostViz } : MASK_VISUALS.includes(m.hostVisual) ? { hostVisual: m.hostVisual } : null) } : null),
+      // HOST BOSS (js/host28/host-boss.js): the fight's switches when a 3D or classic host is on stage (the Mask keeps `v8` below)
+      ...(m.mask !== true && m.hostV8 && typeof m.hostV8 === 'object' && !Array.isArray(m.hostV8) ? { hostV8: cleanV8(m.hostV8) } : null),
+      ...(['prism','velvet','atom'].includes(m.sceneChange)?{sceneChange:m.sceneChange}:null),
+      ...(m.sceneBeat===false?{sceneBeat:false}:null),
+      ...(HYPE_BARS.includes(m.hypeBar) ? { hypeBar: m.hypeBar } : null),
+      // Accept palette names only. Account scope and UI choices stay private.
+      ...(m.ribbon && globalThis.RVColours ? {ribbon:globalThis.RVColours.pair(m.ribbon)} : null),
+      ...(m.panelTheme && globalThis.RVColours ? {panelTheme:globalThis.RVColours.theme(m.panelTheme)} : null),
+      ...(m.streamTimer && globalThis.RVStreamTime?{streamTimer:globalThis.RVStreamTime.screen(m.streamTimer)}:null),
+      ...(m.timerQuiet===true?{timerQuiet:true}:null),
+      ...(m.timerDismiss===true?{timerDismiss:true}:null),
+      // Every picture can use the local show sign. Only the Mask and Camera modes host a web page.
+      ...signFields(m),
+      ...(m.on===true&&(m.mochiLayout==='wide'||m.mochiLayout==='clear')?{mochiLayout:m.mochiLayout}:{}),
+      ...(m.on===true&&['calm','lively','wild'].includes(m.mochiMood)?{mochiMood:m.mochiMood}:{}),
+      ...(typeof m.mochiPickup==='boolean'?{mochiPickup:m.on===true&&m.fitHands!==true&&m.mochiPickup}:{}),
+      ...(stageHands?{guestHands:true,hostHandMode:m.hostHandMode}:{}),
+      ...(host29?{
+        hostProfile:[1,2,3].includes(m.hostProfile)?m.hostProfile:1,
+        hostRest:Number.isSafeInteger(m.hostRest)&&m.hostRest>0?m.hostRest:0,
+        ...(['auto','talk','dance'].includes(m.hostFraming)?{hostFraming:m.hostFraming}:{}),
+        ...(['natural','stage','bold'].includes(m.expressionRange)?{expressionRange:m.expressionRange}:{}),
+        ...(m.fitExpressions===true?{fitExpressions:true}:{}),
+        ...(['clear','big'].includes(m.speechSize)?{speechSize:m.speechSize}:{}),
+        ...(m.stageSmile==='soft'?{stageSmile:'soft'}:{}),
+        ...(m.burst07===true&&character==='cat07'?{burst07:true}:{}),
+        ...(m.burst15===true&&character==='hatter15'?{burst15:true}:{}),
+        ...(m.fullBody===true?{fullBody:true,posture:m.posture==='seated'||m.posture==='standing'?m.posture:'auto'}:{}),
+        ...(m.glasses===false?{glasses:false}:{}),
+        ...(m.bag===true&&character==='cat07'?{bag:true}:{}),
+        ...(m.cardigan===false&&character==='hatter15'?{cardigan:false}:{}),
+        ...(m.signature===false?{signature:false}:{}),
+        ...(m.expressionStage===true?{expressionStage:true}:{}),
+      }:{}),
       faceHoldMs: num(m.faceHoldMs, 4000, 0, 600000), mirror: m.mirror === true,
       zoom: num(m.zoom, 1, 0.5, 2), offsetY: num(m.offsetY, 0, -0.5, 0.5),
       // V7: left-right (only there when it is not 0: a message without it reads exactly as before), shuffle to the beat
@@ -340,6 +416,8 @@
       ...(num(m.offsetX, 0, -0.5, 0.5) !== 0 ? { offsetX: num(m.offsetX, 0, -0.5, 0.5) } : null),
       ...(SHUFFLE_LEVELS.includes(m.shuffle) ? { shuffle: m.shuffle } : null),
       ...(m.pv === true ? { pv: true } : null),
+      ...(m.magicAuto === true ? { magicAuto: true, ...(['calm', 'lively', 'wild'].includes(m.magicLevel) ? { magicLevel: m.magicLevel } : null) } : null),   // SHOW 3.1 MAGIC AUTO (js/v9/magic-auto.js): the master switch and its sensitivity (no field = off)
+      ...(m.fitHands === true ? { fitHands:true } : null),
       // `pick`: a number the page raises each time he picks a look himself. While shuffle runs, a new number means
       // "show exactly what the message says again" (his pick wins at once; shuffle goes on from there)
       ...(num(m.pick, 0, 0, 1e9) > 0 ? { pick: num(m.pick, 0, 0, 1e9) } : null),
@@ -364,7 +442,9 @@
         ...(m.hypeStyle !== 'nebula' && HYPE_STYLES.includes(m.hypeStyle) ? { hypeStyle: m.hypeStyle } : null),   // V9 HYPE: the ranks' look (not there = Aura to Nebula)
         // V9 CAMERA MODE: his real camera is the picture, the Mask draws only the effects (not there = the Mask as before);
         // camAlign = how the tracked picture sits in the page (only when he moved it), camShow = a count: a change shows the Align outline
-        ...(m.camMode === true ? { camMode: true, ...(camAlignSet(m.camAlign) ? { camAlign: cleanCamAlign(m.camAlign) } : null), ...(num(m.camShow, 0, 0, 1e9) ? { camShow: num(m.camShow, 0, 0, 1e9) } : null) } : null),
+        ...(m.camMode === true ? { camMode: true, ...(camAlignSet(m.camAlign) ? { camAlign: cleanCamAlign(m.camAlign) } : null), ...cameraFields(m, num), ...(num(m.camShow, 0, 0, 1e9) ? { camShow: num(m.camShow, 0, 0, 1e9) } : null) } : null),
+        // FACE CAM EYE COLOR (js/host28/face-desk.js): only with camera mode, only a known colour (not there = his own eyes)
+        ...(m.eyeColor === 'static' || m.eyeColor === 'spiral' ? { eyeColor: m.eyeColor } : m.camMode === true && ['blue', 'ice', 'green', 'hazel', 'honey', 'violet', 'grey', 'ruby'].includes(m.eyeColor) ? { eyeColor: m.eyeColor } : null),
         // V7: a colour he picked ('#rrggbb'; not there = Auto), and whether the music still moves it (not there = yes)
         ...(cleanHex(m.maskColour) ? { maskColour: cleanHex(m.maskColour), ...(m.maskColourMusic === false ? { maskColourMusic: false } : null) } : null),
         // V8: the puppet show's switches (only there when the page sends them: a message without `v8` reads exactly as before)
@@ -377,16 +457,26 @@
         ...(m.camMode === true && m.camHands && typeof m.camHands === 'object' && !Array.isArray(m.camHands) && ['album', 'viz', 'hole', 'trails', 'fire'].some((k) => m.camHands[k] === true) ? { camHands: Object.fromEntries(['album', 'viz', 'hole', 'trails', 'fire'].map((k) => [k, m.camHands[k] === true])) } : null),
         // DEC 11 FACE CAM (js/v9/face-cam*.js): his face gestures fire effects on his real face (only with camera mode, only while on)
         ...faceCamFields(m),
-        // V9 SHOW SIGN + LIVE OVERLAY (js/v9-sign.js): only there while the feature is on and has something to show (a
-        // message without them reads exactly as before; a page that does not load js/v9-sign.js never sees them)
-        ...signFields(m),
         // SHOW TAB (js/v9/face-moves-live.js): the Mask's FACE MOVES on the live page (wink, brows, smile, puff, tongue, sneer, "O", NOPE / APPROVED);
         // only there while the SHOW tab's switch is on; faceMovesSens 0.5..2 (1 = as made, not sent)
         // SHOW TAB SAFE MODE: at most this many gift / like effects drawn at once (1..8; not there = no cap, as before)
         ...(Number.isInteger(m.giftCap) && m.giftCap >= 1 && m.giftCap <= 8 ? { giftCap: m.giftCap } : null),
+        ...([1,2,3].includes(m.fitHost)?{fitHost:m.fitHost}:null),
+        ...(Number.isSafeInteger(m.faceCancelAt)&&m.faceCancelAt>0?{faceCancelAt:m.faceCancelAt}:null),
+        ...(Number.isSafeInteger(m.faceRestAt) && m.faceRestAt>0 ? {faceRestAt:m.faceRestAt} : null),
         ...(m.faceMoves === true ? { faceMoves: true, ...(Number(m.faceMovesSens) >= 0.5 && Number(m.faceMovesSens) <= 2 && Number(m.faceMovesSens) !== 1 ? { faceMovesSens: Math.round(Number(m.faceMovesSens) * 100) / 100 } : null) } : null),
       } : null),
     };
+  }
+
+  /** CAMERA FRAMING (js/v9/camera-frame.js): how the host's camera becomes the 9:16 shot (not there = follow the face), and the
+   *  camera plugged into this PC that the Picture opens by name (not there = the phone, or the camera in OBS). */
+  function cameraFields(m, num) {
+    const f = m.camFrame, d = m.deskCam, TURNS = [0, 90, 180, 270], out = {};
+    if (f && typeof f === 'object' && !Array.isArray(f)) out.camFrame = { follow: f.follow !== false, room: f.room === true, mirror: f.mirror === true, zoom: num(f.zoom, 1, 0.5, 2), x: num(f.x, 0, -1, 1), y: num(f.y, 0, -1, 1) };
+    if (d && typeof d === 'object' && typeof d.name === 'string' && d.name.trim() && d.name.length <= 120)
+      out.deskCam = { name: d.name, turn: TURNS.includes(d.turn) ? d.turn : 0, look: TURNS.includes(d.look) ? d.look : 0, ...(d.wait === true ? { wait: true } : null) };
+    return out;
   }
 
   /** DEC 9 HANDS v2: the hand effect's kind ('particle' = the fallback; not there = the hand powers), the Hands card's map (cleaned by
@@ -398,7 +488,6 @@
     if (!PW) return null;
     const out = {};
     if (m.handPowers && typeof m.handPowers === 'object' && !Array.isArray(m.handPowers)) out.handPowers = PW.normalize(m.handPowers);
-    if (m.crowdPowers === true) out.crowdPowers = true;      // SHOW TAB extra (js/v9/crowd-powers.js): gifts and like storms fire his hand powers; not there = off
     const t = m.handTest; if (t && typeof t.action === 'string' && Object.prototype.hasOwnProperty.call(PW.ACTIONS, t.action) && Number.isFinite(t.n)) out.handTest = { action: t.action, n: Math.max(0, Math.floor(t.n)) };
     return out;
   }
@@ -413,11 +502,11 @@
 
   /** V9: the show sign and the live overlay, cleaned by js/v9-sign.js when that file is there (else nothing) */
   function signFields(m) {
-    if (!m.sign && !m.overlay) return null;
+    if (!m.sign && !(m.mask === true && m.overlay)) return null;
     let VS = null;
     try { VS = typeof module === 'object' && module && module.exports && typeof require === 'function' ? require('./v9-sign.js') : (typeof self !== 'undefined' ? self.VTSign : null); } catch (e) { VS = null; }
     if (!VS) return null;
-    const sign = m.sign ? VS.cleanSign(m.sign) : null, overlay = m.overlay ? VS.cleanOverlay(m.overlay) : null;
+    const sign = m.sign ? VS.cleanSign(m.sign) : null, overlay = m.mask === true && m.overlay ? VS.cleanOverlay(m.overlay) : null;
     return { ...(sign ? { sign } : null), ...(overlay ? { overlay } : null) };
   }
 
@@ -455,10 +544,10 @@
   // V9: the three hand moves of a fight have keys too (he may not have his hands free): J = swat, P = palm blast, L = face laser.
   // Out of his mouth (his note of Nov 26): X = mouth missiles, U = the hyper beam (HOLD to charge, let go to fire). (M is Melt's key here.)
   // (Swat was S and the hyper beam H until Dec 3: the show sign has S and H, shipped first in LIVE Link 2.4.0. J and U sit with P and
-  // L on the right hand, free of the show's keys, the smart camera's K, the deck's hero faces Q W E R T Y 0 and the galaxy's O D N.)
+  // L on the right hand, free of the show's keys, the smart camera's K, the deck's hero faces I W E R T Y 0 and the galaxy's O D N.)
   // V9 GALAXY: O = the galaxy (call it up / send it away), D = black hole, N = supernova (the keyboard's way when tracking
   // fails mid-show). G and B were asked for, but G is Goo's and B the boss fight's here: O, D and N are free of every key
-  // of the show, the control deck (Q W E R T Y 0), the show sign (S, H) and the smart camera (K).
+  // of the show, the control deck (I W E R T Y 0), the show sign (S, H) and the smart camera (K).
   // (V9 PACK, Dec 3: v9-boss moved swat / the hyper beam to J / U; the galaxy's O, D and N are free of those two as well)
   const V8_ACTIONS = Object.freeze(['goo', 'fire', 'melt', 'crack', 'eat', 'fight', 'vote', 'swat', 'blast', 'laser', 'mouth', 'hyper', 'galaxy', 'blackhole', 'supernova']);
   const V8_KEYS = Object.freeze({ goo: 'KeyG', fire: 'KeyF', melt: 'KeyM', crack: 'KeyC', eat: 'KeyE', fight: 'KeyB', vote: 'KeyV', swat: 'KeyJ', blast: 'KeyP', laser: 'KeyL', mouth: 'KeyX', hyper: 'KeyU', galaxy: 'KeyO', blackhole: 'KeyD', supernova: 'KeyN' });
@@ -545,10 +634,27 @@
     }
   }
 
+  // HOST BOSS (18 Dec): which boss-fight attacks can be fired with WHO on stage. One list for the desk and the stage page
+  // (window.RVBoss.available). mode: 'mask' | 'cam' (Face Cam, his real face) | 'host' | a character id ('cat07', 'ryo' ...).
+  //   fight   the boss fight itself (chat's missiles, the bars, the ending)      mouth   mouth missiles
+  //   hyper   the hyper beam in a fight        beam    the hyper beam outside a fight ("Beam in the world")
+  //   swat / blast / laser   the hand moves (his tracked hands, or their keys)
+  //   turret  the gift turret (js/v9/missile-scene.js): the Mask and the hosts; not Face Cam (gifts play the Mask's own effect there)
+  const BOSS_ATTACKS = ['fight', 'mouth', 'hyper', 'beam', 'swat', 'blast', 'laser', 'turret'];
+  function bossAvailable(mode) {
+    const m = typeof mode === 'string' ? mode : mode && mode.mask ? (mode.camMode ? 'cam' : 'mask') : mode && mode.character ? mode.character : '';
+    if (m === 'mask') return BOSS_ATTACKS.slice();
+    if (m === 'cam') return BOSS_ATTACKS.filter((a) => a !== 'turret');
+    if (m === 'host' || /^[a-z][a-z0-9-]{2,31}$/.test(m))      // (a host id: ryo, melanie, cat07, hatter15 ...)
+      return BOSS_ATTACKS.slice();      // (the turret too: with a host on stage it rises on the page's own gift layer, seen on cat07, hatter15, Ryo and Melanie classic)
+    return [];
+  }
+
   return {
-    clamp, seededRandom, CHARACTERS, FACE_KEYS, BACKGROUNDS, MASK_BACKGROUNDS, MASK_WORLDS, MASK_VISUALS, maskBgKnown, MASK_VISUALIZERS, MASK_STYLES, MASK_CABLE_STYLES, MASK_STYLES_ALL, CAM_ALIGN_HOME, cleanCamAlign, camAlignSet, HYPE_STYLES, HYPE_ACK_LAG, hypeMismatch, V9_SHOW, v9Shows, maskStylesOffered, FACE_TF, faceTfOffered, PLACE, PLACE_HOME, placeUp, cleanPlace, cleanHex, MASK_SWATCHES, SHUFFLE_LEVELS, hsvToHex, hexToHsv, HANDS_HINT, handsRarelySeen, isCharacter, validFace, moodFace,
+    BOSS_ATTACKS, bossAvailable,
+    clamp, seededRandom, CHARACTERS, FACE_KEYS, BACKGROUNDS, VENUES, MASK_BACKGROUNDS, MASK_WORLDS, MASK_VISUALS, maskBgKnown, hostWorldKnown, MASK_VISUALIZERS, MASK_STYLES, MASK_CABLE_STYLES, MASK_STYLES_ALL, maskHasHands, wantsMaskHands, CAM_ALIGN_HOME, cleanCamAlign, camAlignSet, HYPE_STYLES, HYPE_ACK_LAG, hypeMismatch, V9_SHOW, v9Shows, maskStylesOffered, FACE_TF, faceTfOffered, PLACE, PLACE_HOME, placeUp, cleanPlace, cleanHex, MASK_SWATCHES, SHUFFLE_LEVELS, hsvToHex, hexToHsv, HANDS_HINT, handsRarelySeen, isCharacter, validFace, moodFace,
     MOUTH_DEFAULTS, MouthGate, BLINK, BlinkClock, TRACKED_BLINK, TrackedBlink, HEAD_LIMIT, headTarget, Damped, pickFace, readAvatarMessage,
-    lumaOf, pictureLook, PictureWatch,
+    lumaOf, pictureLook, PictureWatch, HYPE_BARS,
     V8_DEFAULTS, V8_BARS, cleanV8, eatLine, V8_ACTIONS, V8_KEYS, keyAllowed, keyLabel, cleanKeys, setKey, keyAction,
     SIGN_KEYS, keyRefusal,      // V9 FIX, Dec 4 (final review M-4)
     GALAXY_ACTIONS, GALAXY_DEFAULTS, GALAXY_PALETTES, GALAXY_FACES, cleanGalaxy,

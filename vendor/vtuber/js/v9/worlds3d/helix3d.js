@@ -483,7 +483,7 @@ void main() { float r = length(vU); if (r > 1.0) discard; float a;
     let w = 6;
     const set = (s) => { const c = tex.getContext(); c.clearRect(0, 0, 1024, 128); c.font = 'bold 92px "Chakra Petch", "Arial Black", Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       const g = c.createLinearGradient(0, 14, 0, 114); g.addColorStop(0, '#ffffff'); g.addColorStop(0.48, '#c9c2bb'); g.addColorStop(0.52, '#6b5d55'); g.addColorStop(1, '#f4e6d8'); c.fillStyle = g;
-      const txt = String(s || '').slice(0, 22).toUpperCase(); c.fillText(txt, 512, 66, 1000); w = Math.min(8, c.measureText(txt).width / 128); tex.update(); };
+      const txt = String(s || '').slice(0, 22).toUpperCase(); c.save(); if (window.VTMaskPage?.flipped?.()) { c.translate(1024, 0); c.scale(-1, 1); } c.fillText(txt, 512, 66, 1000); c.restore(); w = Math.min(8, c.measureText(txt).width / 128); tex.update(); };
     set(str);
     return { node, set, alpha: (a) => { m.alpha = a; }, dispose: () => { tex.dispose(); m.dispose(); pl.dispose(); node.dispose(); }, w: () => w };
   }
@@ -655,6 +655,9 @@ void main() { float r = length(vU); if (r > 1.0) discard; float a;
       }
       // the gift strand
       const g = S.gift;
+      if (a.artistCard && (g.on || g.queue.length)) {
+        g.queue.length=0; g.on=false; S.giftMesh.setEnabled(false); S.name.node.setEnabled(false);
+      }
       for (const ev of a.events || []) if (ev && ev.type === 'gift') g.queue.push(String(ev.name || 'A VIEWER'));
       if (g.queue.length && (!g.on || g.t > 3.5)) { S.name.set(g.queue.shift()); g.on = true; g.t = 0; g.front = 70; S.giftMesh.setEnabled(true); S.name.node.setEnabled(true); spawnRing(S, 1.2, 120); }
       if (g.on) {

@@ -388,6 +388,7 @@
     // ---------------------------------------------------------------- state kept between frames
     const S = { ms: 0, sprites: 0, march: 0, frames: 0, t: 0 };
     const tipsPrev = new Map();
+    let trailEnergy=0;
     const sparks = [];                                    // { x, y, vx, vy, age, life, size, c, drag, g }
     const disk = Array.from({ length: 110 }, (_, i) => ({ a: hash(i) * TAU, r: 2.4 + hash(i + 50) * 5.5, s: 0.6 + hash(i + 90) * 0.8 }));
     const spec = new Float32Array(NB), peak = new Float32Array(NB), echo = [new Float32Array(NB), new Float32Array(NB), new Float32Array(NB)]; let echoAt = 0;
@@ -475,7 +476,10 @@
       const e = env || {}, t0 = root.performance ? root.performance.now() : 0, dt = clamp(e.dt === undefined ? 1 / 60 : e.dt, 0, 0.1), t = o.t;
       const hh = H, m = o.music, hole = o.hole, al = o.album, vz = o.viz, fr = o.fire;
       S.sprites = 0; S.frames++; S.t = t;
-      const anyTrail = o.trails.on && (o.trails.tips.length > 0 || tipsPrev.size > 0 || S.trailLive > 0.004);
+      // Camera Hands can be left armed for a whole set. A stationary or
+      // repeated fingertip must not continually refresh its own glow.
+      const travelling=o.trails.on&&o.trails.tips.some(tp=>tp.sp>.075);
+      const anyTrail=trailOk&&o.trails.on&&(travelling||tipsPrev.size>0||S.trailLive>0);
       const active = anyTrail || hole.on || !!hole.blast || al.on || vz.on || fr.flames.length > 0 || fr.balls.length > 0 || fr.bursts.length > 0 || sparks.length > 0 || o.lights.length > 0;
       if (!active) { if (wasActive) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); wasActive = false; } api.active = false; S.ms = 0; return false; }
       wasActive = true; api.active = true;
@@ -496,20 +500,25 @@
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, TW, TH); curW = W; curH = H;
         gl.enable(gl.BLEND);
         // fade what is there (never a wipe): half of it is gone in about a third of a second, the tail lingers
-        const kf = Math.exp(-dt / (0.62 + 0.3 * m.level));
+        const kf=Math.exp(-dt/(.26+.075*m.level));
         gl.blendColor(kf, kf, kf, kf); gl.blendFunc(gl.ZERO, gl.CONSTANT_COLOR);
         gl.useProgram(PS.p); quad(0, 0, W, 0, 0, H, W, H, [1, 1, 1], [1, 1, 1], 5); flushS();
         if (!hf) { gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT); gl.blendFunc(gl.ONE, gl.ONE); const q = [1.5 / 255, 1.5 / 255, 1.5 / 255]; quad(0, 0, W, 0, 0, H, W, H, q, q, 5); flushS(); gl.blendEquation(gl.FUNC_ADD); }
         gl.blendFunc(gl.ONE, gl.ONE);
-        // LED gloves: on the kick the lights strobe (the trail breaks into beads), between kicks they burn steady
-        const gate = m.strobe > 0.02 || m.drop > 0.3 ? (Math.floor(t * o.trails.strobeHz) % 2 === 0 ? 1.7 : 0.0) : 1.0;
+        // Keep a continuous stroke. Bass opens the ribbon, with a softer
+        // release after a drop and a stable colour assigned to each digit.
+        const target=clamp(.5*m.bass+.32*m.beat+.18*m.drop,0,1);
+        trailEnergy+=(target-trailEnergy)*(1-Math.exp(-dt/(target > trailEnergy ? .09 : .24)));
         const seen = new Set(); let live = 0;
         for (const tp of o.trails.tips) {
+          if(!o.trails.on||!(tp.sp>.075))continue;
           const x = tp.x * hh, y = tp.y * hh, pv = tipsPrev.get(tp.id); seen.add(tp.id);
-          const c = TIP[(tp.f + (m.drop > 0.3 ? m.bar : 0)) % 5], w = hh * (tp.f === 0 ? 0.0052 : 0.0044) * (1 + 0.8 * m.beat);
-          if (pv && gate > 0) {
+          const c = TIP[tp.f % 5], w = hh * (tp.f === 0 ? 0.0052 : 0.0044) * (1 + 0.7 * trailEnergy);
+          if (pv) {
             const d = Math.hypot(x - pv.x, y - pv.y), sp = d / Math.max(dt, 1e-3) / hh;
-            const k = tp.k * gate * (0.035 + clamp(sp * 0.5, 0, 0.55) + 0.25 * m.beat * clamp(sp * 2, 0, 1));
+            const k=tp.k*clamp((tp.sp-.075)*5,0,1)*clamp((d/hh-.0009)*430,0,1)*
+              (clamp(sp*.53,0,.55)+.25*trailEnergy*clamp(sp*2,0,1));
+            if (!(k>.005&&d<hh*.23)) {tipsPrev.set(tp.id,{x,y});continue;}
             if (d < hh * 0.3) {
               // a smooth ribbon: through the middle of the last step (a curve, not straight pieces)
               const mx = (pv.x + x) / 2, my = (pv.y + y) / 2, ax = pv.mx === undefined ? pv.x : pv.mx, ay = pv.my === undefined ? pv.y : pv.my, n = Math.max(1, Math.min(8, Math.ceil(d / (w * 2.5))));
@@ -518,11 +527,17 @@
               tipsPrev.set(tp.id, { x, y, mx, my });
             } else tipsPrev.set(tp.id, { x, y });
             dot(x, y, w * 2.2, c, k * 0.9); live = Math.max(live, k);
-          } else tipsPrev.set(tp.id, pv && gate <= 0 ? pv : { x, y });
+          } else tipsPrev.set(tp.id, { x, y });
         }
         for (const id of tipsPrev.keys()) if (!seen.has(id)) tipsPrev.delete(id);
         flushS();
-        S.trailLive = Math.max(live, (S.trailLive || 0) * kf);
+        const prior=S.trailLive||0;
+        S.trailLive=Math.max(live,prior*kf);
+        if(prior>0&&S.trailLive<.018&&!live){
+          // A byte framebuffer can round an almost invisible tail back to
+          // the same value indefinitely. Clear once as the envelope ends.
+          gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);S.trailLive=0;
+        }
         gl.bindTexture(gl.TEXTURE_2D, tTrail); gl.generateMipmap(gl.TEXTURE_2D);
       }
 
@@ -539,7 +554,7 @@
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tNoise); gl.uniform1i(U.uNoise, 2);
       gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uT, t); gl.uniform1f(U.uHasPic, hasPic ? 1 : 0); gl.uniform1f(U.uLens, lensOnly ? 1 : 0);
       const mp = e.map || {}; gl.uniform4f(U.uPicMap, (mp.flip ? -1 : 1) * (mp.sx || 1), mp.sy || 1, mp.ox || 0, mp.oy || 0);
-      gl.uniform1f(U.uTrailK, trailOk && o.trails.on ? 1 : 0);
+      gl.uniform1f(U.uTrailK,trailOk&&o.trails.on&&S.trailLive>0?1:0);
       const hk = hole.on ? hole.k : 0; S.march = hk > 0 ? 1 : 0;
       gl.uniform4f(U.uHole, hole.x * hh, hole.y * hh, Math.max(4, hole.r * hh), hk);
       gl.uniform4f(U.uHole2, hole.spin || 0, hole.charge || 0, m.beat * 0.8 + m.strobe * 0.5, (hole.flare || 0) + m.drop * 0.6);
@@ -775,7 +790,7 @@
       stats: () => ({ ms: S.ms, sprites: S.sprites, march: S.march, lost, sparks: sparks.length, floatTrail: hf, trailOk, cover: coverOk }),
       /** wait for everything the last draw asked of the graphics card (for measuring) */
       finish: () => { gl.finish(); },
-      reset() { tipsPrev.clear(); sparks.length = 0; kickRings = []; ghosts.length = 0; if (trailOk) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null); } },
+      reset() { trailEnergy=S.trailLive=0;api.active=false;wasActive=false; tipsPrev.clear(); sparks.length = 0; kickRings = []; ghosts.length = 0; if (trailOk) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null); } },
     };
     return api;
   }

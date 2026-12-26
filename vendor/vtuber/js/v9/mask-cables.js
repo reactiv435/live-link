@@ -40,20 +40,23 @@
   const SEG = 56, SIDES = 8;
   const TAP_EMPH = 3.4;      // countdown 2.0: how much louder a pulse running IN is with a wake (1 without)
   let CHARGE = 1, HYPE = null, FLARES = 0, WAKE = null;
-  const GOLDEN = [1.75, 0.95, 0.10];
+  const GOLDEN = [1.75, 0.95, 0.10], GREENEST = [0.80, 1.75, 0.60], LIME = [0.10, 0.95, 0.42];      // (Matrix stays green at every hype level, and so does a warm world behind it)
 
   const HEAD = `#version 300 es
   precision highp float; precision highp sampler2D;
   uniform mat4 uModel, uViewProj; uniform vec3 uCam, uColA, uColB; uniform float uTime, uBass, uHigh, uBeat, uLevel, uGain, uForm, uCharge, uSurge, uFlowT;
-  uniform vec4 uHype;                                    // the hype rank: x = heat (HEATING UP ..), y = fire (ON FIRE, WILDFIRE), z = gold (LEGENDARY), w = cosmic (MYTHIC)
+  uniform float uBody; uniform vec4 uHype;                                    // the hype rank: x = heat (HEATING UP ..), y = fire (ON FIRE, WILDFIRE), z = gold (LEGENDARY), w = cosmic (MYTHIC)
   uniform float uDim;                                    // countdown 2.0: how lit the Mask itself is (1 without a wake)
   float wakeK() { return uDim * smoothstep(0.40, 0.85, uDim); }      // glints, threads: none while it sleeps (1 without a wake)
   float hash1(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453123); }
   vec3 hash3(vec3 p) { p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6))); return fract(sin(p) * 43758.5453123); }`;
   // ---------------------------------------------------------------- what is solid: the obsidian head, the gear, the bust
   const SOLID_VS = HEAD + `
-  in vec3 aPos, aNrm; in vec2 aUv, aMat; out vec3 vW, vN, vL; out vec2 vUv, vMat;
-  void main() { vec4 w = uModel * vec4(aPos, 1.0); vW = w.xyz; vL = aPos; vN = mat3(uModel) * aNrm; vUv = aUv; vMat = aMat; gl_Position = uViewProj * w; }`;
+  in vec3 aPos, aNrm; in vec2 aUv, aMat; out vec3 vW, vN, vL; out vec2 vUv, vMat; uniform vec4 uWag;      // uWag: how the ribbed tubes on the crown hang after the head (x, z), the kick, on (only while the gear is drawn)
+  // Dec 24 evening (82): the top tubes are soft. They bend from the root, trail the head and a wave runs up them with the bass
+  vec3 wag(vec3 p) { float h = max(p.y - 1.50, 0.0) * uWag.w, b = h * h / (h + 0.55), s = sin(uTime * 2.3 - h * 1.9 + p.x * 0.8), r = sin(uTime * 7.4 - h * 4.2);
+    return p + vec3(b * (uWag.x + 0.075 * s) + 0.045 * r * min(h, 1.0) * uWag.z, -0.10 * b * abs(uWag.x), b * (uWag.y + 0.05 * cos(uTime * 1.7 - h * 1.6))); }
+  void main() { vec3 at = wag(aPos); vec4 w = uModel * vec4(at, 1.0); vW = w.xyz; vL = aPos; vN = mat3(uModel) * aNrm; vUv = aUv; vMat = aMat; gl_Position = uViewProj * w; }`;
   const SOLID_FS = HEAD + `
   in vec3 vW, vN, vL; in vec2 vUv, vMat; out vec4 o;
   uniform int uKind; uniform sampler2D uFormTex, uLineTex, uNormTex; uniform vec3 uGem, uRingC, uMetal; uniform float uGemK, uUnder, uDetail;
@@ -132,7 +135,19 @@
         float tw = pow(0.5 + 0.5 * sin(dot(N, V) * 31.0 + h * 40.0 + uTime * 0.7), 8.0);
         col += vec3(1.0, 0.9, 0.75) * step(0.985, h) * tw * 0.14 * (uKind == 1 ? 0.0 : 1.0);
       }
-      if (mat == 5) col *= smoothstep(-4.4, -2.0, vL.y) * 0.42;                   // the shoulders sink into the dark
+      if (mat == 5 && uBody > 0.5) {
+        // Dec 24 evening: Quantum's body is not an empty shape. Streams of its two colours climb to the neck, a heart beats in the chest
+        float ax = abs(vL.x), down = clamp((-1.9 - vL.y) / 2.6, 0.0, 1.4), fl = 0.0; vec3 side = mix(uColA, uColB, smoothstep(-0.35, 0.35, vL.x));
+        for (int i = 0; i < 3; i++) {
+          float fi = float(i), u = ax * (2.4 + 1.1 * fi) / (0.42 + 1.25 * down) + 0.34 * sin(vL.y * (1.7 + 0.6 * fi) + uTime * (0.22 + 0.08 * fi) + fi * 2.1) + 0.37 * fi, d = abs(fract(u) - 0.5);
+          fl += exp(-d * d * (900.0 - 180.0 * fi)) * (0.22 + 1.9 * pow(0.5 + 0.5 * sin(vL.y * (4.2 + 1.7 * fi) - uTime * (2.2 + fi) + floor(u) * 2.3), 6.0));
+        }
+        vec2 hq = vL.xy - vec2(0.0, -3.95); float hr = length(hq * vec2(1.0, 0.9)), ha = atan(hq.y, hq.x);
+        col += side * fl * (0.16 + 0.10 * uBass) * smoothstep(0.10, 0.60, nv) + side * pow(1.0 - nv, 2.4) * 0.50;
+        col += uGem * (0.55 * exp(-hr * hr * 5.0) + (exp(-pow((hr - 0.36 - 0.05 * uBeat) / 0.020, 2.0)) + 0.7 * exp(-pow((hr - 0.56) / 0.014, 2.0)) * step(0.0, sin(ha * 6.0 + uTime * 0.7))) * 0.9) * (0.7 + 0.8 * uBeat);
+        col += vec3(1.0, 0.90, 1.0) * exp(-hr * hr * 70.0) * (0.9 + 0.8 * uBeat);
+        col *= smoothstep(-6.4, -4.6, vL.y);
+      } else if (mat == 5) col *= smoothstep(-4.4, -2.0, vL.y) * 0.42;                   // the shoulders sink into the dark
       col *= 0.65 + 0.35 * live;
     }
     o = vec4(col * uGain, 1.0);
@@ -269,7 +284,13 @@
     vec2 q = (vP.xy - uIris.xy) / uIrisR; float d2 = dot(q, q);
     float lid = smoothstep(0.0, 0.34, vIn);                                          // the light dies toward the lids: it never crosses them
     // a white-hot heart where he looks, the look's colour filling the opening, the lids a glowing outline
-    vec3 col = uEyeCore * (2.6 * exp(-d2 * 1.5) + 0.9 * exp(-d2 * 0.35)) + uEye * (1.5 * exp(-d2 * 0.22) + 0.75);
+    // Dec 24 evening (82, 83): a real eye. A dark pupil with a hot edge, an iris of fine fibres with energy turning inside it, a crisp outer ring, one highlight
+    vec2 e = q * vec2(uIrisR.x / uIrisR.y, 1.0) * 0.86; float d = length(e), a = atan(e.y, e.x), pu = 0.27 + 0.07 * uBass;
+    float fib = 0.55 + 0.45 * sin(a * 34.0 + 5.0 * sin(d * 5.0)), in1 = smoothstep(pu, pu + 0.07, d) * (1.0 - smoothstep(0.90, 1.02, d));
+    float run = pow(0.5 + 0.5 * sin(a * 3.0 + d * 8.0 - uTime * 2.6), 6.0) + 0.7 * pow(0.5 + 0.5 * sin(a * 5.0 - d * 6.0 + uTime * 1.9), 9.0);
+    vec3 col = uEye * (0.10 + 0.22 * exp(-d * 1.1)) + in1 * (uEye * (0.55 + 0.75 * fib) + mix(uEye, uEyeCore, 0.55) * run * (0.7 + 0.9 * uBeat + 1.2 * uSurge));
+    col += uEyeCore * (1.5 * exp(-pow((d - pu - 0.03) / 0.045, 2.0))) + uEye * (1.9 * exp(-pow((d - 0.93) / 0.055, 2.0)));
+    col *= mix(0.03, 1.0, smoothstep(pu - 0.05, pu + 0.02, d)); col += uEyeCore * 2.4 * smoothstep(0.15, 0.07, length(e - vec2(-0.30, 0.34)));
     col = col * lid + uEye * (exp(-pow(vIn / 0.10, 2.0)) * 1.5);
     o = vec4(col * (uOpen * (0.90 + 0.32 * uBeat + 0.14 * uBass + 1.6 * uSurge) * uGain), 1.0);
   }`;
@@ -287,6 +308,25 @@
     o = vec4(vC.rgb * a, 1.0);
   }`;
 
+  /** where the tubes from the crown end, in stage units from the top: behind the middle of the song bar while it is up; it slides there and back */
+  const roofs = { k: 0, y: 0, at: null };
+  function roof(t) {
+    const r = roofs, H = root.RVSongHype, dt = r.at === null ? 0 : Math.max(0, Math.min(0.1, t - r.at)); let b = null; r.at = t;
+    try { b = H && H.native && H.native() ? H.occupiedBox() : null; } catch (e) { b = null; }
+    const up = !!b && b.y < 330; if (up) r.y = b.y + b.h - 44;
+    r.k += ((up ? 1 : 0) - r.k) * (1 - Math.exp(-dt * 5)); if (r.k < 0.004) r.k = 0;
+    return r.k * r.y;
+  }
+  /** the tubes trail the head: a soft spring on how fast it moves and how far it leans. Numbers only */
+  function wagging(st, model, t, A) {
+    const w = st.wag || (st.wag = { x: 0, z: 0, vx: 0, vz: 0, px: model[12], pz: model[9], t }), dt = Math.max(0, Math.min(0.05, t - w.t)); w.t = t;
+    if (dt > 0) {
+      const s = Math.hypot(model[0], model[1], model[2]) || 1, lim = (v) => Math.max(-0.42, Math.min(0.42, v));
+      const mx = lim(-(model[12] - w.px) / s / dt * 0.16 + model[4] / s * -0.35), mz = lim(-(model[9] - w.pz) / dt * 0.05); w.px = model[12]; w.pz = model[9];
+      w.vx += ((mx - w.x) * 60 - w.vx * 5) * dt; w.vz += ((mz - w.z) * 60 - w.vz * 5) * dt; w.x = lim(w.x + w.vx * dt); w.z = lim(w.z + w.vz * dt);
+    }
+    return [w.x, w.z, Math.min(1, 0.25 + 0.75 * (A.bass || 0) + 0.5 * (A.beat || 0)), 1];
+  }
   const SRC = { HEAD, SOLID_VS, CAB_VS, CAB_FS };
 
   function loadPixels(url) {
@@ -422,7 +462,7 @@
       root.VTCableLink.next = st.next ? LOOKS[st.next].effect || null : null;      // (on the way from one cable look to another: the hand effect of the next one; the hands layer keeps the old effect until this look has gone)
       const pal = palette ? { ...palette, shade: lerp3(palette.shade, L.shade, tone), shade2: lerp3(palette.shade2, L.shade2, tone), key: lerp3(palette.key, L.key, tone), accent: lerp3(palette.accent, L.accent, tone) } : { ...L, gain: 1 };
       const bump = 4 * e * (1 - e), fx2 = fx ? { ...fx, shatter: Math.max(fx.shatter, 0.55 * bump) } : fx;
-      const hook = { fade: 1 - sstep(0.0, 0.55, e), solo: e >= 0.999, back: 1 + 0.52 * sstep(0, 1, st.k), post: { bloom: 0.55 + ((LOOKS[st.look].bloom === undefined ? 0.15 : LOOKS[st.look].bloom) - 0.55) * e, cool: e > 0.02 ? 1 : 0 }, render: (ctx) => render({ ...ctx, solo: e >= 0.999 }, e, t) };
+      const hook = { hue: st.look === 'matrix' && e > 0.02 ? [LIME[0], LIME[1], LIME[2], e] : null, fade: 1 - sstep(0.0, 0.55, e), solo: e >= 0.999, back: 1 + 0.52 * sstep(0, 1, st.k), post: { bloom: 0.55 + ((LOOKS[st.look].bloom === undefined ? 0.15 : LOOKS[st.look].bloom) - 0.55) * e, cool: e > 0.02 ? 1 : 0 }, render: (ctx) => render({ ...ctx, solo: e >= 0.999 }, e, t) };
       return { palette: pal, fx: fx2, hook };
     }
 
@@ -467,7 +507,7 @@
       const hype = WAKE ? -1 + (st.hy + 1) * PW : st.hy, LV = hype + 1, warm = clamp01(LV / 6);
       const heat = clamp01(LV - 1), fire = 0.5 * clamp01(LV - 2) + 0.5 * clamp01(LV - 3), gold = clamp01(LV - 4), cosmic = clamp01(LV - 5), hyU = [heat, fire, gold, cosmic];
       st.gold = gold; st.cosmic = cosmic; st.flowT += dt * (1.6 + 2.6 * A.level) * (1 + 1.6 * fire + 0.8 * cosmic);
-      const colA = lerp3(look.a, GOLDEN, 0.85 * gold), eyeC = lerp3(look.eye, [1.7, 1.05, 0.35], 0.6 * gold);
+      const green = st.look === 'matrix', colA = lerp3(look.a, green ? GREENEST : GOLDEN, 0.85 * gold), eyeC = lerp3(look.eye, green ? [0.9, 1.8, 0.7] : [1.7, 1.05, 0.35], 0.6 * gold);
       { const link = root.VTCableLink; if (link) { link.hype = hype; link.gold = gold; } }
       events(t, dt, ctx);
       rig.step(t, dt, model, WAKE ? { grow, bass: A.bass * clamp01(WAKE.life), level: A.level * clamp01(WAKE.life), slack: WAKE.slack, tight: WAKE.tight } : { grow, bass: A.bass, level: A.level });
@@ -501,7 +541,7 @@
       const solid = () => { com(P.solid).u('uGem', look.gem).u('uRingC', look.ring).u('uMetal', look.metal).u('uGemK', st.gemK + 0.25 * warm).u('uUnder', under).u('uDetail', 1.15 * Gp.detail).ui('uFormTex', 0).ui('uLineTex', 1).ui('uNormTex', 2);
         G.bindTex(0, Gp.formTex); G.bindTex(1, Gp.lineTex); G.bindTex(2, Gp.normTex);
         gl.vertexAttrib2f(Gp.aUv, 0, 0); gl.vertexAttrib2f(Gp.aMat, 4, 1); };
-      solid();
+      solid(); P.solid.u('uWag', [0, 0, 0, 0]);
       P.solid.ui('uKind', 1); gl.bindVertexArray(Gp.skullVao); gl.drawElements(gl.TRIANGLES, Gp.skullN, gl.UNSIGNED_SHORT, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, S.bPos); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.pos); gl.bindBuffer(gl.ARRAY_BUFFER, S.bNrm); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.nrm);
       P.solid.ui('uKind', 0); gl.bindVertexArray(S.faceVao); gl.drawElements(gl.TRIANGLES, S.faceN, gl.UNSIGNED_INT, 0);
@@ -513,17 +553,20 @@
         gl.bindBuffer(gl.ARRAY_BUFFER, Gp.mouthBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, mouthData);
         P.solid.ui('uKind', 3); gl.bindVertexArray(Gp.mouthVao); gl.drawArrays(gl.TRIANGLES, 0, NR * 3);
       }
-      P.solid.ui('uKind', 2); gl.bindVertexArray(Gp.gearVao);
+      const W4 = wagging(st, model, t, A); P.solid.ui('uKind', 2).u('uWag', W4); gl.bindVertexArray(Gp.gearVao);
       const bustR = Gp.ranges.bust || [0, 0], headN = bustR[0];                          // (the bust is the last material)
+      const cutTop = roof(t);      // the ribbed tubes from the crown end behind the song bar: nothing of them stands out above it
+      if (cutTop > 0) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, G.W, Math.round(G.H * (1 - cutTop / 1280))); }
       let ownGear = HK && HK.gear ? guard(st.look, 'gear', () => HK.gear(X) !== false) : false;      // (a look's own gear answers false when it has nothing to draw, not come yet or failed: the shared gear stands in)
-      if (ownGear === HK_FAIL) { ownGear = false; gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); solid(); P.solid.ui('uKind', 2); gl.bindVertexArray(Gp.gearVao); }      // (it threw: the solid pass as it was)
+      if (ownGear === HK_FAIL) { ownGear = false; gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); solid(); P.solid.ui('uKind', 2).u('uWag', W4); gl.bindVertexArray(Gp.gearVao); }      // (it threw: the solid pass as it was)
       ownGear = ownGear === true;
       if (!ownGear) gl.drawElements(gl.TRIANGLES, headN, gl.UNSIGNED_INT, 0);
+      if (cutTop > 0) gl.disable(gl.SCISSOR_TEST);
       // the bust keeps calm: it follows where the head is, and a third of its turn
       const s0 = Math.hypot(model[0], model[1], model[2]) || 1, Rb = [0, 0, 0, 0, 0, 0, 0, 0, 0];
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) Rb[r * 3 + c] = (r === c ? 0.68 : 0) + 0.32 * model[c * 4 + r] / s0;
       { let l = Math.hypot(Rb[0], Rb[3], Rb[6]) || 1; Rb[0] /= l; Rb[3] /= l; Rb[6] /= l; const d = Rb[0] * Rb[1] + Rb[3] * Rb[4] + Rb[6] * Rb[7]; Rb[1] -= d * Rb[0]; Rb[4] -= d * Rb[3]; Rb[7] -= d * Rb[6]; l = Math.hypot(Rb[1], Rb[4], Rb[7]) || 1; Rb[1] /= l; Rb[4] /= l; Rb[7] /= l; Rb[2] = Rb[3] * Rb[7] - Rb[6] * Rb[4]; Rb[5] = Rb[6] * Rb[1] - Rb[0] * Rb[7]; Rb[8] = Rb[0] * Rb[4] - Rb[3] * Rb[1]; }
-      if (bustR[1]) { P.solid.u('uModel', M4.trs(Rb, s0, [model[12], model[13], model[14]])); gl.drawElements(gl.TRIANGLES, bustR[1], gl.UNSIGNED_INT, bustR[0] * 4); }
+      if (bustR[1]) { P.solid.u('uBody', st.look === 'quantum' ? 1 : 0).u('uModel', M4.trs(Rb, s0, [model[12], model[13], model[14]])); gl.drawElements(gl.TRIANGLES, bustR[1], gl.UNSIGNED_INT, bustR[0] * 4); }
       // the cables' cores
       const pOwn = HK && HK.cable ? guard(st.look, 'cable', () => HK.cable(X)) : null, Pc = pOwn && pOwn !== HK_FAIL ? pOwn : P.cab;
       if (pOwn === HK_FAIL) { gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); }

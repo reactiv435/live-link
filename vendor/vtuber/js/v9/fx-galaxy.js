@@ -651,7 +651,7 @@
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, R.tex['dust-0']); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, R.tex['gas-1']); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.tex['gas-0']);
         R.disc.use().ui('uGas0', 0).ui('uGas1', 1).ui('uDust', 2).u('uR', 0.2).u('uS', [1, 4]).u('uExt', 1); gl.bindVertexArray(R.qv); gl.drawArrays(gl.TRIANGLES, 0, 6);
         gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_COLOR); R.disc.ui('uMode', 1); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.blendFunc(gl.ONE, gl.ONE);
-        for (const name of ['hole', 'warp', 'shock', 'flame']) quad(R[name].u('uS', [1, 4]).u('uExt', 1).u('uBox', [-1, -1, 1, 1]).u('uL', 0.1));
+        for (const name of ['hole', 'warp', 'shock', 'flame']) quad(R[name].use().u('uS', [1, 4]).u('uExt', 1).u('uBox', [-1, -1, 1, 1]).u('uL', 0.1));
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); quad(R.hole);
         if (HM) { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); HM.p.use().u('uS', [1, 4]).u('uL', 0.1); gl.bindVertexArray(HM.vao); gl.drawElements(gl.TRIANGLES, HM.n, gl.UNSIGNED_SHORT, 0); }
         gl.blendFunc(gl.ONE, gl.ONE);

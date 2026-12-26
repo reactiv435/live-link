@@ -1,0 +1,72 @@
+/* Two wide hook pads over the four shorter movement cues. */
+#rvDancePads[hidden]{display:none!important}
+#rvDancePads{
+  --brass:#ffd899; --signal:#ff523b;
+  container:rvDance / inline-size; width:100%; min-width:0;box-sizing:border-box;
+  border-block:1px solid #58433b;padding:12px 0 9px;margin:0 0 14px;
+  background:linear-gradient(115deg,#201a1899,#100e0d44);
+  font:600 12px/1.3 "Segoe UI",system-ui,sans-serif; color:#f2e7db
+}
+#rvDancePads *{box-sizing:border-box}
+#rvDancePads .rvd-row,#rvDancePads .rvd-foot,#rvDancePads .rvd-info{display:flex;align-items:center;justify-content:space-between;gap:9px}
+#rvDancePads .rvd-row{font-weight:800;font-size:14px;letter-spacing:.16em;text-transform:uppercase}
+#rvDancePads .rvd-sign{font-size:16px;color:var(--signal);display:inline-block;transform:rotate(14deg)}
+#rvDancePads .rvd-info{font:600 12px/1.1 Consolas,monospace;letter-spacing:.03em;color:#e9c2ad}
+#rvDancePads .rvd-info b{color:var(--brass);font:inherit}
+#rvDancePads .rvd-steps{display:flex;gap:3px;align-items:center;height:19px;margin:2px 0 5px}
+#rvDancePads .rvd-steps i{height:4px;border-radius:1px;background:#493a33;box-shadow:inset 0 1px 1px #0009;flex:1}
+#rvDancePads .rvd-steps .bar{height:7px;background:#786253}
+#rvDancePads .rvd-steps .bar:not(:first-child){margin-left:4px}
+#rvDancePads .rvd-steps .past{background:#d04231;box-shadow:0 0 5px #f5371644}
+#rvDancePads .rvd-steps .now{height:8px;background:#fff2c4;box-shadow:0 0 7px #ff7144}
+#rvDancePads .rvd-grid{display:grid;gap:6px;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 1px}
+#rvDancePads button{
+  border:1px solid #675049;border-radius:6px;
+  color:#fff1df;cursor:pointer;position:relative;user-select:none;touch-action:manipulation;
+  display:flex;gap:5px;align-items:center;justify-content:center;
+  font:650 12px/1.18 "Segoe UI",system-ui,sans-serif;text-transform:none;letter-spacing:0;
+  background:linear-gradient(#3f332e,#261d1a 70%);
+  box-shadow:inset 0 1px #fff2,0 3px 0 #0b0808,0 4px 0 #86503d70;
+  min-width:0;min-height:34px;padding:5px 10px;margin:0;outline-offset:3px;
+}
+#rvDancePads .rvd-grid button{padding:18px 2px 9px;min-height:78px;flex-direction:column;gap:6px;isolation:isolate}
+#rvDancePads .rvd-grid .rvd-hook{grid-column:span 2;padding-inline:7px;font-size:13px}
+#rvDancePads .rvd-index{position:absolute;top:5px;left:7px;font:600 10px/1 Consolas,monospace;letter-spacing:.04em;color:#d8b0a1}
+#rvDancePads .rvd-grid button::after{content:"";position:absolute;right:7px;top:8px;width:10px;height:3px;border-radius:1px;background:#140e0b;box-shadow:0 1px #fff2}
+#rvDancePads .rvd-grid svg{width:34px;height:23px;stroke-width:2.1;stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:#fdb096}
+#rvDancePads .rvd-name{max-width:100%;white-space:normal;text-align:center;text-wrap:balance}
+#rvDancePads button:disabled{opacity:.5;cursor:default}
+#rvDancePads button:enabled:hover{border-color:#fdac85;filter:brightness(1.13)}
+#rvDancePads button:focus-visible{outline:2px solid #ffddac}
+#rvDancePads button[aria-pressed=true],#rvDancePads button:enabled:active{
+  transform:translateY(2px); color:white;
+  background:radial-gradient(ellipse at 50% 0,#ec5824,#b92222 67%,#851424);
+  box-shadow:inset 0 1px 2px #771122,0 1px #170303,0 0 14px #e23d2438;
+  border-color:#ff915f
+}
+#rvDancePads button[aria-pressed=true] svg{stroke:#fff1da}
+#rvDancePads button[aria-pressed=true] .rvd-index{color:#ffe6c4}
+#rvDancePads button[aria-pressed=true]::after{background:#fff3c5;box-shadow:0 0 5px #ffffc5}
+#rvDancePads button.sent[aria-pressed=true]{background:#6c291c}
+#rvDancePads .rvd-foot{font-size:12px;line-height:1.35;color:#e1cfc3;margin-top:12px;min-height:36px}
+#rvDancePads .rvd-foot button{flex:none;min-height:35px;font-size:12px}
+#rvDancePads .rvd-foot button i{height:9px;width:9px;background:#ff6f52;border-radius:1px}
+@container rvDance (width < 286px){
+  #rvDancePads .rvd-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #rvDancePads .rvd-grid button{min-height:64px}
+  #rvDancePads .rvd-grid .rvd-hook{grid-column:auto;font-size:12px;padding-inline:3px}
+  #rvDancePads .rvd-info{font-size:11px;gap:4px}
+}
+@container rvDance (width < 200px){
+  #rvDancePads .rvd-row,#rvDancePads .rvd-foot{flex-wrap:wrap}
+  #rvDancePads .rvd-grid{grid-template-columns:1fr}
+}
+/* The three live scenes retain the selected host. */
+#shTab .rvVenues{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:5px 0 10px;container:rvTour / inline-size}
+#shTab .rvVenues .sh-b{position:relative;display:flex;align-items:flex-start;justify-content:flex-end;flex-direction:column;gap:1px;padding:34px 8px 9px;min-height:100px;min-width:0;text-align:left;font-size:14px;line-height:1.16;background:linear-gradient(to top,#0b0708 0%,#11090cb3 37%,#10070a19 80%),var(--place) center 36%/cover no-repeat;border-color:#735247;color:#ffefe3;text-shadow:0 1px 4px #000}
+#shTab .rvVenues .sh-b small{order:-1;letter-spacing:.12em;text-transform:uppercase;color:#ffd899;font:700 10px/1.4 "Segoe UI",sans-serif;max-width:100%}
+#shTab .rvVenues .sh-b:hover:enabled{border-color:#ff996a;filter:brightness(1.16)}
+#shTab .rvVenues .sh-b.on{border-color:#ffbd78;box-shadow:inset 0 -3px #ff7449}
+#shTab .rvVenues .sh-b.on::after{content:"✓";position:absolute;right:6px;top:6px;width:20px;height:20px;display:grid;place-items:center;border-radius:50%;background:#ffbb74;color:#190c07;font-size:14px;text-shadow:none}
+#shTab #shWorlds .sh-b[hidden]{display:none}
+@container rvTour (width < 291px){#shTab .rvVenues .sh-b{font-size:12px;padding:30px 4px 6px}#shTab .rvVenues .sh-b small{font-size:9px;letter-spacing:.02em}}

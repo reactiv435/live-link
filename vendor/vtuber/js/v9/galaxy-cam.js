@@ -171,7 +171,7 @@
         const k = fin(h.k) ? clamp(h.k) : 1; if (!(k > 0.03)) continue;
         const c = P(h.x, h.y), tips = goodPts(h.pts) ? TIPS.map((j) => P(h.pts[j * 2], h.pts[j * 2 + 1])) : null;
         const pin = h.pose === 'pinch' && Array.isArray(h.pinchAt) && fin(h.pinchAt[0]) && fin(h.pinchAt[1]) ? P(h.pinchAt[0], h.pinchAt[1]) : null;
-        out.push({ id: h.id, side: h.side, x: c[0], y: c[1], k, seen: h.seen !== false, size: clamp(num(h.size, 0.16), 0.04, 0.5) * ph, pose: h.pose || 'relaxed', tips, pin });
+        out.push({ id: h.id, side: h.side, x: c[0], y: c[1], vx:sx*num(h.vx,0)*ph, vy:num(h.vy,0)*ph, k, seen: h.seen !== false, size: clamp(num(h.size, 0.16), 0.04, 0.5) * ph, pose: h.pose || 'relaxed', tips, pin });
       }
       return out;
     }
@@ -225,10 +225,9 @@
         return;
       }
       const hs = hands ? hands() : null;
-      if (hs && hs.on) {
-        const fromHost = L && L.s ? handsOf(L.s.hands, A) : [];
-        const list = fromHost.length ? fromHost : handsOf(hs.picture, A);
-        if (drawParticlePlay(ctx, A, t, dt, kCam, list, L ? L.au : null)) st.fx++;
+      if (hs?.on && hs.effect==='particle-play') {
+        const list=handsOf(hs.picture,A);
+        if (drawParticlePlay(ctx,A,t,dt,kCam*clamp(num(hs.gain,1)),list,L?L.au:null))st.fx++;
         return;
       }
       if (st.idle++ > 8) { disc('particle'); disc('crimson'); if (st.idle > 20) disc('gold'); if (st.idle > 32) disc('white'); }      // nothing to draw: its pictures are made now, not on his key (chat's two colours a little later, one at a time)
@@ -412,36 +411,29 @@
       const alpha = (v) => { ctx.globalAlpha = clamp(clamp(v) * kCam); };
       const D = dots('pp', PP.cols.concat([PP.heart]));
       const dot = (x, y, sz, ci, al) => { alpha(al); if (D) ctx.drawImage(D[ci], x - sz, y - sz, sz * 2, sz * 2); else { ctx.fillStyle = css(ci < 6 ? PP.cols[ci] : PP.heart, 1); ctx.fillRect(x - sz * 0.4, y - sz * 0.4, sz * 0.8, sz * 0.8); } };
-      for (const h of hs) {
-        const fist = h.pose === 'fist', sz = h.size * (fist ? 0.55 : 1) * pulse, dir = h.side === 'left' ? -1 : 1;
-        alpha(0.32 * h.k * lit); blob(ctx, h.x, h.y, sz * 0.95, fist ? mix(PP.glow, WHITE, 0.35) : PP.glow, 0.7);
-        for (let i = 0; i < 40; i++) {
-          const an = (i / 40) * TAU + dir * st.ppRot * (1 + 0.35 * hash(i + 3)), rr = sz * (0.5 + 0.2 * hash(i + 1)) * (1 + 0.08 * Math.sin(t * 3 + i));
-          dot(h.x + Math.cos(an) * rr, h.y + Math.sin(an) * rr * 0.72, (4 + 6 * hash(i + 5)) * (h.size / 300) * pulse, i % 6, h.k * (0.45 + 0.45 * hash(i + 9)) * lit);
+      // A short comet behind actual travel replaces the permanent orbit.
+      // Avoid painting the face when either hand crosses it. Stopping both
+      // palms or losing the camera sample lets the transparent layer clear.
+      const away=(x,y)=>ss(.84,1.35,Math.hypot((x-A.x)/(A.rx||A.unit),(y-A.y)/(A.ry||A.unit)));
+      for(const h of hs){
+        const k=h.k*lit*away(h.x,h.y);
+        if(!(k>.018))continue;
+        const len=Math.hypot(h.vx,h.vy);
+        if(!(len>.04*A.ph))continue;
+        const reach=Math.min(h.size*1.8,len*.11),nx=h.vx/len,ny=h.vy/len;
+        const scale=Math.max(.58,Math.min(2.3,h.size/111))*pulse;
+        for(let i=0;i<18;i++){
+          const f=frac(t*1.35+hash(i+1)),x=h.x-nx*reach*f,y=h.y-ny*reach*f;
+          const spread=(hash(i+22)-.5)*h.size*(.18+.58*f);
+          const px=x-ny*spread,py=y+nx*spread;
+          dot(px,py,(1.2+1.6*hash(i+59))*scale,i%6,k*away(px,py)*Math.sin(f*Math.PI)*.86);
         }
-        if (h.tips) h.tips.forEach((tp, f) => { dot(tp[0], tp[1], 7 * (h.size / 300) * (f === 1 ? 1.4 : 1), 6, h.k * 0.9 * lit); for (let j = 0; j < 3; j++) { const an = t * 5 + j * 2.1 + f; dot(tp[0] + Math.cos(an) * 9, tp[1] + Math.sin(an) * 9, 3, (f + j) % 6, h.k * 0.6 * lit); } });
-        if (h.pin) for (let i = 0; i < 14; i++) { const u = frac(t * 0.9 + i / 14), an = i * 2.4 + t * 4, rr = sz * 0.6 * (1 - u); dot(h.pin[0] + Math.cos(an) * rr, h.pin[1] + Math.sin(an) * rr, 4 * (1 - 0.5 * u), i % 6, h.k * u); }
-      }
-      // two hands up: a little spiral between them, streams flowing into it from each palm
-      const two = hs.filter((h) => h.k > 0.2).slice(0, 2);
-      if (two.length === 2) {
-        const [h0, h1] = two, mx = (h0.x + h1.x) / 2, my = (h0.y + h1.y) / 2, dist = Math.hypot(h1.x - h0.x, h1.y - h0.y);
-        if (dist > 0.05 * A.ph) {
-          const Rm = 0.34 * dist * pulse, k2 = Math.min(h0.k, h1.k), S2 = disc('particle');
-          if (S2) { setDisc(ctx, mx, my, Rm, 0.82, -0.1, st.ppRot * 0.7); alpha(0.85 * k2 * lit); ctx.drawImage(S2.gas, -HS, -HS, SZ, SZ); alpha(0.95 * k2); ctx.drawImage(S2.stars, -HS, -HS, SZ, SZ); ctx.setTransform(1, 0, 0, 1, 0, 0); }
-          else { alpha(0.7 * k2 * lit); blob(ctx, mx, my, Rm, PP.cols[2], 0.6); }
-          alpha(k2 * lit); blob(ctx, mx, my, Rm * 0.32 * (1 + 0.4 * kick), PP.heart, 0.95);
-          const nx = -(h1.y - h0.y) / dist, ny = (h1.x - h0.x) / dist;
-          for (const [h, sgn] of [[h0, 1], [h1, -1]]) for (let i = 0; i < 22; i++) {
-            const u = frac(t * 0.55 + i / 22 + (sgn > 0 ? 0 : 0.5)), bend = 0.22 * dist * Math.sin(Math.PI * u) * sgn;
-            const x = h.x + (mx - h.x) * u + nx * bend, y = h.y + (my - h.y) * u + ny * bend;
-            dot(x, y, (3 + 4 * (1 - u)) * (dist / 600) * pulse, (i + (sgn > 0 ? 0 : 3)) % 6, k2 * (0.3 + 0.6 * Math.sin(Math.PI * u)) * lit);
-          }
+        if(h.tips)for(const [i,p] of h.tips.entries()){
+          dot(p[0],p[1],3.1*scale,i,k*away(...p)*.78);
         }
       }
       return true;
     }
-
     const gc = {
       attach(cam) {
         if (!cam || !Array.isArray(cam.hooks)) return false;

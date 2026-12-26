@@ -15,7 +15,7 @@
 //
 // THE TRANSFORM (real face <-> the Mask, the card -> his real face, one background -> the next)
 //   const tf = VTShowOpen.createTransform();
-//   tf.fire('toMask' | 'toReal' | 'cardToReal' | 'swap', t, { beat, power });   -> { t0, tI (the impact), tEnd }
+//   tf.fire('toMask' | 'toReal' | 'cardToReal' | 'cardToHost' | 'swap', t, { beat, power });   -> { t0, tI (the impact), tEnd }
 //   tf.sample(t) -> null (nothing running: the page draws NOTHING of the show layer) or
 //                   { kind, u (0..1 up to the impact), front (the scan line, 0 top .. 1 bottom, past 1 = gone),
 //                     burn (the burning edge behind the line), reveal (0..1: what comes after is shown), impact (1 at
@@ -99,7 +99,9 @@
 
   // ---------------------------------------------------------------- the transform
   // lead = the time from the press to the impact when there is no beat; tail = how long the impact rings out
-  const KINDS = { toMask: { lead: 2.5, tail: 1.3, sweep: 0.70 }, toReal: { lead: 2.1, tail: 0.9, sweep: 0.80 }, cardToReal: { lead: 1.5, tail: 0.25, sweep: 0.85 }, swap: { lead: 1.1, tail: 0.5, sweep: 0.9 } };
+  // cardToHost (Dec 18, every host): the countdown card burns away top to bottom off WHATEVER host he picked (a 3D host, a
+  // classic host, a Mask, Face Cam); the page draws the line over its own layers. reveal 1: the host under the line is shown.
+  const KINDS = { toMask: { lead: 2.5, tail: 1.3, sweep: 0.70 }, toReal: { lead: 2.1, tail: 0.9, sweep: 0.80 }, cardToReal: { lead: 1.5, tail: 0.25, sweep: 0.85 }, cardToHost: { lead: 0.9, tail: 0.8, sweep: 0.88 }, swap: { lead: 1.1, tail: 0.5, sweep: 0.9 } };
 
   /** when the impact falls: the next bar line when it is in reach, else the next beat, else `lead` after the press */
   function landing(t, lead, beat) {

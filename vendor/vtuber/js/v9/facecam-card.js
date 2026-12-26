@@ -38,23 +38,46 @@
     if (S.preset !== 'default') m.faceCam.preset = S.preset;
     if (S.hands !== 'auto') m.faceCam.hands = S.hands;
     if (!S.pulse) m.faceCam.pulse = false;
-    if (S.test) m.faceCam.test = { fx: S.test.fx, n: S.test.n, at: S.test.at };
+    if (S.test && Date.now()-S.test.at<1000) {
+      m.faceCam.test={fx:S.test.fx,n:S.test.n,at:S.test.at};
+    }
   }
-  function load(store) { try { const v = clean(JSON.parse((store || root.localStorage).getItem(STORE))); Object.assign(S, v); } catch (e) { Object.assign(S, clean(null)); } return state(); }
-  function save(store) { try { (store || root.localStorage).setItem(STORE, JSON.stringify({ on: S.on, pulse: S.pulse, preset: S.preset, hands: S.hands, map: S.map })); } catch (e) { /* a private window */ } }
+  function load(store) {
+    try {
+      const saved=JSON.parse((store || root.localStorage).getItem(STORE)),v=clean(saved);
+      // The original card enabled every trigger by default. Preserve custom
+      // destinations and sensitivity, but require a host to explicitly arm
+      // optional powers on this card before they can run again.
+      if(saved && saved.faceVersion!==2){
+        for(const [id,p] of Object.entries(v.map)){
+          if(id==='smile'&&p.fx==='sparkleTears')p.fx='smileLight';
+          const def=FC?.DEFAULT_MAP?.[id];
+          if(!def?.enabled || (p.fx && p.fx!==def.fx && p.fx!=='none'))p.enabled=false;
+        }
+      }
+      Object.assign(S,v);
+    } catch (e) { Object.assign(S,clean(null)); }
+    return state();
+  }
+  function save(store) { try { (store || root.localStorage).setItem(STORE, JSON.stringify({ faceVersion: 2, on: S.on, pulse: S.pulse, preset: S.preset, hands: S.hands, map: S.map })); } catch (e) { /* a private window */ } }
   function state() { return { on: S.on, pulse: S.pulse, preset: S.preset, hands: S.hands, map: JSON.parse(JSON.stringify(S.map)) }; }
   function setGesture(g, patch) { if (!FC || !FC.GESTURES.includes(g)) return false; const c = cleanMap({ [g]: patch || {} })[g]; if (!c) return false; S.map[g] = Object.assign({}, S.map[g] || {}, c); return true; }      // (a bad value is dropped; what was set stays)
-  function test(fx) { if (!FC || !FC.FX_IDS.includes(fx)) return false; S.test = { fx, n: ((S.test && S.test.n) || 0) + 1, at: Date.now() }; return true; }
-  function status(vt) { const v = vt || S.vt; return { on: S.on, preset: S.preset, hands: S.hands, live: !!(S.on && v && v.settings && v.settings.camMode) }; }
+  function test(fx) { if (!FC || !FC.FX_IDS.includes(fx)) return false; S.test = { fx, n: Date.now(), at: Date.now() }; return true; }
+  function status(vt) { const v = vt || S.vt; return { on: S.on, preset: S.preset, hands: S.hands, live: !!(S.on && v?.settings?.mask && v.settings.camMode) }; }
 
+  let returnCharacter='';
   /** the ONE CLICK: everything Face Cam needs, on (or off) */
   function go(vt, on, store) {
-    S.on = !!on; save(store);
+    S.on = !!on; S.test=null; save(store);
     if (S.on) {
-      if (vt.settings && !vt.settings.mask && vt.setCharacter) vt.setCharacter('mask');
+      if (vt.settings && !vt.settings.mask && vt.setCharacter) {returnCharacter=vt.settings.character;vt.setCharacter('mask');}
       if (vt.setCamMode) vt.setCamMode(true);
       if (vt.live && !vt.live.on && vt.setOn) vt.setOn(true);
-    } else if (vt.setCamMode) vt.setCamMode(false);
+    } else if (vt.setCamMode) {
+      vt.setCamMode(false);
+      if(returnCharacter&&vt.settings?.mask)vt.setCharacter?.(returnCharacter);
+      returnCharacter='';
+    }
     try { vt.claim && vt.claim(); vt.sendAvatar && vt.sendAvatar(); } catch (e) { /* the next message carries it */ }
     return S.on;
   }

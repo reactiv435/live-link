@@ -1,0 +1,333 @@
+/* Host controls only. Removing data-rv-ui restores the original sheets.
+   Keep the legacy signal colours local to their meters and status lamps. */
+html[data-rv-ui] {
+  --rv-ui-glow: color-mix(in srgb, var(--rv-accent) 22%, transparent);
+  --rv-ui-trim: color-mix(in srgb, var(--rv-edge) 43%, var(--rv-line));
+  --rv-ui-caption: color-mix(in srgb, var(--rv-bright) 68%, #a8adb6);
+  --rv-ui-back:
+    radial-gradient(85% 55% at 17% -14%, color-mix(in srgb, var(--rv-accent) 16%, transparent), transparent 88%),
+    radial-gradient(62% 76% at 108% 30%, color-mix(in srgb, var(--rv-edge) 8%, transparent), transparent 82%),
+    var(--rv-surface);
+  --rv-ui-panel: linear-gradient(153deg, var(--rv-raised), color-mix(in srgb, var(--rv-surface) 72%, var(--rv-raised)) 82%);
+  --rv-ui-key: linear-gradient(176deg, color-mix(in srgb, var(--rv-raised) 93%, white), var(--rv-raised) 65%);
+  --rv-ui-down: linear-gradient(108deg, var(--rv-selected), color-mix(in srgb, var(--rv-selected) 47%, var(--rv-surface)));
+  --rv-ui-rim: inset 0 1px #ffffff21, inset 0 -1px #0004;
+  --rv-ui-lit: inset 0 1px #ffffff29, inset 0 -2px var(--rv-accent), 0 2px 12px var(--rv-ui-glow);
+}
+
+@media (forced-colors: none) {
+/* Show. The title, card corners and section labels carry the palette.
+   Leave the FPS graph, safety buttons and tracker feedback independent. */
+html[data-rv-ui] #shTab,
+html[data-rv-ui] #rvPre,
+html[data-rv-ui] #bd,
+html[data-rv-ui] #bdDeep,
+html[data-rv-ui] #dk .dk-room,
+html[data-rv-ui] #rvMaskRoom .rm-full {
+  background: var(--rv-ui-back);
+}
+html[data-rv-ui] #shTab .sh-title { text-shadow: 0 0 13px var(--rv-ui-glow); }
+html[data-rv-ui] #shTab .sh-title b,
+html[data-rv-ui] #rvPre header b span,
+html[data-rv-ui] main > h1 b { color: var(--rv-accent); }
+html[data-rv-ui] #shTab .sh-card {
+  background: var(--rv-ui-panel);
+  border-color: var(--rv-line);
+  box-shadow: inset 0 1px #ffffff0b, 0 4px 12px #0002;
+}
+html[data-rv-ui] #shTab .sh-card::before { border-color: var(--rv-accent); }
+html[data-rv-ui] #shTab .sh-card::after { border-color: var(--rv-ui-trim); }
+html[data-rv-ui] #shTab .sh-h > span:first-child,
+html[data-rv-ui] #shTab .rv-room > summary > span,
+html[data-rv-ui] #shTab #rvMotion summary,
+html[data-rv-ui] #rvPrivateMenu strong { color: var(--rv-bright); }
+html[data-rv-ui] #shTab .rv-room,
+html[data-rv-ui] #shTab .rv-room .rv-pair { border-color: var(--rv-line); }
+html[data-rv-ui] #shTab .rv-room > summary::marker { color: var(--rv-edge); }
+html[data-rv-ui] #shTab .rv-room[open] > summary::marker { color: var(--rv-accent); }
+html[data-rv-ui] #shTab #rvHypeBar:enabled,
+html[data-rv-ui] #shTab :is(#rvRigInput, #rvMotion),
+html[data-rv-ui] #shTab #rvRun #rvPrivate :is(input:not([type=checkbox]), select):enabled {
+  border-color: var(--rv-line);
+  background: var(--rv-surface);
+}
+html[data-rv-ui] #shTab #rvMotion { border-left-color: var(--rv-edge); }
+html[data-rv-ui] #shTab #rvRigInput > div { border-color: var(--rv-line); }
+html[data-rv-ui] #shTab #rvRigInput span,
+html[data-rv-ui] #shTab :is(#rvHandsHint, #rvMoveGuide, #shFaceNote, #rvCheckinState, #rvThemeStatus).sh-note {
+  color: var(--rv-ui-caption);
+}
+html[data-rv-ui] #rvPrivateMenu {
+  background: color-mix(in srgb, var(--rv-surface) 97%, transparent);
+  border-color: var(--rv-ui-trim);
+}
+
+/* Segment buttons and private notes. The moment marker and Hands off
+   retain their own hot-key colours, even when a segment is selected. */
+html[data-rv-ui] #shTab #rvRun,
+html[data-rv-ui] #shTab #rvFitOffer {
+  background: linear-gradient(112deg, color-mix(in srgb, var(--rv-accent) 10%, var(--rv-raised)), var(--rv-surface) 65%);
+  border-color: var(--rv-ui-trim);
+  box-shadow: inset 3px 0 var(--rv-accent), inset 0 1px #ffffff0e;
+}
+html[data-rv-ui] #shTab #rvRun .rvTitle b,
+html[data-rv-ui] #shTab #rvRun .rvDesk,
+html[data-rv-ui] #shTab #rvRun #rvPrivate label { color: var(--rv-bright); }
+html[data-rv-ui] #shTab #rvRun .rvDrawer { border-color: var(--rv-line); }
+html[data-rv-ui] #shTab #rvRun input[type=checkbox]:enabled { accent-color: var(--rv-selected); }
+
+/* Limit key faces to text controls. World art uses its own background
+   and the sign, source and colour editors keep their original styles. */
+html[data-rv-ui] #shTab #rvRun :where([id^="rvGo-"], #rvSee, #rvDetails, #rvThanked):enabled,
+html[data-rv-ui] #shTab #shP-hatter:enabled,
+html[data-rv-ui] #shTab #rvModes button:enabled,
+html[data-rv-ui] #shTab :is(#shCheck, #rvMaskSee, #rvExport, #rvShelf, #rvFittingMochi, #rvKiss, #rvHouseCue, #rvSelect07, #rvSelect15):enabled,
+html[data-rv-ui] #shTab .sh-close:enabled,
+html[data-rv-ui] #shTab :is(#shHands, #shFace, #shWorlds, #shMasks, #shPresets, .sh-fcp, .sh-sens) .sh-b:enabled:not(.hot, .chrome, .safe, .pulse),
+html[data-rv-ui] #shTab .rv-costumes .rv-preference:enabled {
+  color: #f6f7fa;
+  background: var(--rv-ui-key);
+  border-color: var(--rv-line);
+  box-shadow: var(--rv-ui-rim);
+}
+html[data-rv-ui] #shTab #rvRun [id^="rvGo-"]:enabled small,
+html[data-rv-ui] #shTab #shPresets .sh-b:enabled:not(.chrome, #shCountdown) small,
+html[data-rv-ui] #shTab #rvModes button:enabled small,
+html[data-rv-ui] #shTab :is(#shCheck, #rvExport, #rvShelf, #rvFittingMochi, #rvSelect07, #rvSelect15):enabled small,
+html[data-rv-ui] #shTab .rv-costumes .rv-preference:enabled small,
+html[data-rv-ui] #shTab #shWorlds .sh-b:enabled small { color: var(--rv-ui-caption); }
+html[data-rv-ui] #shTab #rvRun :where([id^="rvGo-"], #rvSee, #rvDetails, #rvThanked):enabled:hover,
+html[data-rv-ui] #shTab #shP-hatter:enabled:hover,
+html[data-rv-ui] #shTab #rvModes button:enabled:hover,
+html[data-rv-ui] #shTab :is(#shCheck, #rvMaskSee, #rvExport, #rvShelf, #rvFittingMochi, #rvKiss, #rvHouseCue, #rvSelect07, #rvSelect15):enabled:hover,
+html[data-rv-ui] #shTab .sh-close:enabled:hover,
+html[data-rv-ui] #shTab :is(#shHands, #shFace, #shWorlds, #shMasks, #shPresets, .sh-fcp, .sh-sens) .sh-b:enabled:hover:not(.hot, .chrome, .safe, .pulse),
+html[data-rv-ui] #shTab .rv-costumes .rv-preference:enabled:hover {
+  border-color: var(--rv-edge);
+  box-shadow: var(--rv-ui-rim), inset 0 0 0 1px var(--rv-ui-glow);
+}
+/* Keep the silver preset's dark legend over metal even when hovered.
+   Active presets share the same white-on-colour treatment. */
+html[data-rv-ui] #shTab #shP-chill.chrome:enabled:hover:not(.on) {
+  background: linear-gradient(180deg, #f2f4f8, #a4a8af);
+  border-color: var(--rv-edge);
+}
+html[data-rv-ui] #shTab #shPresets :is(#shP-hatter, #shP-chill).on:enabled,
+html[data-rv-ui] #shTab #shCheck.on:enabled,
+html[data-rv-ui] #shTab #rvRun [id^="rvGo-"][aria-pressed=true]:enabled,
+html[data-rv-ui] #shTab #rvRun #rvDetails[aria-expanded=true]:enabled,
+html[data-rv-ui] #shTab #rvModes button[aria-pressed=true]:enabled,
+html[data-rv-ui] #shTab :is(#rvShelf, #rvFittingMochi, #rvHouseCue, #rvSelect07, #rvSelect15)[aria-pressed=true]:enabled,
+html[data-rv-ui] #shTab :is(#shHands, #shFace, #shWorlds, #shMasks, #shPresets, .sh-fcp, .sh-sens) .sh-b.on:enabled:not(.hot, .chrome, .safe, .pulse),
+html[data-rv-ui] #rvMonitor .rm-mode button[aria-pressed=true]:enabled,
+html[data-rv-ui] #bdDeep .bdd-tab.bd-lit:enabled,
+html[data-rv-ui] #dk.dk2 .dk2-tabs button.on:enabled,
+html[data-rv-ui] #dk .dk-chars button.on:enabled {
+  background: var(--rv-ui-down);
+  border-color: var(--rv-accent);
+  box-shadow: var(--rv-ui-lit);
+  color: white;
+}
+html[data-rv-ui] #shTab #shPresets .sh-b.on:enabled:not(#shCountdown) small,
+html[data-rv-ui] #shTab #shCheck.on:enabled small,
+html[data-rv-ui] #shTab #rvRun [id^="rvGo-"][aria-pressed=true]:enabled small,
+html[data-rv-ui] #shTab #rvModes button[aria-pressed=true]:enabled small,
+html[data-rv-ui] #shTab :is(#rvShelf, #rvFittingMochi, #rvSelect07, #rvSelect15)[aria-pressed=true]:enabled small,
+html[data-rv-ui] #shTab #shWorlds .sh-b.on:enabled small,
+html[data-rv-ui] #dk.dk2 .dk2-tabs button.on:enabled small { color: white; }
+html[data-rv-ui] #shTab #rvModes button[aria-pressed=true]:enabled::before { color: var(--rv-bright); }
+
+/* A locked control still explains what the host needs to do. Flatten
+   inactive keys without fading their tiny captions into the panel. */
+html[data-rv-ui] #shTab :is(#rvSelect07, #rvSelect15, #rvFittingMochi, #rvShelf, #rvHouseCue, #rvKiss, #rvExport):disabled,
+html[data-rv-ui] #rvDancePads .rvd-grid button:disabled:not(.sent, [aria-pressed=true]) {
+  background: var(--rv-surface);
+  color: var(--rv-ui-caption);
+  border-color: var(--rv-line);
+  box-shadow: none;
+  opacity: .76;
+}
+html[data-rv-ui] #shTab :is(#rvSelect07, #rvSelect15, #rvFittingMochi, #rvShelf, #rvHouseCue, #rvExport):disabled small,
+html[data-rv-ui] #rvDancePads .rvd-grid button:disabled:not(.sent, [aria-pressed=true]) .rvd-index {
+  color: var(--rv-ui-caption);
+}
+html[data-rv-ui] #rvDancePads .rvd-grid button:disabled:not(.sent, [aria-pressed=true]) svg { stroke: currentColor; }
+
+/* A selected venue gets a perimeter and a tick. Its image and dark
+   text scrim stay on the button, including during hover. */
+html[data-rv-ui] #shTab #rvVenues .sh-b:enabled:is(:hover, .on) {
+  background: linear-gradient(to top, #0b0708 0%, #11090cb3 37%, #10070a19 80%), var(--place, none) center 36%/cover no-repeat;
+}
+html[data-rv-ui] #shTab #rvVenues .sh-b:enabled:hover { border-color: var(--rv-edge); }
+html[data-rv-ui] #shTab #rvVenues .sh-b.on:enabled {
+  border-color: var(--rv-accent);
+  box-shadow: inset 0 -3px var(--rv-accent), 0 1px 10px var(--rv-ui-glow);
+}
+html[data-rv-ui] #shTab #rvVenues .sh-b.on:enabled::after,
+html[data-rv-ui] #shTab .rv-costumes .rv-preference[aria-pressed=true]:enabled em {
+  color: var(--rv-ink);
+  background: var(--rv-accent);
+}
+html[data-rv-ui] #shTab #rvHouseCue:enabled strong,
+html[data-rv-ui] #shTab .rv-costumes .rv-preference:enabled i { color: var(--rv-bright); }
+html[data-rv-ui] #shTab #rvHouseCue:enabled i::before {
+  background: linear-gradient(90deg, var(--rv-edge), var(--rv-accent));
+}
+html[data-rv-ui] #shTab .rv-costumes .rv-preference:enabled[aria-pressed=false] em {
+  background: var(--rv-surface);
+  color: var(--rv-ui-caption);
+}
+html[data-rv-ui] #shTab .rv-costumes .rv-preference[aria-pressed=true]:enabled {
+  background: linear-gradient(103deg, color-mix(in srgb, var(--rv-accent) 13%, var(--rv-raised)), var(--rv-raised) 78%);
+  border-color: var(--rv-ui-trim);
+  box-shadow: inset 2px 0 var(--rv-accent);
+}
+
+/* Dance. Preserve pad travel, the distinct pending state and the red
+   stop key. The step strip follows the existing transport clock. */
+html[data-rv-ui] #rvDancePads {
+  --brass: var(--rv-bright);
+  --signal: var(--rv-accent);
+  background: linear-gradient(104deg, color-mix(in srgb, var(--rv-edge) 5%, var(--rv-surface)), transparent);
+  border-color: var(--rv-ui-trim);
+}
+html[data-rv-ui] #rvDancePads .rvd-info { color: var(--rv-ui-caption); }
+html[data-rv-ui] #rvDancePads .rvd-steps i { background: var(--rv-line); }
+html[data-rv-ui] #rvDancePads .rvd-steps i.bar { background: var(--rv-ui-trim); }
+html[data-rv-ui] #rvDancePads .rvd-steps i.past { background: var(--rv-accent); box-shadow: none; }
+html[data-rv-ui] #rvDancePads .rvd-steps i.now { background: white; box-shadow: 0 0 7px var(--rv-edge); }
+html[data-rv-ui] #rvDancePads .rvd-grid button:enabled:not(.sent) {
+  background: var(--rv-ui-key);
+  border-color: var(--rv-ui-trim);
+  box-shadow: inset 0 1px #fff2, 0 3px 0 var(--rv-surface), 0 4px 0 var(--rv-line);
+}
+html[data-rv-ui] #rvDancePads .rvd-grid button:enabled:not(.sent) svg { stroke: var(--rv-bright); }
+html[data-rv-ui] #rvDancePads .rvd-grid button:enabled:not(.sent) .rvd-index { color: var(--rv-ui-caption); }
+html[data-rv-ui] #rvDancePads .rvd-grid button:enabled:not(.sent):hover { border-color: var(--rv-edge); }
+html[data-rv-ui] #rvDancePads .rvd-grid button:enabled:not(.sent):is([aria-pressed=true], :active) {
+  background: radial-gradient(130% 90% at 50% -4%, var(--rv-selected), color-mix(in srgb, var(--rv-selected) 53%, var(--rv-surface)));
+  border-color: var(--rv-accent);
+  box-shadow: inset 0 2px 4px #0004, 0 1px var(--rv-surface), 0 1px 14px var(--rv-ui-glow);
+}
+html[data-rv-ui] #rvDancePads .rvd-grid button:enabled:not(.sent)[aria-pressed=true] svg { stroke: white; }
+html[data-rv-ui] #rvDancePads .rvd-grid button:enabled:not(.sent)[aria-pressed=true] .rvd-index { color: white; }
+html[data-rv-ui] #rvDancePads .rvd-grid button:enabled:not(.sent)[aria-pressed=true]::after {
+  background: var(--rv-bright);
+  box-shadow: 0 0 7px var(--rv-accent);
+}
+
+/* Private fitting and preview. Only the surrounds change, never the
+   alignment guides, camera pixels, warning copy or photos. */
+html[data-rv-ui] #rvPre .rvPreFrame,
+html[data-rv-ui] #rvFitGuide,
+html[data-rv-ui] #rvMonitor,
+html[data-rv-ui] #bdPick .bp-box {
+  border-color: var(--rv-ui-trim);
+  background: var(--rv-ui-panel);
+  box-shadow: 0 26px 88px #000a, inset 0 1px #fff1;
+}
+html[data-rv-ui] #rvFitGuide header,
+html[data-rv-ui] #rvMonitor .rm-body {
+  background: var(--rv-ui-back);
+  border-color: var(--rv-line);
+}
+html[data-rv-ui] #rvFitGuide footer { background: var(--rv-surface); border-color: var(--rv-line); }
+html[data-rv-ui] #rvFitGuide .fitSteps [data-state=current] i {
+  color: white;
+  background: var(--rv-selected);
+  border-color: var(--rv-accent);
+}
+html[data-rv-ui] #rvFitGuide header b,
+html[data-rv-ui] #rvPre .rvPreMain > small,
+html[data-rv-ui] #rvMaskRoom .rm-private,
+html[data-rv-ui] #rvMonitor .rm-kicker { color: var(--rv-bright); }
+html[data-rv-ui] #rvMaskRoom .rm-private i,
+html[data-rv-ui] #rvMonitor .rm-kicker i {
+  background: repeating-linear-gradient(90deg, var(--rv-accent) 0 6px, transparent 6px 9px);
+}
+/* The chosen portrait remains marked while the fitting is starting.
+   Keep the setup sheet's disabled opacity and wait cursor. */
+html[data-rv-ui] #rvPre #rvPreStart:disabled,
+html[data-rv-ui] #rvPre #rvPreCast button[aria-pressed=false] {
+  background: var(--rv-surface);
+  color: var(--rv-ui-caption);
+  border-color: var(--rv-line);
+  box-shadow: none;
+}
+html[data-rv-ui] #rvPre #rvPreCast button[aria-pressed=false] small { color: var(--rv-ui-caption); }
+html[data-rv-ui] #rvPre #rvPreCast button[aria-pressed=true] {
+  color: white;
+  background: var(--rv-ui-down);
+  border-color: var(--rv-accent);
+  box-shadow: inset 0 0 0 1px var(--rv-accent);
+}
+html[data-rv-ui] #rvPre #rvPreCast button[aria-pressed=true] small { color: white; }
+html[data-rv-ui] #rvPre #rvPreCast button[aria-pressed=true]::after { border-color: var(--rv-bright); }
+html[data-rv-ui] #rvPre #rvPreStart:enabled,
+html[data-rv-ui] #rvFitGuide #rvFitNext:enabled,
+html[data-rv-ui] #rvFitOffer #rvFitFirst:enabled,
+html[data-rv-ui] #shTab #rvCalibrate:enabled {
+  color: white;
+  background: var(--rv-ui-down);
+  border-color: var(--rv-accent);
+  box-shadow: var(--rv-ui-rim), 0 4px 15px var(--rv-ui-glow);
+}
+
+/* Board, deck and classic controls. Keep group signal colours, live
+   power, reset, armed commands, thumbnails and swatches independent. */
+html[data-rv-ui] body { background: var(--rv-ui-back); }
+html[data-rv-ui] #bd .bd-brand { border-left-color: var(--rv-accent); }
+html[data-rv-ui] #bd .bd-brand small,
+html[data-rv-ui] #bd .bd-foot b,
+html[data-rv-ui] #bdDeep h3,
+html[data-rv-ui] #bdPick .bp-sec > u { color: var(--rv-bright); }
+html[data-rv-ui] #bd .bd-chars button:enabled { --tone: var(--rv-accent); }
+html[data-rv-ui] #bd .bd-grp { background: var(--rv-ui-panel); border-color: var(--rv-line); }
+html[data-rv-ui] #bd .bd-cells,
+html[data-rv-ui] #bdDeep .bdd-body,
+html[data-rv-ui] #shTab { scrollbar-color: var(--rv-ui-trim) var(--rv-surface); }
+html[data-rv-ui] #bd .bd-cells::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--rv-accent), var(--rv-ui-trim));
+}
+html[data-rv-ui] #bd .bd-chars,
+html[data-rv-ui] #bdDeep .bdd-close:enabled {
+  border-color: var(--rv-ui-trim);
+  background: var(--rv-surface);
+}
+html[data-rv-ui] #bd :is(.bd-grp, .bd-chars) .bd-b:enabled:not(.bd-lit, .bd-down, .bd-flash, .bd-busy, .bd-stop, .bd-arm, .bd-play, [style*="background"]) {
+  background: var(--rv-ui-key);
+  border-color: var(--rv-line);
+  box-shadow: var(--rv-ui-rim);
+}
+html[data-rv-ui] #bd :is(.bd-grp, .bd-chars) .bd-b:enabled:hover:not(.bd-lit, .bd-down, .bd-flash, .bd-busy, .bd-stop, .bd-arm, .bd-play, [style*="background"]) {
+  border-color: var(--rv-edge);
+}
+html[data-rv-ui] #bd .bd-grp[data-tone=crimson] > .bd-h b,
+html[data-rv-ui] #bd .bd-grp[data-tone=crimson]::before { --tone: var(--rv-accent); }
+html[data-rv-ui] #bd .bd-tools .bd-scenes:enabled:not(.bd-arm) { border-color: var(--rv-ui-trim); }
+html[data-rv-ui] #dk .dk-room::after {
+  background: linear-gradient(90deg, transparent, var(--rv-ui-glow) 38%, transparent);
+  opacity: .28;
+}
+html[data-rv-ui] #dk .dk-brand b { color: var(--rv-accent); -webkit-text-fill-color: var(--rv-accent); }
+html[data-rv-ui] #dk .dk-top,
+html[data-rv-ui] #dk.dk2 .dk2-bar { border-color: var(--rv-line); }
+html[data-rv-ui] main > .card:not(#signCard, #overlayCard, #colourCard) {
+  background: var(--rv-ui-panel);
+  border-color: var(--rv-line);
+}
+html[data-rv-ui] main > #heroes .hero.sel:enabled {
+  border-color: var(--rv-accent);
+  background: var(--rv-ui-down);
+  box-shadow: var(--rv-ui-lit);
+}
+html[data-rv-ui] #shBtn:enabled,
+html[data-rv-ui] #bd #shBtn:enabled {
+  color: var(--rv-ink);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--rv-accent) 83%, white), var(--rv-accent) 60%);
+  border-color: var(--rv-accent);
+  box-shadow: inset 0 1px #fff5, 0 2px 14px var(--rv-ui-glow);
+}
+html[data-rv-ui] #shBtn:enabled:hover,
+html[data-rv-ui] #bd #shBtn:enabled:hover { border-color: var(--rv-bright); }
+}

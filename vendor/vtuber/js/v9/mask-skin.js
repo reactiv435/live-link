@@ -13,24 +13,36 @@
   'use strict';
   const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
   const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-  const NB = 21, B = { head: 0, jaw: 1, goggles: 2, cornerR: 3, cornerL: 4, upLip: 5, loLip: 6, padR: 7, padL: 8, nose: 9, cheekR: 10, cheekL: 11, earR: 12, earL: 13, browR: 14, browL: 15, earTipR: 16, earTipL: 17, dangleR: 18, dangleC: 19, dangleL: 20 };   // M5d: floppy ear tips, swinging brass (the chain loops, the pendant)
+  const NB = 22, B = { head: 0, jaw: 1, goggles: 2, cornerR: 3, cornerL: 4, upLip: 5, loLip: 6, padR: 7, padL: 8, nose: 9, cheekR: 10, cheekL: 11, earR: 12, earL: 13, browR: 14, browL: 15, earTipR: 16, earTipL: 17, dangleR: 18, dangleC: 19, dangleL: 20, chain: 21 };   // M5d: floppy ear tips, swinging brass (the chain loops, the pendant)
 
   const VS = `#version 300 es
   precision highp float;
   layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in vec2 aUV;
   layout(location=3) in vec4 aB; layout(location=4) in vec4 aW; layout(location=5) in vec4 aF;
-  uniform mat4 uModel, uViewProj, uFit, uBone[${NB}];
+  uniform mat4 uModel, uViewProj, uFit, uBone[${NB}]; uniform vec3 uCam;
   out vec3 vW, vN, vM, vDbg; out vec2 vUV; out float vLens, vGate, vCur, vD, vLow, vBrow, vTeeth, vIn;
   vec3 hue(float i) { return 0.5 + 0.5 * cos(6.2832 * (i / 7.0 + vec3(0.0, 0.33, 0.67))); }
   void main() {
     mat4 S = uBone[int(aB.x)] * aW.x + uBone[int(aB.y)] * aW.y + uBone[int(aB.z)] * aW.z + uBone[int(aB.w)] * aW.w;
     vec3 p = (S * vec4(aPos, 1.0)).xyz, n = mat3(S) * aNrm;
     vec4 w = uModel * (uFit * vec4(p, 1.0)); vW = w.xyz; vN = mat3(uModel) * mat3(uFit) * n; vM = aPos; vUV = vec2(aUV.x, 1.0 - aUV.y);
-    float fl = floor(aF.x * 255.0 + 0.5); vLens = mod(fl, 4.0); vGate = (mod(floor(fl / 8.0), 2.0) > 0.5 || vLens > 0.5 || abs(aB.x - 9.0) < 0.5 || max(max(aB.x, aB.y), max(aB.z, aB.w)) > 17.5) ? 0.0 : 1.0;   // M5e vCur = mod(floor(fl / 32.0), 2.0); vLow = mod(floor(fl / 4.0), 2.0); vD = aF.y; vBrow = mod(floor(fl / 64.0), 2.0); vTeeth = mod(floor(fl / 16.0), 2.0); vIn = aF.z;
+    float fl = floor(aF.x * 255.0 + 0.5); vLens = mod(fl, 4.0); vGate = (mod(floor(fl / 8.0), 2.0) > 0.5 || vLens > 0.5 || abs(aB.x - 9.0) < 0.5 || max(max(aB.x, aB.y), max(aB.z, aB.w)) > 17.5) ? 0.0 : 1.0;
+    vCur = mod(floor(fl / 32.0), 2.0); vLow = mod(floor(fl / 4.0), 2.0); vD = aF.y;
+    vBrow = mod(floor(fl / 64.0), 2.0); vTeeth = mod(floor(fl / 16.0), 2.0); vIn = aF.z;
     vDbg = mod(floor(fl / 64.0), 2.0) > 0.5 ? vec3(1.0, 0.9, 0.0) : mod(floor(fl / 32.0), 2.0) > 0.5 ? vec3(0.0, 1.0, 1.0) : mod(floor(fl / 8.0), 2.0) > 0.5 ? vec3(1.0) : (aB.x < 0.5 ? vec3(0.12) : hue(aB.x) * (0.4 + 0.6 * aW.x));
     gl_Position = uViewProj * w;
+    if (vBrow > 0.5) { vec4 q = uViewProj * vec4(w.xyz + normalize(uCam - w.xyz) * 0.085 * length(uFit[0].xyz), 1.0); gl_Position.z = q.z / q.w * gl_Position.w; }   // the brows are never cut by the brim: they show over it, as in a drawing
   }`;
+  // The painted mouth is cut out of the skin. Reveal its replacement
+  // on the same vertical line so the cheek stays covered during a turn.
   const LIGHT = `
+  uniform float uRevealY;
+  vec3 reveal(vec3 col, float y, out float seen) {
+    float dy = y - uRevealY, band = dy / 0.035, lt = exp(-band * band);
+    seen = smoothstep(-0.03, 0.03, dy);
+    if (seen < 0.01 && lt < 0.02) discard;
+    return col * seen + vec3(1.6, 0.25, 0.1) * lt * 2.0;
+  }
   // M5f the muzzle wears the face's own velvet: a clean crimson velvet patch of the Meshy atlas, mirror-tiled at the cheeks' texel density (0.276 uv / unit)
   vec2 mzUV(vec2 p) { vec2 q = (p - vec2(0.0, -0.45)) * (0.276 / 0.0135); q = abs(mod(q + 1.0, 4.0) - 2.0) - 1.0; return vec2(0.0449, 0.5557) + q * 0.0135; }
   const float PI = 3.14159265;
@@ -50,9 +62,11 @@
   }`;
   const FS = `#version 300 es
   precision highp float; precision highp sampler2D;
-  in vec3 vW, vN, vM, vDbg; in float vCur, vD, vLow, vBrow, vTeeth, vIn; uniform float uCov, uMzOn; uniform vec4 uAp, uMz0, uMz1, uMz2, uMz3; in vec2 vUV; in float vLens, vGate; out vec4 o; uniform float uDebug;
+  #define MZ 1
+  // MZ 1 = MUZZLE (below) is on
+  in vec3 vW, vN, vM, vDbg; in float vCur, vD, vLow, vBrow, vTeeth, vIn; uniform float uCov, uMzOn; uniform vec4 uAp, uMz0, uMz1, uMzE, uMzF, uEaR, uEaL, uEbR, uEbL; uniform vec3 uViewM; in vec2 vUV; in float vLens, vGate; out vec4 o; uniform float uDebug;
   uniform sampler2D uBase, uOrm, uNrm; uniform vec3 uCam, uRight, uUp, uFwd;
-  uniform float uGain, uForm, uTime, uBass, uBeat, uLevel, uGlowK, uTopY, uBotY;
+  uniform float uGain, uTime, uBass, uBeat, uLevel, uGlowK;
   uniform vec4 uLensR, uLensB;          // centre xy (mask units), glass radius, how CLOSED that lens' lid is (0..1)
   uniform vec4 uGaze;                   // where he looks: red lens xy, blue lens xy (-1..1)
   uniform vec4 uWk, uSock[6];           // HATTER COUNTDOWN (js/v9/hatter-countdown.js): x on, y life (colour reach), z spiral eyes, w gain; the tubes' sockets (mask units) + their flash
@@ -75,29 +89,32 @@
   void main() {
     // the lip curtain: covers the teeth from the lip edges in (uCov 1 = a closed mouth), an aperture (the O) cut out of it
     float lipLine = 0.0, rimO = 0.0;
-    if (uMzOn > 0.5 && vM.y < -0.372) { vec2 ag = (vM.xy - uMz3.xy) / uMz3.zw; if (dot(ag, ag) < 1.0 && vM.z > -0.3) discard; }   /* M5g deeper: no inner shards */   // M5e the mouth gap: nothing painted (or Meshy's teeth) in it
-    if (uMzOn > 0.5 && vGate > 0.5 && vM.z > 0.12 && vM.y < -0.372) {   // M5e the painted muzzle under the modeled one is cut out
-      vec2 a0 = (vM.xy - uMz0.xy) / uMz0.zw, a1 = (vM.xy - uMz1.xy) / uMz1.zw, a2 = (vM.xy - uMz2.xy) / uMz2.zw, a3 = (vM.xy - uMz3.xy) / uMz3.zw;
-      if (min(min(dot(a0, a0), dot(a1, a1)), dot(a2, a2)) < 0.5 || dot(a3, a3) < 1.0) discard;   // M5f only the cores: the pads' feathered rims lie over the face
-    }
-    if (vCur < 0.5 && (vTeeth > 0.5 || vIn > 0.3)) discard;   // M5: the painted mouth under the lips is cut out (vIn = how deep under the lip curtain): modeled teeth + the cavity behind
-    if (vCur > 0.5) {
+    vec2 mE = (vM.xy - uMzE.xy) / vec2(vM.x > uMzE.x ? uMzF.x : uMzE.z, vM.y > uMzE.y ? uMzE.w : uMzF.y); float er = dot(mE, mE);   // 1 = the muzzle's own rim
+    if (uMzOn > 0.5 && vM.y < uMzE.y && er < 0.77) discard;   // nothing of the old jaw may show behind the open mouth
+    if (uMzOn > 0.5 && vM.z > -0.3 && ((vGate > 0.5 && er < (vM.y > -0.46 ? 0.40 : 0.55)) || vCur > 0.5)) discard;   // the skin under the muzzle: the muzzle is one closed surface that lies over this edge
+    if (vCur < 0.5 && (vTeeth > 0.5 || (uMzOn < 0.5 && vIn > 0.3))) discard;   // M5: the painted mouth under the lips is cut out (vIn = how deep under the lip curtain): modeled teeth + the cavity behind
+#if MZ == 0
+    if (vCur > 0.5 && uMzOn < 0.5) {
       if (vD < 1.0 - uCov - 0.001) discard;
       vec2 qa = (vM.xy - uAp.xy) / max(uAp.zw, vec2(1e-4)); float ra = dot(qa, qa);
       if (uAp.z > 0.001 && ra < 1.0) discard;
       lipLine = max(1.0 - smoothstep(0.0, 0.14, vD - (1.0 - uCov)), uAp.z > 0.001 ? 1.0 - smoothstep(1.0, 1.18, ra) : 0.0);
       rimO = uAp.z > 0.001 ? smoothstep(1.08, 1.3, ra) * (1.0 - smoothstep(1.6, 2.4, ra)) : 0.0;   // M4: the rolled lip around the O, lit
     }
+#endif
     vec4 b = texture(uBase, vUV), m = texture(uOrm, vUV);
     vec3 base = b.rgb; float glow = m.r, rough = clamp(m.g, 0.08, 1.0), metal = m.b, cloth = m.a;
     float sat = (max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b))) / max(max(base.r, max(base.g, base.b)), 1e-3);
     if (vBrow > 0.5) {   // the brow pads: deep wine velvet with a darker crush
-      float g0 = dot(base, vec3(0.33)); base = vec3(0.10, 0.007, 0.014) * (0.8 + 0.4 * g0);   // M5: near-black wine (was 0.22 crimson: lost on the red lens) cloth = 1.0; metal = 0.0; rough = 0.9; glow = 0.0;
+      float g0 = dot(base, vec3(0.33)); base = vec3(0.60, 0.40, 0.17) * (0.8 + 0.4 * g0);
+      cloth = 0.0; metal = 0.9; rough = 0.55; glow = 0.0;
     }
+#if MZ == 0
     if (vCur > 0.5) {   // the lip curtain is velvet (the stretched lip texture only gives it a little grain)
       float g0 = dot(texture(uBase, vUV, 2.5).rgb, vec3(0.33)); float mound = smoothstep(0.0, 0.45, vD) * (1.0 - 0.35 * smoothstep(0.75, 1.0, vD));
       base = vec3(0.21, 0.016, 0.032) * (0.55 + 0.6 * mound) * (0.85 + 0.3 * g0); cloth = 1.0; metal = 0.0; rough = 0.8; glow = 0.0;
     }
+#endif
     float lum = dot(base, vec3(0.3, 0.6, 0.1));
     float teeth = (1.0 - smoothstep(0.15, 0.30, sat)) * smoothstep(0.25, 0.45, lum) * step(vM.y, -0.38) * step(-0.62, vM.y);
     // the cloth is cloth (dielectric, matte with a sheen), teeth are enamel; Meshy painted the whole head metal
@@ -108,21 +125,28 @@
     // the gate's crushed wine velvet: the cloth's crimson goes deeper and cooler-dark (AgX would do this offline)
     base = mix(base, base * base * vec3(1.55, 0.74, 0.98), cloth * 0.9);   // M4: deeper wine (the gate's), never purple: R > G, R > B
     float mzZ = 0.0;   // M5e round the authored muzzle the painted mouth (lip bands, painted teeth, brass) melts into the plain velvet the pads are made of
-    if (uMzOn > 0.5 && vGate > 0.5 && vM.z > 0.1) { vec2 q = (vM.xy - vec2(uMz3.x, -0.51)) / vec2(0.36, 0.25);   // M5g the whole mouth surround, corners included
-      mzZ = (1.0 - smoothstep(0.55, 1.0, dot(q, q))) * smoothstep(-0.345, -0.39, vM.y);
-      { vec3 cb = texture(uBase, mzUV(vM.xy)).rgb; cb = mix(cb, cb * cb * vec3(1.55, 0.74, 0.98), 0.9); base = mix(base, cb, mzZ); }   // M5f the cloned velvet, not a flat fill
-      { vec2 e0 = (vM.xy - uMz0.xy) / (uMz0.zw * 1.5), e1 = (vM.xy - uMz1.xy) / (uMz1.zw * 1.5); float rg = 1.0 - smoothstep(0.35, 1.0, min(dot(e0, e0), dot(e1, e1)));
-        base = mix(base, base * vec3(1.3, 1.9, 1.7), rg * 0.45 * mzZ);
-        vec2 f0 = (vM.xy - uMz0.xy - vec2(0.0, -0.012)) / (uMz0.zw * 1.25), f1 = (vM.xy - uMz1.xy - vec2(0.0, -0.012)) / (uMz1.zw * 1.25); float fr = min(dot(f0, f0), dot(f1, f1));
-        base *= 1.0 - 0.6 * mzZ * smoothstep(0.55, 0.95, fr) * (1.0 - smoothstep(1.1, 2.2, fr)); }   // M5f a soft contact shadow round the pads: they sit ON the face   // M5f the muzzle's rose, feathered out
+    vec2 zx = dFdx(vM.xy) * 0.276, zy = dFdy(vM.xy) * 0.276;   // the velvet weave's own step on screen, so it is read only where velvet shows
+    if (uMzOn > 0.5 && (vGate > 0.5 || vLow > 0.5) && vM.z > 0.02) {   // round the muzzle the painted grin melts into the face's own velvet
+      { vec2 zq = (vM.xy - uMzE.xy) / vec2(0.37 + 0.03 * smoothstep(-0.46, -0.60, vM.y), vM.y > uMzE.y ? 0.150 + 0.050 * smoothstep(0.095, 0.145, abs(vM.x - uMzE.x)) : 0.310); float zr = dot(zq, zq); mzZ = vM.y > uMzE.y ? 1.0 - smoothstep(0.42, 1.0, zr + 0.05 * sin(vM.x * 97.0) * sin(vM.y * 113.0 + vM.x * 31.0)) : mix(1.0 - smoothstep(0.62, 1.0, zr), 1.0 - smoothstep(0.93, 0.97, zr), smoothstep(-0.52, -0.60, vM.y)); }
+      { vec3 cb = textureGrad(uBase, mzUV(vM.xy), zx, zy).rgb; cb = mix(cb, cb * cb * vec3(1.55, 0.74, 0.98), 0.9); base = mix(base, cb, mzZ); }
+      base *= 1.0 - 0.26 * exp(-max(er - 1.0, 0.0) * 3.0); base *= 1.0 - 0.60 * exp(-max(er - 1.0, 0.0) * 5.0) * smoothstep(-0.54, -0.62, vM.y);   // the muzzle sits ON the face: a soft shadow round it
       metal *= 1.0 - mzZ; rough = mix(rough, 0.82, mzZ); cloth = mix(cloth, 1.0, mzZ); glow *= 1.0 - mzZ; }
     vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
     vec3 V = normalize(uCam - vW);
     { vec3 dp1 = dFdx(vW), dp2 = dFdy(vW); vec2 du1 = dFdx(vUV), du2 = dFdy(vUV);
       vec3 dp2p = cross(dp2, N), dp1p = cross(N, dp1), T = dp2p * du1.x + dp1p * du2.x, B = dp2p * du1.y + dp1p * du2.y;
       float im = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
-      vec3 tn = mix(texture(uNrm, vUV).xyz, texture(uNrm, mzUV(vM.xy)).xyz, mzZ) * 2.0 - 1.0; tn.y = -tn.y; tn.xy *= 1.15;
+      vec3 tn = texture(uNrm, vUV).xyz; if (mzZ > 0.004) tn = mix(tn, textureGrad(uNrm, mzUV(vM.xy), zx, zy).xyz, mzZ); tn = tn * 2.0 - 1.0; tn.y = -tn.y; tn.xy *= 1.15;
       vec3 Nm = normalize(mat3(T * im, B * im, N) * tn); if (!any(isnan(Nm))) N = Nm; }
+    float browH = 1.0, browR = 1.0;
+    { vec3 sx = dFdx(vW), sy = dFdy(vW), mx = dFdx(vM), my = dFdy(vM);   // (screen differences stay outside the branch, so every other pixel skips the rest)
+      if (vBrow > 0.5) {
+      float sd = vM.x < -0.05 ? -1.0 : 1.0; vec2 bq = sd < 0.0 ? vec2(-(vM.x + 0.250), vM.y + 0.060) : vec2(vM.x - 0.153, vM.y + 0.075); bq.x /= 0.112; bq.y = bq.y / 0.034 + 1.15 * bq.x * bq.x - 0.45;   // along the brow (+ = its outer end), across it
+      float sw = bq.x * 3.4 - bq.y * 1.70 + 0.12 * sin(bq.x * 7.0), fr = fract(sw) - 0.5, s1 = abs(fr) * 2.0;
+      vec2 dx = vec2(mx.x, my.x) * sd / 0.112, dy = vec2(mx.y, my.y) / 0.034 + 2.3 * bq.x * dx, dw = (3.4 + 0.84 * cos(bq.x * 7.0)) * dx - 1.70 * dy;
+      float far = smoothstep(0.35, 0.8, abs(dw.x) + abs(dw.y)), h = mix(1.0 - s1 * s1 * s1, 0.75, far); vec2 dh = dw * (-6.0 * s1 * s1 * sign(fr) * (1.0 - far));
+      vec3 r1 = cross(sy, N), r2 = cross(N, sx); float dt = dot(sx, r1), wide = length(sx) / max(length(mx), 1e-6);
+      browH = smoothstep(0.05, 0.75, h); N = normalize(abs(dt) * N - 0.0042 * wide * sign(dt) * (dh.x * r1 + dh.y * r2)); base *= mix(vec3(0.55, 0.22, 0.12), vec3(1.0), browH) * (0.80 + 0.30 * sin(sw * 25.1) * (1.0 - far)); rough = mix(0.85, 0.55, browH); browR = smoothstep(-1.10, -0.15, bq.y + 0.35 * sin(sw * 12.6)) * smoothstep(1.0, 0.55, bq.x); } }
     // the lights, in the camera's frame: key warm up-left in front, crimson rim back-left, steel rim back-right, a soft fill, a top light
     vec3 Lk = normalize(-uRight * 0.65 + uUp * 0.62 - uFwd * 0.75), Lr = normalize(-uRight * 0.85 + uUp * 0.30 + uFwd * 0.95),
          Lc = normalize(uRight * 0.9 + uUp * 0.2 + uFwd * 0.85), Lf = normalize(uRight * 0.75 - uFwd * 0.65 - uUp * 0.05), Lt = normalize(uUp * 0.9 - uFwd * 0.25);
@@ -139,42 +163,71 @@
     col += cloth * base * vec3(1.0, 0.22, 0.34) * pow(1.0 - nv, 3.0) * 0.9;                      // velvet catching the light at the edges
     // ---- the lenses: glass glows, a hot core follows his iris, a velvet lid comes down with his blink
     if (vLens > 0.5) {
-      vec4 L = vLens < 1.5 ? uLensR : uLensB; vec2 gz = vLens < 1.5 ? uGaze.xy : uGaze.zw;
-      vec2 d = vM.xy - L.xy; float r = length(d) / L.z;
-      vec3 hue = vLens < 1.5 ? vec3(1.6, 0.08, 0.05) : vec3(0.10, 0.45, 1.7);
-      float glass = 1.0 - smoothstep(0.92, 1.0, r);
-      vec2 pc = L.xy + gz * L.z * 0.42; float rc = length(vM.xy - pc) / L.z;
-      // a PUPIL he can see track: a dark core with a hot iris ring round it, riding his gaze
-      float core = exp(-pow((rc - 0.30) / 0.07, 2.0)) * 2.2 + exp(-pow((rc - 0.52) / 0.04, 2.0)) * 0.6 + exp(-rc * rc * 3.0) * 0.25;
-      float pupil = (1.0 - smoothstep(0.17, 0.23, rc)) * glass;
-      float open = 1.0 - L.w;
-      col += base * glow * uGlowK * open * (1.0 + 0.4 * uBass + 0.5 * uBeat);
-      col += hue * glass * core * 2.2 * open * (0.85 + 0.3 * uLevel);
-      col = mix(col, hue * 0.02, pupil * open * 0.93);
+      bool rl = vLens < 1.5; vec4 L = rl ? uLensR : uLensB, EA = rl ? uEaR : uEaL, EB = rl ? uEbR : uEbL; vec2 gz = rl ? uGaze.xy : uGaze.zw;
+      vec2 e = (vM.xy - L.xy) / L.z; vec2 ex = zx / (0.276 * L.z), ey = zy / (0.276 * L.z); float rr = length(e), aa = (abs(dot(e, ex)) + abs(dot(e, ey))) / max(rr, 1e-3) * 1.2 + 0.004, glass = 1.0 - smoothstep(1.0 - aa, 1.0, rr * 0.985);
+      vec3 hue = rl ? vec3(1.0, 0.012, 0.010) : vec3(0.012, 0.15, 1.0), hot = rl ? vec3(1.05, 0.040, 0.022) : vec3(0.10, 0.52, 1.35);
+      vec3 dome = normalize(N + (uRight * e.x + uUp * e.y) * 0.75);
+      vec2 par = -uViewM.xy / max(uViewM.z, 0.35);
+      // the lids: velvet over the ball. u = how far down, slant, low = how far up; a blink brings both to one line, a smile bends that line up
+      float xin = rl ? e.x : -e.x, happy = EB.x, bl = max(L.w, smoothstep(0.98, 1.08, EA.x + EA.z)), xx = min(e.x * e.x, 1.0);
+      float yU = 1.0 - 2.0 * EA.x - EA.y * xin * 1.05 + 0.10 * (1.0 - xx) * (1.0 - EA.x), yL = -1.0 + 2.0 * EA.z * (1.0 - 0.55 * xx), meet = mix(-0.10 - 0.26 * (1.0 - xx), -0.34 + 0.52 * (1.0 - xx), happy);
+      yU = mix(yU, meet, bl); yL = mix(yL, meet, bl); float shutK = smoothstep(0.10, -0.02, yU - yL); if (yU < yL) { yU = yL = mix(0.5 * (yU + yL), meet, 0.6); }
+      float fy = (abs(ex.y) + abs(ey.y)) * 1.2 + 0.004, up = smoothstep(yU - fy, yU + fy, e.y), lo = 1.0 - smoothstep(yL - fy, yL + fy, e.y), lidM = max(up, lo);
+      vec3 ballc = vec3(0.0), wet = vec3(0.0), lidc = vec3(0.0);
+      if (lidM < 1.0) {   // (only where the ball can be seen)
+      // the ball behind the glass: a lit field, a gear-cut gold ring round the iris, a deep pupil: each a little further in (it moves behind the rim as he turns)
+      vec2 pc = gz * 0.40 + par * 0.16, d = e - pc; float rc = length(d), an = atan(d.y, d.x), dir = rl ? 1.0 : -1.0;
+      vec3 field = mix(hot * 0.95, hue * 0.34, smoothstep(0.15, 1.0, length(e - par * 0.1 - vec2(0.0, -0.12)))) * (0.92 + 0.22 * uLevel + 0.2 * uBeat);
+      float gearR = 0.585 + 0.035 * smoothstep(-0.25, 0.25, sin(an * 14.0 + uTime * 0.35 * dir)), ring = smoothstep(gearR + aa, gearR - aa, rc) * smoothstep(0.475 - aa, 0.475 + aa, rc);
+      float fib = 0.72 + 0.28 * sin(an * 23.0 + 3.0 * sin(an * 5.0)), iris = 1.0 - smoothstep(0.48 - aa, 0.48 + aa, rc);
+      ballc = mix(field, hue * (0.20 + 0.75 * smoothstep(0.48, 0.20, rc)) * fib + hot * 0.35 * exp(-pow((rc - 0.44) / 0.05, 2.0)), iris);
+      vec3 gold = vec3(1.0, 0.70, 0.30) * (0.45 + 1.5 * pow(0.5 + 0.5 * sin(an - 2.2), 2.0)) * (0.7 + 0.3 * smoothstep(0.50, 0.54, rc));
+      ballc = mix(ballc, gold, ring);
+      float pr = 0.310 * EA.w, pup = 1.0 - smoothstep(pr - aa, pr + aa, rc);
+      if (EB.y > 0.01) { vec2 h = d / (0.40 * EA.w); h.y += 0.10; h.x = abs(h.x); float hd = h.y + h.x > 1.0 ? length(h - vec2(0.25, 0.75)) - 0.3536 : min(length(h - vec2(0.0, 1.0)), length(h - 0.5 * max(h.x + h.y, 0.0))) * sign(h.x - h.y);
+        vec2 h2 = d / (0.80 * EA.w); h2 += vec2(0.0, 0.52); h2.x = abs(h2.x); hd = h2.y + h2.x > 1.0 ? length(h2 - vec2(0.25, 0.75)) - 0.3536 : min(length(h2 - vec2(0.0, 1.0)), length(h2 - 0.5 * max(h2.x + h2.y, 0.0))) * sign(h2.x - h2.y);
+        float hp = (1.0 - smoothstep(-0.02, 0.03, hd)) * min(EB.y, 1.0), hr = exp(-pow(hd / 0.05, 2.0)) * min(EB.y, 1.0);
+        ballc = mix(ballc, field * 1.1, min(EB.y, 1.0) * (1.0 - smoothstep(0.6, 0.66, rc))); ballc = mix(ballc, rl ? vec3(0.30, 0.0, 0.03) : vec3(0.75, 0.02, 0.10), hp); ballc = mix(ballc, vec3(1.0, 0.75, 0.40), hr * 0.9); pup *= 1.0 - min(EB.y, 1.0); }
+      if (EB.z > 0.01) { float sp = smoothstep(-0.15, 0.25, sin(an * 2.0 * dir - log(max(rc, 0.03)) * 5.0 + uTime * 5.0)); ballc = mix(ballc, mix(hue * 0.10, hot * 1.05, sp), EB.z * iris * (1.0 - pup) * 0.9); }   // mad glee: the iris spins
+      ballc = mix(ballc, vec3(0.006, 0.003, 0.006), pup);
       if (uWk.z > 0.001) {   // HATTER COUNTDOWN: at the zero the eyes open on a hypnotic spiral (a log spiral, the two lenses turning opposite ways)
-        float rr = max(length(d) / L.z, 0.015), an = atan(d.y, d.x), dir = vLens < 1.5 ? 1.0 : -1.0;
-        float arm = sin(an * 2.0 * dir - log(rr) * 6.5 + uTime * 8.0), sp = smoothstep(-0.25, 0.45, arm);
-        vec3 sc = hue * (0.06 + 2.8 * sp) * (0.75 + 0.5 * smoothstep(1.0, 0.2, rr)) + vec3(2.0, 1.7, 1.5) * exp(-rr * rr * 60.0) * 1.6;
-        col = mix(col, sc, uWk.z * glass * open);
+        float r2 = max(rr, 0.015), a2 = atan(e.y, e.x), arm = sin(a2 * 2.0 * dir - log(r2) * 6.5 + uTime * 8.0), sp = smoothstep(-0.25, 0.45, arm);
+        ballc = mix(ballc, hue * (0.06 + 2.8 * sp) * (0.75 + 0.5 * smoothstep(1.0, 0.2, r2)) + vec3(2.0, 1.7, 1.5) * exp(-r2 * r2 * 60.0) * 1.6, uWk.z); }
+      ballc *= 1.0 - 0.72 * smoothstep(0.70, 1.0, rr);   // the well of the goggle
+      ballc *= 1.0 - 0.60 * exp(-max(yU - e.y, 0.0) / 0.13) * step(0.03, EA.x + bl);                                         // the lid's shadow on the ball
+      ballc += (hot * 0.6 + 0.4) * EB.w * exp(-pow((e.y - yL - 0.10) / 0.07, 2.0)) * (0.75 + 0.35 * sin(e.x * 13.0 + uTime * 2.2)) * 1.1;   // brimming: a wet line that trembles
+      // the glass over it all: a window's light, a small second light, a bright rim low down
+      vec2 c1 = e - vec2(-0.33, 0.36) - par * 0.10, c2 = e - vec2(0.30, -0.36) - par * 0.10; c1 = mat2(0.94, 0.34, -0.34, 0.94) * c1;
+      float cat = (1.0 - smoothstep(0.13, 0.17, max(abs(c1.x), abs(c1.y) * 0.8))) * (0.55 + 0.45 * smoothstep(-0.012, 0.012, min(abs(c1.x), abs(c1.y)) - 0.008));
+      wet = vec3(1.0, 0.97, 0.92) * (cat * 1.9 + (1.0 - smoothstep(0.045, 0.075, length(c2))) * 0.9) + hot * 0.55 * smoothstep(0.80, 0.93, rr) * smoothstep(0.1, -0.8, e.y);
       }
-      // the lid: from the top of the glass down to (1 - 2 closed) of its radius
-      float edge = 1.0 - 2.0 * L.w, yy = d.y / L.z;
-      float lid = glass * smoothstep(edge - 0.04, edge + 0.04, yy) * step(0.02, L.w);
-      vec3 velvet = vec3(0.30, 0.025, 0.035);
-      float ll = 0.35 + 0.65 * clamp(dot(N, Lk), 0.0, 1.0);
-      vec3 lidc = velvet * ll * (0.9 + 0.5 * yy) + vec3(1.0, 0.75, 0.4) * exp(-pow((yy - edge) / 0.035, 2.0)) * 0.8 * step(0.02, L.w);   // a brass rim on the lid's edge
-      col = mix(col, lidc, lid);
+      if (lidM > 0.0) {   // (only where a lid is)
+      float onU = step(yL + 0.5 * (yU - yL), e.y), dd = onU > 0.5 ? e.y - yU : yL - e.y;
+      vec3 vb = textureGrad(uBase, mzUV(vM.xy * 1.6), zx * 1.6, zy * 1.6).rgb; vb = mix(vb, vb * vb * vec3(1.55, 0.74, 0.98), 0.7) * 1.5;
+      float ray = 0.5 + 0.5 * sin(atan(e.x, e.y + 1.9) * 95.0), eng = smoothstep(0.80, 0.97, ray) * smoothstep(0.11, 0.17, dd) * (1.0 - smoothstep(0.42, 0.62, dd));
+      lidc = vb * (vec3(1.0, 0.88, 0.80) * 2.0 * clamp((dot(dome, Lk) + 0.45) / 1.45, 0.0, 1.0) + vec3(1.0, 0.9, 0.8) * 1.0 * clamp((dot(dome, Lt) + 0.45) / 1.45, 0.0, 1.0) + 0.30 + vec3(1.6, 0.42, 0.50) * pow(1.0 - clamp(dot(dome, V), 0.0, 1.0), 3.0));   // velvet, in one short step
+      lidc *= 1.0 - 0.55 * exp(-pow((dd - 0.30) / 0.045, 2.0)) * onU * smoothstep(0.35, 0.6, 1.0 - yU);                          // the fold above the edge
+      lidc *= 0.45 + 0.85 * smoothstep(-0.75, 0.75, e.y * 0.8 - e.x * 0.35); lidc = mix(lidc, vec3(1.0, 0.66, 0.28) * (0.25 + 0.6 * pow(clamp(dot(dome, normalize(Lk + V)), 0.0, 1.0), 6.0)), eng * 0.8);   // round in the light; fine gold rays engraved along the edge
+      lidc *= 0.65 + 0.35 * smoothstep(1.0, 0.72, rr);
+      float cord = exp(-pow((dd - 0.055) / 0.042, 2.0)); lidc = mix(lidc, vec3(1.0, 0.68, 0.30) * (0.35 + 1.1 * pow(clamp(dot(dome, normalize(Lk + V)), 0.0, 1.0), 14.0) + 0.25 * onU), cord);   // the brass cord on the lid's edge
+      lidc = mix(lidc, vec3(0.015, 0.003, 0.005), exp(-pow((e.y - yU) / 0.035, 2.0)) * shutK * 0.95);                           // shut: the dark line where they meet
+      }
+      vec3 eyec = mix(ballc + wet * (1.0 - lidM), lidc, lidM);
+      col = mix(col, eyec, glass);
     } else {
       col += base * glow * uGlowK * 0.5;
     }
-    if (vBrow > 0.5) { float fr = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 1.1); col = col * 0.6 + vec3(1.0, 0.72, 0.36) * fr * 2.1; }   // M4: a brass piping edge so a brow pad reads over the red lens too
+    if (vBrow > 0.5) { col = mix(col, vec3(1.42, 0.90, 0.36) * dot(col, vec3(0.30, 0.55, 0.15)), 0.85);   // (gold under a red lamp is still gold)
+      col = (col * vec3(1.10, 0.92, 0.62) + vec3(0.27, 0.145, 0.042) * (0.35 + 0.65 * clamp(dot(N, normalize(uUp * 0.8 - uFwd)), 0.0, 1.0))) * mix(0.20, 1.10, browH) * mix(vec3(0.42, 0.05, 0.05), vec3(1.0), browR); }   // the brows: gold hair, chased strand by strand; the grooves between lie in the dark
     col *= 1.0 + 0.6 * rimO;
+#if MZ == 0
     col = mix(col, vec3(0.018, 0.0015, 0.003), lipLine * 0.92 * (1.0 - mzZ));   // the lips meet: a dark, soft line
-    col = mix(col, vec3(0.16, 0.02, 0.03), max(smoothstep(0.05, 0.5, vTeeth), smoothstep(0.1, 0.3, vIn)) * (1.0 - vCur) * (1.0 - mzZ));   // M5: round the cut, the inside of the lip
+    col = mix(col, vec3(0.16, 0.02, 0.03), max(smoothstep(0.05, 0.5, vTeeth), smoothstep(0.1, 0.3, vIn)) * (1.0 - vCur) * (1.0 - mzZ) * (1.0 - uMzOn));   // M5: round the cut, the inside of the lip
     if (vCur < 0.5 && uAp.z > 0.001) {   // inside the O: whatever is behind the curtain (teeth, gums) is the dark of the throat
       vec2 qo = (vM.xy - uAp.xy) / uAp.zw; float ro = dot(qo, qo);
       col = mix(col, vec3(0.12, 0.018, 0.026) * (0.5 + 0.5 * ro), (1.0 - smoothstep(0.85, 1.15, ro)) * step(-0.62, vM.y) * step(vM.y, -0.36));
     }
+#endif
     if (uWk.x > 0.5) {   // HATTER COUNTDOWN: dormant = grey and dim; the colour sprawls out from the tubes' sockets as it wakes (a ragged, veined front)
       float n14 = wkN(vM * 14.0 + 7.0), life = uWk.y, wob = (wkN(vM * 5.5) - 0.5) * 0.5 + (n14 - 0.5) * 0.18, reach = -9.0;   // (two noises a fragment, shared)
       vec3 hot = vec3(0.0);
@@ -186,21 +239,23 @@
       col = mix(vec3(gr) * vec3(0.80, 0.78, 0.77), col, ck) * uWk.w;
       col += vec3(1.8, 0.32, 0.10) * front * 1.1 + vec3(1.5, 0.22, 0.08) * vein * (0.25 + 0.6 * life) + hot;
     }
-    float edge = mix(uTopY + 0.1, uBotY - 0.1, uForm), seen = smoothstep(edge - 0.03, edge + 0.03, vM.y), lt = exp(-pow((vM.y - edge) / 0.035, 2.0));
-    if (seen < 0.01 && lt < 0.02) discard;
-    o = vec4((col * seen + vec3(1.6, 0.25, 0.1) * lt * 2.0) * uGain, 1.0);
+    float seen;
+    o = vec4(reveal(col, vM.y, seen) * uGain, 1.0);
     if (uDebug > 0.5) o = vec4(vDbg * (0.35 + 0.65 * max(dot(N, Lk), 0.0)) * seen, 1.0);
   }`;
   // ---- the mouth: a throat (the inside of a bag, seen through the opening) and a tongue on the jaw
   const MVS = `#version 300 es
   precision highp float;
-  layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in float aLow;
-  uniform mat4 uModel, uViewProj, uFit, uJawM; uniform vec3 uOff; uniform float uKind;
-  out vec3 vW, vN, vM; out float vLow;
-  void main() { vec3 p = mix(aPos, (uJawM * vec4(aPos, 1.0)).xyz, uKind > 3.5 ? 0.0 : aLow) + uOff; vec4 w = uModel * (uFit * vec4(p, 1.0)); vW = w.xyz; vN = mat3(uModel) * mat3(uFit) * aNrm; vM = aPos; vLow = aLow; gl_Position = uViewProj * w; }`;
+  layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in float aLow; layout(location=3) in vec2 aX;
+  uniform mat4 uModel, uViewProj, uFit, uJawM; uniform vec3 uOff; uniform float uKind; uniform vec4 uTw; uniform float uPush, uLipY; uniform vec3 uFwd;   // uTw: the teeth follow the smile (curve, upper row up, lower row up, centre x)
+  out vec3 vW, vN, vM; out float vLow; out vec2 vX;
+  void main() { vX = aX; vec3 a = aPos; if (uKind > 1.5 && uKind < 2.5) { float tx = a.x - uTw.w; a.y += uTw.x * tx * tx + mix(uTw.y, uTw.z, aLow); }
+    vec3 p = mix(a, (uJawM * vec4(a, 1.0)).xyz, uKind > 3.5 ? 0.0 : aLow) + uOff; vec4 w = uModel * (uFit * vec4(p, 1.0)); vW = w.xyz; vN = mat3(uModel) * mat3(uFit) * aNrm; vM = aPos; vLow = aLow; gl_Position = uViewProj * w;
+    if (uKind > 4.5) { float k = 0.035 * smoothstep(0.35, 0.9, aLow); vec4 q = uViewProj * vec4(w.xyz - uFwd * k * length(uFit[0].xyz), 1.0); gl_Position.z = q.z / q.w * gl_Position.w; }   // its rim lies over the skin, never in it
+    else if (uPush > 0.0) { float k = uKind > 1.5 ? mix(1.0, mix(-0.24, 1.0, smoothstep(uLipY - 0.012, uLipY, aPos.y - 0.019 * exp(-(aPos.x - uTw.w) * (aPos.x - uTw.w) / 0.0009))), aX.y) : 1.0; vec4 q = uViewProj * vec4(w.xyz + uFwd * uPush * k, 1.0); gl_Position.z = q.z / q.w * gl_Position.w; } }`;   // what is inside the mouth sorts behind the muzzle: it can only show through the opening
   const MFS = `#version 300 es
   precision highp float;
-  in vec3 vW, vN, vM; in float vLow; out vec4 o; uniform vec3 uCam, uRight, uUp, uFwd, uC; uniform float uGain, uKind, uDepth; uniform vec3 uP0, uR0, uP1, uR1, uP2, uR2, uB0, uB1, uBR; uniform sampler2D uBase, uNrm; float al = 1.0;
+  in vec3 vW, vN, vM; in float vLow; in vec2 vX; out vec4 o; uniform vec3 uCam, uRight, uUp, uFwd, uC; uniform vec4 uMo, uSleep; uniform float uGain, uKind, uDepth; uniform vec3 uP0, uR0, uP1, uR1, uP2, uR2, uB0, uB1, uBR; uniform sampler2D uBase, uNrm; float al = 1.0;
   ` + LIGHT + `
   void main() {
     vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N; vec3 V = normalize(uCam - vW);
@@ -209,8 +264,8 @@
     vec3 col;
     float nv = max(dot(N, V), 0.0);
     if (uKind < 0.5) {   // M5d the mouth bag: wine-red by the lips, darker going back (never black), the roof's ridges, a soft occlusion
-      float deep = smoothstep(uC.z + 0.22, uC.z - 0.16, vM.z), roof = smoothstep(uC.y - 0.01, uC.y + 0.09, vM.y);
-      vec3 base = mix(vec3(0.32, 0.04, 0.055), vec3(0.075, 0.016, 0.02), deep);
+      float deep = smoothstep(uC.z + 0.10, uC.z - 0.12, vM.z), roof = smoothstep(uC.y - 0.01, uC.y + 0.09, vM.y);
+      vec3 base = mix(vec3(0.50, 0.022, 0.045), vec3(0.070, 0.002, 0.008), deep);
       base *= 1.0 + 0.22 * roof * (1.0 - deep) * smoothstep(-0.2, 0.9, sin(vM.z * 110.0));   // the palate's ridges
       col = base * (0.5 + 0.5 * clamp(dot(N, Lk) * 0.5 + 0.5, 0.0, 1.0)) + vec3(1.0, 0.75, 0.72) * pow(max(dot(N, normalize(Lk + V)), 0.0), 30.0) * 0.1 * (1.0 - deep);
     } else if (uKind < 1.5) {   // M5 the tongue: velvet pink-red, wet on top, its sheen at the edges
@@ -221,40 +276,53 @@
       col += base * vec3(1.0, 0.4, 0.45) * pow(1.0 - nv, 3.0) * 0.6;   // velvet at the edges
       col *= 0.30 + 0.70 * smoothstep(uC.z - 0.02, uC.z + 0.30, vM.z);   // darker at its root, in the mouth
     } else if (uKind > 4.5) {   // M5f the muzzle: MATTE velvet (no gloss); the pads warm rose in the middle, feathered into the cheeks' wine at the edge, whisker dots; 6 = the backing under them
-      vec3 wine = vec3(0.24, 0.026, 0.026), base = wine; float edge = 1.0, dots = 0.0, ao = 0.0, top = 0.0, rim = 0.0;
-      if (uKind > 5.5) al = 1.0 - smoothstep(0.62, 1.0, min(length(((vM - uB0) / uBR).xy), length(((vM - uB1) / uBR).xy)));   // M5f the backing too melts into the skin
-      if (uKind < 5.5) {
-        vec3 q0 = (vM - uP0) / uR0, q1 = (vM - uP1) / uR1; float r0 = length(q0.xy), r1 = length(q1.xy);
-        vec3 q = r0 < r1 ? q0 : q1; float sx = r0 < r1 ? -1.0 : 1.0, rr = min(r0, r1);
-        float rc = length(((vM - uP2) / uR2).xy);
-        edge = smoothstep(0.3, 1.0, rr);
-        al = 1.0 - smoothstep(0.72, 1.0, min(rr, rc));   // M5f the pads are drawn OVER the face: their rim fades into its own skin, no outline
-        if (rc < rr) { edge = 1.0; dots = -1.0; }   // (the chin: plain velvet, no whiskers)
-
-        vec2 D[6] = vec2[6](vec2(0.32, 0.10), vec2(0.58, -0.02), vec2(0.30, -0.22), vec2(0.56, -0.32), vec2(0.78, -0.12), vec2(0.12, -0.05));
-        if (dots > -0.5) for (int k = 0; k < 6; k++) { vec2 d = q.xy - vec2(D[k].x * sx, D[k].y); dots = max(dots, 1.0 - smoothstep(0.05, 0.095, length(d))); }
-        dots = max(dots, 0.0) * smoothstep(0.0, 0.3, q.z);
-        if (rr < rc) {   // M5h dials: a crease between and under the pads, a satin top, a catch-light on the upper rim
-          float inner = -q.x * sx; ao = smoothstep(0.35, 0.95, max(inner, -q.y * 1.1)) * 0.5;
-          top = smoothstep(-0.1, 0.6, q.y) * (1.0 - smoothstep(0.85, 1.0, rr));
-          rim = smoothstep(0.7, 0.9, rr) * (1.0 - smoothstep(0.93, 1.0, rr)) * smoothstep(0.25, 0.7, q.y / max(rr, 1e-3)); }
-        N = normalize(mix(N, V, smoothstep(0.82, 1.0, rr) * 0.4));   // only the rim lies down into the face: the pads keep their round form
-      }
-      { vec2 cu = mzUV(vM.xy); vec3 cb = texture(uBase, cu).rgb; base = mix(cb, cb * cb * vec3(1.55, 0.74, 0.98), 0.9);
-        base = mix(base, base * vec3(1.5, 2.0, 1.9), (1.0 - edge) * 0.6);   // the warm rose of the muzzle, from the middle of the pads
-        vec3 tn = texture(uNrm, cu).xyz * 2.0 - 1.0; N = normalize(N + (uRight * tn.x - uUp * tn.y) * 0.85); }
+      // the muzzle's cloth and its lips. s = 0 at the lips .. 1 at the skin, d = the distance from the lip's edge, 6 = the plain cloth under its soft rim
+      float s = vLow, d = vX.x; vec2 cu = mzUV(vM.xy); vec3 cb = texture(uBase, cu).rgb, base = mix(cb, cb * cb * vec3(1.55, 0.74, 0.98), 0.9);
+      vec2 q0 = (vM.xy - uP0.xy) / uR0.xy, q1 = (vM.xy - uP1.xy) / uR1.xy; float r0 = length(q0), r1 = length(q1), rr = min(r0, r1), padK = (1.0 - smoothstep(0.35, 1.05, rr)), ao = mix(1.0, 0.42, smoothstep(0.72, 1.0, rr) * (1.0 - smoothstep(1.02, 1.55, rr)));
+      vec2 q = r0 < r1 ? q0 : q1; float sx = r0 < r1 ? -1.0 : 1.0, dots = 0.0, bead = 0.0;
+      if (uKind > 5.5) al = 1.0 - smoothstep(0.90, 1.0, s);
+      vec2 cc = vec2(vM.x + 0.035, 0.676 - 0.5 * vX.y); cc.y -= 0.010 * exp(-cc.x * cc.x * 1300.0) + 1.1 * cc.x * cc.x; vec2 cn = cc / vec2(0.146, 0.074); float cl = length(cn), chinE = vX.y > 0.9 && uKind < 5.5 ? 1.0 - cl : -1.0, chinP = smoothstep(0.0, 0.035, chinE);   // the chin cup
+      float topK = smoothstep(-0.50, -0.42, vM.y) * (1.0 - min(vX.y, 1.0)), wear = topK * ((texture(uBase, cu * 3.1).g - 0.10) * 2.2 + 0.5 * sin(vM.x * 97.0 + 3.0 * sin(vM.y * 61.0)) * sin(vM.y * 113.0 + vM.x * 31.0));   // the upper edge is worn, not cut
+      if (uKind < 5.5) al = 1.0 - mix(smoothstep(0.74 - 0.10 * topK, 0.985, s + 0.075 * clamp(wear, -1.0, 1.0) * smoothstep(0.55, 0.75, s)), smoothstep(0.955, 0.995, s), chinP);
+      if (al < 0.02) discard;
+      base = mix(base, base * vec3(1.75, 2.6, 2.5) + vec3(0.030, 0.006, 0.008), padK * 0.8);   // warm rose on the pads
+      vec2 D[6] = vec2[6](vec2(0.22, 0.22), vec2(0.52, 0.18), vec2(0.16, -0.14), vec2(0.46, -0.20), vec2(0.76, -0.02), vec2(0.72, -0.36));
+      if (d > 0.022 && uKind < 5.5) for (int k = 0; k < 6; k++) { vec2 dv = q - vec2(D[k].x * sx, D[k].y); float l = length(dv); dots = max(dots, 1.0 - smoothstep(0.075, 0.105, l)); bead = max(bead, 1.0 - smoothstep(0.045, 0.065, l)); }
+      vec3 tn = texture(uNrm, cu).xyz * 2.0 - 1.0, Nc = normalize(N + (uRight * tn.x - uUp * tn.y) * 0.6);
+      float lip = 1.0 - smoothstep(0.0115, 0.0135, d), pipe = smoothstep(0.0115, 0.0130, d) * (1.0 - smoothstep(0.0170, 0.0190, d));
       vec3 Lr = normalize(-uRight * 0.85 + uUp * 0.30 + uFwd * 0.95), Lc = normalize(uRight * 0.9 + uUp * 0.2 + uFwd * 0.85), Lf = normalize(uRight * 0.75 - uFwd * 0.65 - uUp * 0.05), Lt = normalize(uUp * 0.9 - uFwd * 0.25);
-      float nv2 = max(dot(N, V), 1e-3);   // the face's own lights and cloth: matte velvet, the same as the skin round it
-      col = lobe(N, V, Lk, vec3(1.0, 0.88, 0.80) * 2.5, base, 0.82, 0.0, 1.0, 0.45) + lobe(N, V, Lr, vec3(1.0, 0.10, 0.14) * 5.0, base, 0.82, 0.0, 1.0, 0.45)
-          + lobe(N, V, Lc, vec3(0.75, 0.82, 0.92) * 2.2, base, 0.82, 0.0, 1.0, 0.45) + lobe(N, V, Lf, vec3(0.95, 0.75, 0.62) * 0.55, base, 0.82, 0.0, 1.0, 0.45)
-          + lobe(N, V, Lt, vec3(1.0, 0.90, 0.80) * 0.9, base, 0.82, 0.0, 1.0, 0.45);
-      col += base * vec3(0.045, 0.028, 0.024) + base * vec3(1.0, 0.22, 0.34) * pow(1.0 - nv2, 3.0) * 0.9;
-      col *= 1.0 + 0.15 * top;   // +15 % value on the tops
-      col += base * vec3(1.0, 0.4, 0.38) * pow(max(dot(N, normalize(Lt + V)), 0.0), 6.0) * 0.55 * top;   // satin velvet sheen, still crimson
-      col += vec3(1.0, 0.42, 0.38) * 0.035 * rim;   // faint catch-light along the upper edge
-      col *= 1.0 - ao;
-      col *= mix(0.8, 1.0, smoothstep(0.0, 0.45, vLow));
-      col = mix(col, col * 0.12, dots);
+      col = lobe(Nc, V, Lk, vec3(1.0, 0.88, 0.80) * 2.6, base, 0.82, 0.0, 1.0, 0.45) + lobe(Nc, V, Lr, vec3(1.0, 0.10, 0.14) * 5.0, base, 0.82, 0.0, 1.0, 0.45)
+          + lobe(Nc, V, Lc, vec3(0.75, 0.82, 0.92) * 2.2, base, 0.82, 0.0, 1.0, 0.45) + lobe(Nc, V, Lf, vec3(0.95, 0.75, 0.62) * 0.55, base, 0.82, 0.0, 1.0, 0.45)
+          + lobe(Nc, V, Lt, vec3(1.0, 0.90, 0.80) * 0.9, base, 0.82, 0.0, 1.0, 0.45);
+      col += base * vec3(0.045, 0.028, 0.024) + base * vec3(1.0, 0.22, 0.34) * pow(1.0 - nv, 3.0) * 0.9;
+      col *= mix(ao, 1.0, 0.75 * topK * smoothstep(0.35, 0.75, s)) * (1.0 - 0.50 * smoothstep(-0.63, -0.735, vM.y)) * (1.0 + 0.45 * exp(-dot((vM.xy + vec2(0.05, 0.628)) * vec2(11.0, 19.0), (vM.xy + vec2(0.05, 0.628)) * vec2(11.0, 19.0))));   // the chin turns under
+      col *= 1.0 - 0.34 * smoothstep(0.50, 0.92, s) * smoothstep(0.13, 0.24, abs(vM.x + 0.035)) * smoothstep(-0.62, -0.52, vM.y) * (1.0 - 0.8 * topK);   // toward the cheek it falls into the face's own shade
+      col *= 1.0 - 0.55 * exp(-max(-chinE, 0.0) * 14.0) * step(-0.99, chinE);
+      if (vX.y > 0.9 && chinP < 0.5 && uKind < 5.5) {   // the jaw is sewn to the cheeks: a row of gold stitches in a soft groove, from the cup up to the corners
+        vec2 jd = vec2(vM.x + 0.035, 0.46 - 0.5 * vX.y); float ja = atan(jd.y, jd.x) * 11.0, jf = abs(fract(ja) - 0.5), jl = (s - 0.70 + (fract(ja) - 0.5) * 0.035) / 0.016, je = smoothstep(0.98, 1.06, vX.y) * (1.0 - chinP), js = (1.0 - smoothstep(0.7, 1.0, abs(jl))) * (1.0 - smoothstep(0.27, 0.33, jf)) * je;
+        col *= 1.0 - 0.45 * exp(-pow((s - 0.70) / 0.035, 2.0)) * je;
+        col = mix(col, vec3(1.0, 0.60, 0.20) * (0.16 + 0.55 * clamp(dot(N, Lk) * 0.6 + 0.4, 0.0, 1.0)) * (1.0 - 0.45 * jl * jl), js); }
+      if (chinP > 0.01) {   // an engraved brass cup sits on the chin: a raised rim with rivets, two chased lines, a ruby heart
+        float an = atan(cn.y, cn.x), rim = smoothstep(0.0, 0.05, chinE) * (1.0 - smoothstep(0.17, 0.22, chinE)), ba = (smoothstep(0.07, 0.0, chinE) - smoothstep(0.16, 0.19, chinE) * (1.0 - smoothstep(0.21, 0.25, chinE)));
+        vec2 dn = cn / max(cl, 0.05); float ra = fract(an * 3.5) - 0.5, rv = length(vec2(ra * 0.27, chinE - 0.11) * vec2(1.0, 0.8)), rb = 1.0 - smoothstep(0.036, 0.048, rv);
+        float ln = exp(-pow((chinE - 0.285) / 0.012, 2.0)) + 0.8 * exp(-pow((chinE - 0.33) / 0.010, 2.0)), fl = (0.5 + 0.5 * sin(an * 34.0)) * smoothstep(0.35, 0.40, chinE) * (1.0 - smoothstep(0.50, 0.56, chinE));
+        vec2 hp = vec2(cc.x, cc.y - 0.014 + 1.1 * cc.x * cc.x) / 0.0165; float hq = dot(hp, hp) - 1.0, hh = hq * hq * hq - hp.x * hp.x * hp.y * hp.y * hp.y, he = 1.0 - smoothstep(-0.05, 0.05, hh), hr = (1.0 - smoothstep(0.3, 1.3, hh)) * (1.0 - he);
+        vec3 Np = normalize(N + (uRight * dn.x + uUp * dn.y) * ba * 1.3 + (uRight * ra * 4.0 + uUp * (chinE - 0.11) * -16.0) * rb + (uRight * hp.x + uUp * hp.y) * 0.45 * (he + hr) + (uRight * cn.x + uUp * (cn.y + 0.25)) * 0.75 * smoothstep(0.20, 0.30, chinE)), Rp = reflect(-V, Np), Hp = normalize(Lk + V);
+        float up = dot(Rp, uUp), sky = 0.10 + 1.05 * smoothstep(-0.05, 0.62, up) + 0.34 * smoothstep(0.14, 0.02, abs(up + 0.28)); vec3 gd = vec3(1.12, 0.60, 0.235);
+        vec3 pc = gd * (sky * 0.50 + 0.26 * clamp(dot(Np, Lk) * 0.8 + 0.2, 0.0, 1.0)) + vec3(1.0, 0.82, 0.60) * 1.9 * pow(max(dot(Np, Hp), 0.0), 26.0) + vec3(0.9, 0.10, 0.08) * pow(clamp(dot(Rp, Lr), 0.0, 1.0), 4.0) * 0.8;
+        pc *= (1.0 - 0.70 * clamp(ln, 0.0, 1.0)) * (1.0 - 0.28 * fl) * (0.88 + 0.24 * cb.r) * (1.0 - 0.45 * smoothstep(-0.685, -0.745, vM.y));
+        pc = mix(pc, vec3(0.42, 0.010, 0.022) * (0.35 + 0.9 * clamp(dot(Np, Lk), 0.0, 1.0)) + vec3(1.0, 0.8, 0.76) * pow(max(dot(Np, Hp), 0.0), 50.0), he); pc *= 1.0 - 0.55 * hr;
+        col = mix(col, pc, chinP); }
+      if (uKind < 5.5) {
+        float cleft = exp(-pow((vM.x - uMo.x) / 0.010, 2.0)) * smoothstep(0.014, 0.022, d) * (1.0 - min(vX.y, 1.0)) * (1.0 - smoothstep(0.35, 0.75, s)); col *= 1.0 - 0.72 * cleft;   // the hare's cleft
+        col = mix(col, vec3(0.020, 0.004, 0.005), dots * 0.85); vec3 Hk = normalize(Lk + V);
+        col = mix(col, vec3(1.0, 0.68, 0.28) * (0.30 + 1.6 * pow(max(dot(N, Hk), 0.0), 12.0)), bead);   // each whisker sits in a small gold bead
+        vec3 lb = vec3(0.30, 0.016, 0.028), lc = lb * (0.20 + 0.95 * clamp(dot(N, Lk) * 0.6 + 0.4, 0.0, 1.0)) + lb * vec3(1.4, 0.7, 0.8) * pow(1.0 - nv, 2.5) * 0.5 + vec3(1.0, 0.86, 0.82) * (pow(max(dot(N, Hk), 0.0), 60.0) * 0.8 + pow(max(dot(N, normalize(Lt + V)), 0.0), 26.0) * 0.16);   // satin ruby lips, wet
+        lc *= mix(0.25, 1.0, smoothstep(-0.004, 0.005, d)); col = mix(col, lc, lip);
+        vec3 gb = vec3(1.0, 0.68, 0.29); float cordN = 0.75 + 0.25 * sin((vM.x + vM.y * 0.6) * 520.0);
+        col = mix(col, (gb * (0.22 + 0.55 * clamp(dot(N, Lk) * 0.5 + 0.5, 0.0, 1.0)) + gb * pow(max(dot(N, Hk), 0.0), 18.0) * 1.7) * cordN, pipe);   // the gold cord round the lips
+        col = mix(col, vec3(0.085, 0.010, 0.016) * (0.5 + 0.8 * clamp(dot(N, Lk), 0.0, 1.0)), 1.0 - smoothstep(-0.012, -0.002, d));   // inside the lips
+      }
     } else if (uKind > 3.5) {   // M5d the modeled lips: wine velvet, a sheen at the rim, a soft wet highlight
       float s = vLow, crest = smoothstep(0.25, 0.55, s) * (1.0 - smoothstep(0.75, 0.95, s));   // M5e s: 0 = sunk into the face .. 1 = tucked into the mouth
       vec3 base = mix(vec3(0.44, 0.035, 0.05), vec3(0.36, 0.024, 0.042), smoothstep(0.3, 0.7, s));
@@ -266,15 +334,15 @@
       col = base * (0.3 + 0.7 * clamp(dot(N, Lk) * 0.5 + 0.5, 0.0, 1.0)) * mix(0.6, 1.0, nv) + vec3(1.0, 0.82, 0.8) * pow(max(dot(N, normalize(Lk + V)), 0.0), 36.0) * 0.3;
       col *= 0.55 + 0.45 * smoothstep(uC.z - 0.12, uC.z - 0.02, vM.z);
     } else {             // M5 the teeth: ivory enamel, a warm gum shadow at the root
-      vec3 base = vec3(0.62, 0.56, 0.44);
-      float root = vLow > 0.5 ? smoothstep(uC.y - 0.006, uC.y - 0.05, vM.y) : smoothstep(uC.y + 0.006, uC.y + 0.06, vM.y);
-      col = base * (0.18 + 0.7 * clamp(dot(N, Lk) * 0.6 + 0.4, 0.0, 1.0)) * mix(0.55, 1.0, nv) + vec3(1.0, 0.9, 0.78) * pow(max(dot(N, normalize(Lk + V)), 0.0), 50.0) * 0.5;
-      col *= mix(vec3(1.0), vec3(1.0, 0.86, 0.66), root);   // ivory, yellower to the root
-      col = mix(col, vec3(0.30, 0.05, 0.05), smoothstep(0.55, 1.0, root) * 0.55);   // a soft occlusion at the gum line
-      col += vec3(0.10, 0.08, 0.06) * (1.0 - root) * pow(1.0 - nv, 2.0);   // a little light through the tips
-      col *= 0.6 + 0.4 * smoothstep(uC.z - 0.10, uC.z, vM.z);   // the back teeth sit deeper
+      float gumK = step(1.5, vX.x), au = step(0.5, vX.x) * (1.0 - gumK); vec3 Hk = normalize(Lk + V), Lt = normalize(uUp * 0.9 - uFwd * 0.3), base = mix(vec3(0.80, 0.73, 0.58), vec3(0.95, 0.62, 0.22), au);
+      float root = vLow > 0.5 ? (1.0 - smoothstep(uC.y - 0.052, uC.y - 0.030, vM.y)) : smoothstep(uC.y + 0.010, uC.y + 0.034, vM.y);
+      col = base * (0.24 + 0.80 * clamp(dot(N, Lk) * 0.6 + 0.4, 0.0, 1.0)) * mix(0.55, 1.0, nv) + mix(vec3(1.0, 0.95, 0.88), vec3(1.0, 0.75, 0.35), au) * (pow(max(dot(N, Hk), 0.0), 70.0) * 0.9 + 0.8 * au * pow(max(dot(N, Hk), 0.0), 8.0));
+      col *= mix(vec3(1.0), vec3(0.95, 0.72, 0.52), root * 0.8 * (1.0 - au));
+      if (gumK > 0.5) { base = vec3(0.46, 0.050, 0.070); col = base * (0.25 + 0.7 * clamp(dot(N, Lk) * 0.5 + 0.5, 0.0, 1.0)) * mix(0.6, 1.0, nv) + vec3(1.0, 0.82, 0.8) * (pow(max(dot(N, Hk), 0.0), 40.0) * 0.4 + pow(max(dot(N, Lt + V), 0.0), 40.0) * 0.0); }
+      col *= 0.62 + 0.38 * smoothstep(uC.z - 0.16, uC.z - 0.03, vM.z);   // the back teeth sit deeper
     }
-    o = vec4(col * uGain, al);
+    float seen;
+    col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(0.80, 0.78, 0.77), uSleep.x) * (1.0 - uSleep.y); o = vec4(reveal(col, vM.y, seen) * uGain, al);
   }`;
 
   function ellipsoid(c, r, nu, nv, lowY, inward) {
@@ -351,10 +419,10 @@
       let S = [d[2], 0, -d[0]]; const sl = Math.hypot(...S) || 1; S = S.map((x) => x / sl);
       let U = [d[1] * S[2] - d[2] * S[1], d[2] * S[0] - d[0] * S[2], d[0] * S[1] - d[1] * S[0]];
       const rr = roll * s, cr = Math.cos(rr), sr = Math.sin(rr); const S2 = S.map((x, q) => x * cr + U[q] * sr), U2 = U.map((x, q) => x * cr - S[q] * sr);
-      const tip = Math.sqrt(Math.max(0, 1 - Math.pow(s, 7))), w = W * (0.78 + 0.22 * Math.sin(Math.PI * Math.min(1, s * 1.4))) * Math.max(tip, 0.02), h = H * (1 - 0.45 * s) * Math.max(tip, 0.02);
+      const tip = Math.sqrt(Math.max(0, 1 - Math.pow(s, 7))), w = W * (0.78 + 0.22 * Math.sin(Math.PI * Math.min(1, s * 1.4))) * Math.max(tip, 0.02), h = H * (1 - 0.45 * s) * Math.max(tip, 0.02) * (P.soft ? 0.12 + 0.88 * sstep(0, 0.3, s) : 1);
       for (let i = 0; i < TR; i++) {
         const a = i / TR * 2 * Math.PI, cu = Math.cos(a), sv = Math.sin(a);
-        const yy = sv > 0 ? sv * (1 - 0.55 * Math.exp(-Math.pow(cu / 0.3, 2))) : sv * 0.7;   // a groove down its middle on top
+        const yy = sv > 0 ? sv * (1 - (P.soft ? 0.55 * sstep(0.15, 0.5, s) : 0.55) * Math.exp(-Math.pow(cu / 0.3, 2))) : sv * 0.7;   // a groove down its middle on top
         const x = w * cu, y = h * yy;
         pts.push(p[0] + S2[0] * x + U2[0] * y, p[1] + S2[1] * x + U2[1] * y, p[2] + S2[2] * x + U2[2] * y);
       }
@@ -478,6 +546,419 @@
   const curve = (v, [gain, gamma, dead]) => Math.min(1, Math.pow(clamp01((v - dead) / (1 - dead)), gamma) * gain);
   const SHAPE_V = Object.fromEntries(Object.entries(SHAPES).map(([n, o]) => { const v = new Float32Array(PRM.length); for (const k in o) v[PI_[k]] = o[k]; return [n, v]; }));
 
+  // ======== HATTER PERFORMANCE (Dec 25): the 52 scores -> an ACTED face. Pure numbers: no page, no GL, so tests drive it directly.
+  //   scores -> steady evidence (own resting level, own range) -> one leading emotion (with hysteresis) + a direct layer for the
+  //   small moves + speech (its own fast layer) -> springs (each part its own speed and bounce) -> A.x[], read by name with A.g(name).
+  // Sides are anatomical like the bones: R = the picture's left. ears / brows / corners: + = up, out, forward.
+  const ACT = [   // name, rest, spring Hz, damping, lo, hi
+    ['bRy', 0, 5.4, 0.52, -0.05, 0.050], ['bLy', 0, 5.0, 0.50, -0.05, 0.050], ['bRr', 0, 5.6, 0.55, -0.62, 0.62], ['bLr', 0, 5.2, 0.52, -0.62, 0.62],   // r: + = the inner end up (worry), - = down (cross)
+    ['uR', 0.17, 8.5, 0.72, 0, 1], ['uL', 0.17, 8.5, 0.72, 0, 1], ['sR', 0, 6.5, 0.62, -0.7, 0.7], ['sL', 0, 6.5, 0.62, -0.7, 0.7],                      // upper lid: how far down; slant, + = inner end down
+    ['lR', 0.05, 6.8, 0.68, 0, 0.6], ['lL', 0.05, 6.8, 0.68, 0, 0.6], ['pR', 1, 5.0, 0.55, 0.3, 1.5], ['pL', 1, 4.8, 0.52, 0.3, 1.5],                      // lower lid; pupil size
+    ['heart', 0, 5.0, 0.55, 0, 1.15], ['swirl', 0, 3.0, 0.9, 0, 1], ['wet', 0, 2.0, 1.0, 0, 1],
+    ['gy', 0, 5.0, 0.5, -0.03, 0.03], ['gz', 0, 4.5, 0.45, -0.02, 0.05], ['gr', 0, 4.5, 0.55, -0.09, 0.09], ['gs', 1.03, 4.6, 0.42, 0.95, 1.16],
+    ['eR', 0, 2.7, 0.36, -0.42, 0.56], ['eL', 0, 2.5, 0.34, -0.42, 0.56], ['xR', 0, 2.9, 0.40, -0.70, 0.45], ['xL', 0, 2.7, 0.38, -0.70, 0.45],            // ears: out, forward
+    ['tR', 0, 2.1, 0.32, -0.75, 1.7], ['tL', 0, 1.9, 0.30, -0.75, 1.7],                                                                                 // ear tips: + = they flop out
+    ['mw', 0.125, 7.5, 0.62, 0.045, 0.205], ['cR', 0.005, 6.0, 0.52, -0.075, 0.095], ['cL', 0.005, 5.7, 0.50, -0.075, 0.095], ['mx', 0, 5.5, 0.6, -0.05, 0.05],
+    ['upR', 0, 6.5, 0.6, 0, 1], ['upL', 0, 6.2, 0.6, 0, 1], ['low', 0, 6.5, 0.7, 0, 1], ['pout', 0, 5.0, 0.55, 0, 1], ['wob', 0, 4.0, 0.7, -1, 1],
+    ['puR', 0, 4.6, 0.42, 0, 1], ['puL', 0, 4.4, 0.40, 0, 1], ['ton', 0, 4.2, 0.55, 0, 1], ['tonx', 0, 3.0, 0.5, -1, 1],
+    ['sq', 0, 4.2, 0.36, -0.09, 0.12], ['roll', 0, 2.4, 0.5, -0.13, 0.13], ['pitch', 0, 2.6, 0.45, -0.12, 0.12], ['hop', 0, 3.4, 0.35, -0.04, 0.06],
+    ['wR', 0, 3.6, 0.34, -0.4, 0.34], ['wL', 0, 3.4, 0.33, -0.4, 0.34], ['ny', 0, 7.0, 0.5, -0.008, 0.03], ['gxR', 0, 6, 0.8, -0.5, 0.5], ['gxL', 0, 6, 0.8, -0.5, 0.5], ['gyE', 0, 6, 0.8, -0.5, 0.5],
+    ['jaw', 0, 13, 0.95, 0, 1], ['rnd', 0, 10, 0.85, 0, 1], ['seal', 0, 16, 1, 0, 1], ['fv', 0, 13, 0.95, 0, 1], ['shiver', 0, 5, 0.9, 0, 1]];
+  const AI = Object.fromEntries(ACT.map((a, i) => [a[0], i]));
+  // the emotions, as poses of the whole face. `#`/`~` = the leading side / the other one (a wink, a sly corner, one brow)
+  const FEEL = {
+    joy: { 'bRy bLy': 0.022, 'bRr bLr': 0.06, 'uR uL': 0.08, 'lR lL': 0.36, 'cR cL': 0.068, mw: 0.172, 'upR upL': 0.45, 'eR eL': -0.16, 'xR xL': 0.16, 'tR tL': -0.16, sq: 0.018, 'wR wL': 0.24, 'pR pL': 1.12, hop: 0.012, 'gs': 1.05 },
+    laugh: { 'bRy bLy': 0.045, 'bRr bLr': 0.16, uR: 0.58, uL: 0.54, 'lR lL': 0.56, 'cR cL': 0.080, mw: 0.178, 'upR upL': 0.6, jaw: 0.62, eR: 0.33, eL: 0.31, 'xR xL': -0.34, 'tR tL': 0.34, sq: 0.03, pitch: -0.085, 'wR wL': 0.32, 'puR puL': 0.25, hop: 0.02 },
+    sly: { 'b#y': 0.052, 'b#r': -0.04, 'b~y': -0.022, 'b~r': -0.30, 'u#': 0.30, 'u~': 0.50, 's#': 0.10, 's~': 0.26, 'lR lL': 0.24, 'c#': 0.088, 'c~': -0.006, mw: 0.142, mx: 0.022, 'up#': 0.75, 'up~': 0, 'e#': -0.22, 'e~': 0.36, 'x~': -0.15, 't~': 0.35, gx: 0.42, roll: 0.055, 'w#': 0.30, 'w~': -0.05, 'pR pL': 0.86 },
+    smug: { 'bRy bLy': 0.056, 'bRr bLr': -0.14, 'uR uL': 0.46, 'sR sL': 0.10, 'lR lL': 0.34, cR: 0.092, cL: 0.040, mw: 0.105, mx: -0.020, 'puR puL': 0.70, 'eR eL': -0.24, 'xR xL': -0.55, 'tR tL': -0.40, pitch: -0.115, roll: -0.045, 'wR wL': 0.12, gyE: -0.22, 'pR pL': 0.85, 'seal': 0.9 },
+    surprise: { 'bRy bLy': 0.028, 'bRr bLr': 0.05, 'uR uL': 0, 'lR lL': 0, 'pR pL': 0.66, gz: 0.03, gs: 1.09, 'eR eL': -0.34, 'xR xL': 0.10, 'tR tL': -0.20, 'cR cL': 0.004, mw: 0.075, jaw: 0.34, rnd: 0.85, sq: 0.06, hop: 0.02, ny: 0.01, 'wR wL': 0.10 },
+    shock: { 'bRy bLy': 0.062, 'bRr bLr': 0.16, 'uR uL': 0, 'lR lL': 0, pR: 0.36, pL: 0.40, gz: 0.045, gs: 1.15, 'eR eL': 0.38, 'xR xL': 0.05, 'tR tL': -0.55, 'cR cL': -0.020, mw: 0.095, jaw: 0.9, rnd: 0.7, sq: 0.11, hop: 0.045, 'wR wL': 0.33, shiver: 0.35, 'low': 0.3 },
+    anger: { 'bRy bLy': -0.046, 'bRr bLr': -0.56, 'uR uL': 0.30, 'sR sL': 0.50, 'lR lL': 0.20, 'pR pL': 0.72, 'cR cL': -0.040, mw: 0.150, 'upR upL': 0.55, low: 0.85, jaw: 0.10, 'puR puL': 0.70, 'eR eL': 0.42, 'xR xL': -0.45, 'tR tL': -0.10, sq: -0.055, pitch: 0.05, 'wR wL': -0.12, ny: 0.018, shiver: 0.30 },
+    disgust: { 'b#y': -0.030, 'b#r': -0.34, 'b~y': 0.012, 'b~r': -0.05, 'u#': 0.46, 'u~': 0.32, 's#': 0.18, 'l#': 0.32, 'l~': 0.30, 'c#': 0.022, 'c~': -0.058, mw: 0.118, mx: -0.012, 'up#': 0.9, 'up~': 0.1, jaw: 0.20, ton: 0.80, tonx: -0.2, 'e#': 0.38, 'e~': 0.33, 'xR xL': -0.50, 'tR tL': 0.25, roll: -0.055, pitch: -0.05, ny: 0.03, 'wR wL': -0.18, sq: -0.02, gx: -0.3 },
+    sad: { 'bRy bLy': 0.016, 'bRr bLr': 0.52, 'uR uL': 0.30, 'sR sL': -0.52, 'lR lL': 0.10, pR: 1.32, pL: 1.28, wet: 1, 'cR cL': -0.064, mw: 0.112, pout: 1, wob: 0.25, eR: 0.26, eL: 0.24, 'xR xL': 0.12, 'tR tL': 1.55, sq: -0.03, pitch: 0.075, 'wR wL': -0.36, gyE: 0.10, hop: -0.02 },
+    fear: { 'bRy bLy': 0.046, 'bRr bLr': 0.40, 'uR uL': 0, 'lR lL': 0.16, pR: 0.42, pL: 0.46, gs: 1.07, 'cR cL': -0.030, mw: 0.168, 'upR upL': 0.35, low: 0.75, jaw: 0.10, wob: 0.8, eR: 0.10, eL: 0.02, 'xR xL': -0.80, 'tR tL': 0.55, sq: -0.06, shiver: 1, pitch: 0.02, 'wR wL': -0.22, hop: -0.02 },
+    doubt: { 'b#y': 0.056, 'b#r': 0.0, 'b~y': -0.044, 'b~r': -0.42, 'u#': 0.40, 'u~': 0.44, 's~': 0.14, 's#': 0.05, 'l#': 0.24, 'l~': 0.22, 'c#': -0.010, 'c~': -0.030, mw: 0.074, mx: -0.046, pout: 0.35, seal: 0.7, 'e#': -0.30, 'e~': 0.41, 't~': 0.40, 'x~': -0.2, roll: -0.075, gx: -0.50, 'p#': 0.72, 'p~': 0.72, 'w~': -0.2 },
+    puzzle: { 'b#y': 0.056, 'b#r': 0.36, 'b~y': 0.004, 'b~r': 0.40, 'u#': 0.02, 'u~': 0.24, 's~': -0.2, 'p#': 0.72, 'p~': 1.2, 'c#': 0.034, 'c~': -0.044, mw: 0.128, wob: -1, 'e#': -0.12, 'e~': 0.20, 't~': 1.45, 't#': 0.1, roll: 0.125, gyE: 0.36, gx: 0.18, 'w#': 0.12, 'w~': -0.16 },
+    bored: { bRy: -0.026, bLy: 0.034, bRr: -0.10, bLr: 0.0, 'uR uL': 0.46, 'sR sL': 0, 'lR lL': 0.04, 'cR': -0.026, cL: -0.010, mw: 0.088, mx: 0.050, puR: 0, puL: 1, seal: 0.8, eR: 0.42, eL: -0.10, xR: 0.2, xL: -0.1, tR: 1.60, tL: 0.0, sq: -0.035, roll: 0.125, 'wR wL': -0.22, gx: 0.50, gyE: 0.12, 'pR pL': 0.72 },
+    love: { 'bRy bLy': 0.034, 'bRr bLr': 0.34, 'uR uL': 0.02, 'lR lL': 0.20, heart: 1, 'pR pL': 1.25, 'cR cL': 0.062, mw: 0.128, 'upR upL': 0.1, 'puR puL': 0.35, 'eR eL': 0.12, 'xR xL': 0.2, 'tR tL': -0.75, sq: 0.03, roll: 0.045, pitch: -0.02, 'wR wL': 0.2 },
+    wink: { 'b#y': -0.026, 'b#r': -0.10, 'b~y': 0.056, 'b~r': 0.05, 'u#': 0.62, 'l#': 0.60, 's#': 0, 'u~': 0.02, 'l~': 0.16, 'c#': 0.090, 'c~': 0.030, mw: 0.150, mx: 0.018, 'up#': 0.8, 'up~': 0.2, 'e#': 0.35, 'e~': -0.24, 't#': 0.3, roll: 0.07, 'pu#': 0.4, 'w#': 0.3, 'p~': 1.1 },
+    sleepy: { 'bRy bLy': 0.030, 'bRr bLr': 0.40, 'uR uL': 0.77, 'sR sL': -0.10, 'lR lL': 0.06, 'cR cL': -0.012, mw: 0.075, jaw: 0.36, rnd: 0.80, ton: 0.10, 'eR eL': 0.42, 'xR xL': 0.30, 'tR tL': 1.65, sq: -0.06, pitch: 0.12, roll: -0.03, 'wR wL': -0.32, hop: -0.035, gyE: -0.25, 'pR pL': 1.1 },
+    glee: { bRy: 0.062, bRr: -0.10, bLy: 0.030, bLr: -0.34, 'uR uL': 0, 'lR lL': 0.10, pR: 0.42, pL: 0.98, swirl: 1, gs: 1.10, 'cR cL': 0.090, mw: 0.200, 'upR upL': 1, low: 1, jaw: 0.10, eR: -0.30, eL: 0.28, xL: -0.2, tL: 1.1, tR: -0.3, sq: 0.05, roll: -0.05, 'wR wL': 0.34, shiver: 0.22, 'puR puL': 0.3 },
+  };
+  const FEELS = Object.keys(FEEL);
+  function feelPose(name, side) {   // side: 1 = L leads, -1 = R leads -> [[index, value]...]
+    const lead = side > 0 ? 'L' : 'R', off = side > 0 ? 'R' : 'L', out = [];
+    for (const [ks, v] of Object.entries(FEEL[name])) for (const k0 of ks.split(' ')) {
+      const k = k0.replace('#', lead).replace('~', off);
+      if (k === 'gx') { out.push([AI.gxR, v * side], [AI.gxL, v * side]); continue; }
+      out.push([AI[k], (k === 'mx' || k === 'roll' || k === 'tonx') && /[#~]/.test(Object.keys(FEEL[name]).join('')) ? v * side : v]);
+    }
+    return out;
+  }
+  const POSES = Object.fromEntries(FEELS.map((n) => [n, { '1': feelPose(n, 1), '-1': feelPose(n, -1) }]));
+
+  // how far a pair of lids is drawn shut when the host HOLDS it at a level: one rising curve, a quarter down is heavy, half down is shut
+  const HOLDS = [[0.13, 0.17], [0.22, 0.52], [0.30, 0.60], [0.36, 0.68], [0.40, 0.80], [0.45, 1], [2, 1]];
+  const holdAt = (q) => { if (q <= HOLDS[0][0]) return HOLDS[0][1]; let i = 1; while (q > HOLDS[i][0]) i++; const a = HOLDS[i - 1], b = HOLDS[i]; return a[1] + (b[1] - a[1]) * (q - a[0]) / (b[0] - a[0]); };
+
+  function HatterAct() {
+    const n = ACT.length, x = Float32Array.from(ACT, (a) => a[1]), v = new Float32Array(n), goal = new Float32Array(n);
+    const base = {}, peak = {}, slow = {}, E = Object.fromEntries(FEELS.map((k) => [k, 0])), W = Object.fromEntries(FEELS.map((k) => [k, 0]));
+    const S = { x, E, W, lead: null, side: 1, sideR: 0, t: 0, trust: 1, talk: 0, talkL: 0, tip: 0, jawHold: [0, 0], heavy: 0, heavyFor: 0, winkFor: 0, winkSide: 0, last: null, nextFlick: 3, flick: 0, flickSide: 1, nextNose: 2, nose: 0, nextBlink: 2.5, blink: 1, quiet: 0, look: [0, 0], nextLook: 1.5, laughT: 0, pull: 0, onset: 0, seed: 7, prev: {}, jit: 0, pit0: null, down: 0, exp: 0, mood: 0, on: Object.fromEntries(FEELS.map((k) => [k, 0])), acc: 0, accKind: 0, accAmp: 1, nextAcc: 0.6, glance: [0, 0], glanceTo: 0, nextGlance: 1.2, own: false, gasp: 0, busy: 0, busyI: 0, sung: 0, dir: [0, 0, 0, 0], turnAt: -9, rate: 0, amp: 0.05, mq: [0, 0, 0, 0], mm: [0, 0, 0, 0], calm: 9, live: 0, off: 0, chal: null, chalT: 0, laughAt: -9, lsm: 0, lsq: 0, fsm: 0, sav: 0, fsq: 0, done: 0, over: false, fup: 0, lup: 0, fell: 0, past: false, glower: 0, hvK: 0, lidA: 0, plat: 0, slot: 0, nextBeat: 2.2, beatN: 0, beat: 0, beatK: 0, beatS: 1, beatD: 1, upHold: 0, lidS: 0, lidRest: 0, froze: false }, M = {}, lo = {}, mean = {}, still = {};
+    const rnd = () => { S.seed = (S.seed * 16807) % 2147483647; return S.seed / 2147483647; };
+    S.g = (k) => x[AI[k]];
+    // one channel: minus its own resting level, times its own range -> 0..1, steep at first (0.2 already reads), never past 1
+    const FEELING = ['browDownLeft', 'browDownRight', 'browInnerUp', 'browOuterUpLeft', 'browOuterUpRight', 'cheekSquintLeft', 'cheekSquintRight', 'eyeSquintLeft', 'eyeSquintRight', 'eyeWideLeft', 'eyeWideRight',
+      'mouthFrownLeft', 'mouthFrownRight', 'mouthSmileLeft', 'mouthSmileRight', 'mouthStretchLeft', 'mouthStretchRight', 'mouthUpperUpLeft', 'mouthUpperUpRight', 'mouthShrugLower', 'mouthPressLeft', 'mouthPressRight',
+      'mouthLeft', 'mouthRight', 'noseSneerLeft', 'noseSneerRight', 'mouthPucker', 'mouthFunnel', 'cheekPuff'];
+    for (const k of FEELING) { base[k] = 0; peak[k] = 0.5; slow[k] = 0; mean[k] = 0; still[k] = 0; M[k] = 0; lo[k] = [0, 0, 0]; }
+    const shape = (u) => (u <= 0 ? 0 : 1 - Math.exp(-3.3 * u)), flat = (g) => -Math.log(1 - Math.min(0.97, Math.max(0, g))) / 3.3;   // flat: back to plain strength, so two scores can be compared (a feeling is a MIXTURE: its proportions say which, its size says how much)
+    // ROUND 3: two tracks. The FAST one (lips, lids, gaze, small brow moves) follows the host at once. The STEADY one (M, below) is all a feeling is ever judged by:
+    // it is slow to believe the mouth while the mouth is busy speaking or singing, and it stands still while something is in front of the face.
+    // HOLD: how long a feeling must be there before it may lead (a clear, big one needs about half of it, a busy mouth makes it longer)
+    const HOLD = { joy: 0.24, laugh: 0.28, sly: 0.42, smug: 0.34, surprise: 0.34, shock: 0.22, anger: 0.42, disgust: 0.36, sad: 0.42, fear: 0.32, doubt: 0.48, puzzle: 0.48, bored: 0.66, love: 0.60, wink: 0.12, sleepy: 0.50, glee: 0.28 };
+    const SUNG = [6.3, 7.8];
+    const MOUTHY = /^(mouth(?!Left|Right)|cheekPuff)/;   // (a mouth pulled to one side is no speech sound)
+    /** sc: the scores (0..1), raw: { blinkR, blinkL } before the lid's own curve, o: { rot: [yaw, pitch, roll] degrees, stale: s since a real sample, level } */
+    const mxx = Math.max;
+    S.step = (sc, raw, dt, o = {}) => {
+      dt = Math.max(1e-3, Math.min(0.1, dt)); S.t += dt;
+      const t = S.t, G = {}, stale = o.stale || 0, lost = stale > 0.3, ease = (tau) => 1 - Math.exp(-dt / tau);
+      // a hand over the face: many feelings jump about at once, or pull against each other. Believe less, and only slowly again
+      let jolt = 0; for (const k of FEELING) { const a = sc[k] || 0, b = S.prev[k] === undefined ? a : S.prev[k]; jolt += Math.abs(a - b); S.prev[k] = a; }
+      const m2 = (a) => ((sc[a + 'Left'] || 0) + (sc[a + 'Right'] || 0)) / 2;
+      const fight = Math.min(m2('mouthSmile'), m2('mouthFrown')) + Math.min(m2('browDown'), m2('browOuterUp')) + Math.min(m2('mouthStretch'), Math.max(sc.mouthPucker || 0, sc.mouthFunnel || 0)) + Math.min(m2('eyeWide'), m2('eyeSquint'));
+      S.jit += (Math.min(40, jolt / dt / 10) - S.jit) * ease(0.18);
+      // both halves of a face move nearly together: many sides far apart at once is something in front of it, not a feeling
+      let odd = 0; for (const k of ['browDown', 'browOuterUp', 'cheekSquint', 'eyeSquint', 'eyeWide', 'mouthFrown', 'mouthSmile', 'mouthStretch', 'mouthUpperUp', 'mouthPress', 'noseSneer']) odd += mxx(0, Math.abs((sc[k + 'Left'] || 0) - base[k + 'Left'] - (sc[k + 'Right'] || 0) + base[k + 'Right']) - 0.05);
+      const believe = lost ? 0 : 1 - sstep(0.35, 0.85, fight) * 0.9 - sstep(1.9, 3.3, S.jit) * 0.9 - sstep(0.80, 1.25, odd) * 0.9;
+      S.trust += (Math.max(0, believe) - S.trust) * ease(believe < S.trust ? 0.05 : 0.45);
+      const upset = lost || believe < 0.62; S.calm = upset ? 0 : S.calm + dt; S.froze = S.calm < 0.45;   // (frozen: the feeling stays what it was until the face has been steady again for a moment)
+      if (!upset) S.live += dt;
+      // is the mouth busy? any of its shapes keeps moving, quick as in speech or slow as in a song
+      { const q = [sc.jawOpen || 0, mxx(sc.mouthPucker || 0, sc.mouthFunnel || 0), mxx(sc.mouthClose || 0, m2('mouthPress')), m2('mouthStretch')]; let d = 0;
+        let mv = 0; for (let i = 0; i < 4; i++) { const m0 = S.mq[i]; S.mq[i] += (q[i] - S.mq[i]) * ease(0.04); mv = mxx(mv, Math.abs(S.mq[i] - m0) / dt); S.mm[i] += (S.mq[i] - S.mm[i]) * ease(0.45); const u = S.mq[i] - S.mm[i]; d = mxx(d, Math.abs(u)); if (Math.abs(u) > 0.03 && Math.sign(u) !== S.dir[i]) { if (S.dir[i]) S.turnAt = t; S.dir[i] = Math.sign(u); } }
+        const on = sstep(0.03, 0.075, d) * (t - S.turnAt < 2.0 ? 1 : 0);   // (one opening is a face; opening AND closing is talk)
+        S.busyI += (on - S.busyI) * ease(on > S.busyI ? 0.7 : 1.5); S.busy = sstep(0.24, 0.55, S.busyI);
+        if (on > 0) { S.rate += (mv - S.rate) * ease(1.1); S.amp += (d - S.amp) * ease(1.1); } S.sung = S.busy * (1 - sstep(SUNG[0], SUNG[1], S.rate / (S.amp + 0.02))); }   // (a song keeps its sounds longer than speech does)
+      const busy = S.busy, feeling = !!S.lead && W[S.lead] > 0.42;
+      const live = !lost && S.trust > 0.5;
+      // reading the chat: the eyes (or the head) look down and the lids follow them. That part of the lids is not a feeling
+      const pit = (o.rot && o.rot[1]) || 0; if (S.pit0 === null) S.pit0 = pit; if (live) S.pit0 += (pit - S.pit0) * ease(pit > S.pit0 ? 3 : 60);
+      const lkd = m2('eyeLookDown'), nod = Math.max(0, S.pit0 - pit - 2), dn = lost ? 0 : Math.max(sstep(0.10, 0.45, lkd), sstep(5, 15, nod)), ex = lost ? 0 : Math.min(0.66, 0.9 * lkd + 0.028 * nod);
+      S.down += (dn - S.down) * ease(dn > S.down ? 0.07 : 0.16); S.exp += (ex - S.exp) * ease(ex > S.exp ? 0.03 : 0.20);
+      // what the face KEEPS through the syllables: the least of the last third of a second. A sound comes and goes in it, a smile or a frown stays
+      S.slot += dt; const turn = S.slot > 0.095; if (turn) S.slot = 0;
+      for (const k of FEELING) {
+        const a = sc[k] || 0, l3 = lo[k]; if (turn) { l3[0] = l3[1]; l3[1] = l3[2]; l3[2] = a; } else if (a < l3[2]) l3[2] = a; const kept = Math.min(l3[0], l3[1], l3[2]);
+        if (Math.abs(a - mean[k]) > 0.05) still[k] = 0; else still[k] += dt; mean[k] += (a - mean[k]) * ease(0.35);
+        if (live) {
+          // his own resting face, learned by itself for each side: it settles at the level a score keeps coming back to. Never during a feeling, nor with a hand in front
+          const browy = /^(brow|eyeSquint|cheekSquint)/.test(k), top = browy ? 0.30 : 0.15;
+          if (a < base[k]) base[k] += (a - base[k]) * ease(S.live < 0.45 ? 0.15 : 1.1);
+          else if (!feeling && !S.froze && a < top && (!browy || S.live < 0.45 || still[k] > 0.8) && !(S.heavy > 0.12 && !browy)) base[k] += (Math.min(top - 0.02, a) - base[k]) * ease(S.live < 0.45 ? 0.15 : still[k] > 4.5 ? 2.6 : S.live < 8 ? 6 : 9);
+          else if (!feeling && !S.froze && still[k] > 3.5 && a < 0.27 && /^mouth(Frown|Press|Shrug)/.test(k)) base[k] += (a - base[k]) * ease(2.2);
+          if (a - base[k] > peak[k]) peak[k] += (a - base[k] - peak[k]) * ease(0.4); else if (a - base[k] > 0.09) peak[k] += (Math.max(0.26, a - base[k]) - peak[k]) * ease(26);
+        }
+        const r = shape((a - base[k] - 0.045) * Math.max(0.85, Math.min(1.6, 0.5 / peak[k]))) * S.trust;
+        // feelings come fast and leave slowly, so a smile lives through a sentence; a lost face lets go softly
+        slow[k] += (r - slow[k]) * ease(r > slow[k] ? 0.055 : lost ? 0.55 : /^mouth(Smile|Frown)/.test(k) ? 0.24 : 0.13); G[k] = slow[k];
+        // the steady track. A busy mouth is believed only for what it keeps through the syllables
+        if (!S.froze || S.t < 0.5) { const gain = Math.max(0.85, Math.min(1.15, 0.5 / peak[k])), q = shape((a - base[k] - 0.045) * gain), qk = shape((kept - base[k] - 0.02) * gain), m = MOUTHY.test(k), sm = /^mouthSmile/.test(k), up = 0.08 + (sm ? 0.3 : 0.6) * S.sung, dn = m ? 0.12 + (sm ? 0.22 : 0.06) * busy : 0.14 + 0.12 * busy;
+          const hi = q + (Math.min(q, qk) - q) * busy * (1 - sstep(0.62, 0.80, q)); if (hi > M[k]) M[k] += (hi - M[k]) * ease(up); else if (q < M[k]) M[k] += (q - M[k]) * ease(dn); }
+        else if (lost && stale > 0.9) M[k] += -M[k] * ease(0.5);
+      }
+      const L = (k) => G[k + 'Left'], R = (k) => G[k + 'Right'], av = (k) => (L(k) + R(k)) / 2, mx = Math.max;
+      // ---- speech: the mouth's own fast layer
+      const jr = clamp01(((sc.jawOpen || 0) - 0.045) / 0.62), close = sc.mouthClose || 0, press = mx(av('mouthPress'), 0.9 * mx(sc.mouthRollLower || 0, sc.mouthRollUpper || 0)), round = mx(sc.mouthPucker || 0, sc.mouthFunnel || 0);
+      const shut = lost ? 0 : clamp01(mx(sstep(0.10, 0.34, close), sstep(0.24, 0.6, press)) * (1 - sstep(0.30, 0.6, jr)));
+      const jaw = Math.pow(jr, 0.78) * (1 - shut) * (S.trust * 0.85 + 0.15), rounded = shape((round - 0.09) * 1.15) * S.trust * (1 - 0.6 * av('mouthSmile'));
+      const wideM = S.trust * shape((mx((sc.mouthStretchLeft || 0), (sc.mouthStretchRight || 0)) - 0.08) * 0.9) * (1 - rounded);
+      const fv = clamp01(sstep(0.12, 0.4, mx(sc.mouthRollLower || 0, 0) + 0.5 * m2('mouthUpperUp')) * (1 - sstep(0.12, 0.35, jr)) * (1 - shut) * sstep(0.015, 0.05, sc.jawOpen || 0) * (1 - rounded) * (1 - av('mouthSmile')));
+      S.tip += ((1 - sstep(0.04, 0.22, wideM)) * (1 - sstep(0.05, 0.3, rounded)) * (1 - av('mouthSmile')) - S.tip) * ease(0.05);   // (the tongue's tip lifts for l, th, d; not for eh)
+      S.talk += ((Math.abs(jaw - S.jawHold[1]) > 0.05 ? 1 : 0) - S.talk) * ease(S.jawHold[1] === jaw ? 0.6 : 0.25); S.jawHold[1] += (jaw - S.jawHold[1]) * ease(0.05);
+      S.jawHold[0] += (jr - S.jawHold[0]) * ease(jr < S.jawHold[0] ? 0.045 : 0.34);                       // an open mouth that STAYS open (a laugh, a gasp), not a syllable
+      const openLong = S.jawHold[0], stN = av('mouthStretch'); S.pull += (stN - S.pull) * ease(stN < S.pull ? 0.05 : 0.38);   // (an 'ee' stretches the lips for a moment; fear keeps them there)
+      // ---- eyes: a blink is quick; a lid that stays half-way is heavy (sly, bored, sleepy)
+      const net = (q) => mx(0, (q - S.exp) / (1 - S.exp)), bR = net(raw ? raw.blinkR : sc.eyeBlinkRight || 0), bL = net(raw ? raw.blinkL : sc.eyeBlinkLeft || 0), both = Math.min(bR, bL);
+      S.heavyFor = both > 0.13 && Math.abs(bR - bL) < 0.28 ? S.heavyFor + dt : mx(0, S.heavyFor - dt * 4);
+      S.heavy += ((S.heavyFor > 0.24 ? Math.min(0.9, both) : 0) - S.heavy) * ease(both > S.heavy ? 0.14 : 0.10);
+      const one = bR - bL, pair = 1 - sstep(0.17, 0.30, Math.abs(one)), c0 = Math.min(sc.eyeBlinkRight || 0, S.exp > 0.03 ? sstep(0.2, 0.5, bR) : 1), c1 = Math.min(sc.eyeBlinkLeft || 0, S.exp > 0.03 ? sstep(0.2, 0.5, bL) : 1);
+      const cR = c0 + (Math.min(c0, c1) - c0) * pair, cL = c1 + (Math.min(c0, c1) - c1) * pair;   // (two lids that say nearly the same are ONE pair of eyes: the app's steep lid curve must not make a wink of a small difference)
+      if (!S.froze) S.lidS += (both - S.lidS) * ease(both > S.lidS ? 0.12 : 0.18);
+      // lids that STOP half-way (a blink never stops there): from then on they droop, at a level that follows his
+      S.lidA += (both - S.lidA) * ease(0.06); S.plat = both > 0.13 && both < 0.66 && pair > 0.5 && !S.froze ? (Math.abs(both - S.lidA) < 0.065 ? S.plat + dt : mx(0, S.plat - dt)) : 0;
+      const hv = S.plat > 0.05 && S.heavyFor > 0.10 ? 1 : 0; S.hvK += (hv - S.hvK) * ease(hv ? 0.07 : 0.10);
+      const wk = sstep(0.24, 0.52, Math.abs(one)) * (1 - sstep(0.40, 0.55, both)); S.winkFor = S.froze ? 0 : wk > 0.25 ? S.winkFor + dt * (0.4 + 0.6 * wk) : mx(0, S.winkFor - dt * 3); const winks = S.winkFor > 0.10 && !S.froze && S.trust > 0.85; if (winks && wk > 0.25) S.winkSide = one > 0 ? -1 : 1; else if (wk <= 0.25) S.winkFor = Math.min(S.winkFor, 0.16);
+      // ---- the evidence for each feeling
+      const s = av('mouthSmile'), sM = mx(L('mouthSmile'), R('mouthSmile')), tilt = sM > 0.2 ? Math.abs(L('mouthSmile') - R('mouthSmile')) / (sM + 0.05) : 0, sad = mx(av('mouthFrown'), 0.8 * G.mouthShrugLower);
+      const D = av('browDown'), I = G.browInnerUp, O = av('browOuterUp'), wd = av('eyeWide'), sqz = mx(av('eyeSquint'), av('cheekSquint')), snarl = mx(av('mouthUpperUp') * (1 - 0.6 * S.talk), av('noseSneer')), pr = mx(av('mouthPress') * 0.8, 0), st = Math.min(av('mouthStretch'), S.pull);
+      const brL = L('browOuterUp') - L('browDown'), brR = R('browOuterUp') - R('browDown'), uneven = Math.abs(brL - brR), cock = Math.abs(((o.rot && o.rot[2]) || 0)) / 14, side = Math.abs(G.mouthLeft - G.mouthRight), hvy = sstep(0.08, 0.20, S.heavy);
+      const no = (a, k = 1) => 1 - k * clamp01(a), pu = mx(G.mouthPucker, G.mouthFunnel), held = sstep(0.14, 0.36, openLong), up = Math.min(1, 0.55 * I + 0.65 * O);
+      S.talkL += (S.talk - S.talkL) * ease(S.talk > S.talkL ? 0.12 : 1.3); const talk = S.talkL;   // (the short pause between two phrases is still talking)
+      // heavy lids: a mouth that sags or presses is bored, soft brows and a loose jaw are sleepy; deep lids are sleep whatever the mouth does
+      const dull = av('mouthFrown') * 0.30 + av('mouthPress') * 0.12 + 0.12 * side, soft = 0.30 * I + 0.32 * clamp01(jr) * (1 - talk);
+      S.mood += ((S.heavyFor > 0.1 ? Math.max(0, mean.mouthFrownLeft + mean.mouthFrownRight - 0.03) * 0.5 + dull - 0.7 * mean.browInnerUp - (0.5 * Math.min(0.12, sc.jawOpen || 0) + 0.3 * soft) * (1 - sstep(0.05, 0.3, talk)) : 0) - S.mood) * ease(0.35);
+      const deep = mx(0.26, Math.min(0.46, 0.33 + 1.9 * S.mood)) + (S.lead === 'bored' ? 0.045 : S.lead === 'sleepy' ? -0.045 : 0), asleep = sstep(deep - 0.035, deep + 0.035, S.heavy);
+      const talk1 = talk; const { e, eL: bmL, eR: bmR, lr } = ((G) => {   // ---- from here on only the steady track speaks (the names are the same, the values are not)
+      const L = (k) => G[k + 'Left'], R = (k) => G[k + 'Right'], av = (k) => (L(k) + R(k)) / 2, chat = mx(busy, talk1), talk = busy, calmM = 1 - busy;
+      const s = av('mouthSmile'), sM = mx(L('mouthSmile'), R('mouthSmile')), tilt = sM > 0.2 ? Math.abs(L('mouthSmile') - R('mouthSmile')) / (sM + 0.05) : 0, sad = mx(av('mouthFrown'), 0.8 * G.mouthShrugLower);
+      const D = av('browDown'), I = G.browInnerUp, O = av('browOuterUp'), wd = av('eyeWide'), sqz = mx(av('eyeSquint'), av('cheekSquint')), duch = (av('eyeSquint') + av('cheekSquint')) / 2, snarl = mx(av('mouthUpperUp'), av('noseSneer'), 0.7 * busy * sstep(0.30, 0.52, av('cheekSquint')) * no(3 * s)), pr = av('mouthPress') * 0.8, st = Math.min(av('mouthStretch'), S.pull);
+      const brL = L('browOuterUp') - L('browDown'), brR = R('browOuterUp') - R('browDown'), uneven = Math.abs(brL - brR), side = Math.min(1, 1.35 * Math.abs(G.mouthLeft - G.mouthRight)), pu = mx(G.mouthPucker, G.mouthFunnel), held = sstep(0.14, 0.36, openLong) * calmM, up = Math.min(1, 0.55 * I + 0.65 * O);
+      S.sav += (Math.max(0, m2('mouthSmile') - (base.mouthSmileLeft + base.mouthSmileRight) / 2 - 0.045) - S.sav) * ease(0.45);   // (a rounded word hides a smile for a moment: love asks how much smile there is on the whole)
+      const uS = mx(flat(s), S.sav * busy), uI = flat(I), uO = flat(O), uW = flat(wd), uB = 0.5 * (uI + uO), aghast = sstep(0.62, 0.95, uW / (uB + 0.05)), wide = sstep(0.10, 0.28, wd);
+      S.upHold = mx(Math.min(up, 0.34), S.upHold - dt * 0.10); const song = no(sstep(0.10, 0.28, S.upHold) * busy) * no(sstep(0.62, 0.8, S.lidS) * busy);   // (a singer lifts the brows and shuts the eyes: neither bored nor asleep)
+      const full = 0.45 * chat * sstep(0.11, 0.15, flat(av('cheekSquint'))) * (1 - sstep(0.29, 0.38, uI)), tender = sstep(0.78 + full, 0.96 - 0.04 * chat + full, uI / (uS + 0.02) + (S.lead === 'love' ? 0.30 : 0)) * sstep(0.10, 0.17, uI) * sstep(0.06, 0.13, uS) * (1 - sstep(0.22, 0.42, uO / (uI + 0.02))), tall = sstep(0.30 + 0.48 * chat, 0.52 + 0.42 * chat, up + (0.55 + 0.9 * chat) * wd + 0.10 * held) * (1 - busy * (1 - wide));
+      { const f1 = m2('mouthSmile'), f2 = (m2('eyeSquint') + m2('cheekSquint')) / 2; S.fsm += (f1 - S.fsm) * ease(0.08); S.fsq += (f2 - S.fsq) * ease(0.08); if (S.lead === 'laugh' && !S.froze) { S.lsm = mx(S.fsm, S.lsm - 0.03 * dt); S.lsq = mx(S.fsq, S.lsq - 0.03 * dt); S.done = S.fsm < 0.66 * S.lsm || S.fsq < 0.62 * S.lsq - 0.01 ? S.done + dt : 0; if (S.done > 0.10 && !S.over) { S.over = true; S.busyI = 0; S.turnAt = -9; for (let i = 0; i < 4; i++) { S.dir[i] = 0; S.mm[i] = S.mq[i]; } } } else if (S.lead !== 'laugh') { S.lsm = S.fsm; S.lsq = S.fsq; S.done = 0; S.over = false; } }   // the smile or the eyes have clearly let go of what the laugh had: it is over
+      { const f = 0.35 * (sc.browInnerUp || 0) + 0.35 * m2('browOuterUp') + 0.30 * m2('eyeWide') - 0.35 * base.browInnerUp - 0.175 * (base.browOuterUpLeft + base.browOuterUpRight); S.fup += (f - S.fup) * ease(0.06);   // the same for a surprise: the brows and the eyes have come down
+        if (S.lead === 'surprise' || S.lead === 'shock') { if (!S.froze) { S.lup = mx(S.fup, S.lup - 0.03 * dt); S.fell = S.fup < 0.50 * S.lup ? S.fell + dt : 0; if (S.fell > 0.10) S.past = true; } } else { S.lup = S.fup; S.fell = 0; S.past = false; } }
+      const cheeky = sstep(0.16, 0.30, av('cheekSquint')), merry = sstep(0.28 + 0.06 * busy, 0.52 + 0.08 * busy, s) * mx(held, sstep(0.28 + 0.08 * busy, 0.40 + 0.08 * busy, duch) * mx(busy, sstep(0.10, 0.30, openLong))) * no(wd, 0.7); if (merry > 0.45 && !S.froze) S.laughAt = t; const beats = S.lead === 'laugh' && !S.over && t - S.laughAt < 1.7;   // (a laugh lives through its beats and its words)
+      const glower = busy * sstep(0.10, 0.19, sqz) * sstep(0.07, 0.15, mx(pr, sad, snarl)) * no(3 * s); S.glower = glower;   // (brows down AND eyes narrowed AND a hard mouth, all kept through the words: a small anger is one too)
+      const e = {
+        joy: Math.min(1, s * (1 + 0.30 * talk)) * no(tilt * tilt, 0.9) * no(D, 0.6) * no(wd, 0.8) * no(tender, 0.7) * no(hvy, 0.75) * no(sad, 0.6) * no(merry, 0.5 + 0.2 * calmM) * (beats ? 0.3 : 1) * (1 - busy * (1 - sstep(0.39 - 0.13 * cheeky, 0.55 - 0.11 * cheeky, s))),
+        laugh: (S.over ? 0.25 : 1) * Math.min(1, 1.3 * s) * (beats ? 1 : merry) * no(wd, 0.7),
+        sly: sM * 1.15 * (1 - busy * (1 - sstep(0.30, 0.46, sM))) * sstep(0.34, 0.66, tilt) * no(wk * 1.6),
+        smug: Math.min(1, 1.75 * s + 0.9 * up * sstep(0.05, 0.13, s)) * hvy * no(tilt, 0.8) * no(held) * (0.8 + 0.3 * up) * no(sstep(0.36, 0.48, S.lidS) * busy) * no(S.sung, S.lead === 'smug' ? 0.3 : 0.9),
+        surprise: (S.past ? 0.25 : 1) * Math.min(1, up * (0.62 + 0.42 * mx(wd, held)) * 1.12) * tall * no(aghast * mx(held, busy * sstep(0.5, 0.75, wd)), 0.8) * no(s, 0.85) * no(st, 0.6) * no(uneven, 0.9) * no(sad, 0.7) * (O > 0.5 * I ? 1 : 0.4) * no(hvy, 0.8),
+        shock: (S.past ? 0.25 : 1) * Math.min(1, 1.3 * wd) * mx(sstep(0.16, 0.36, openLong), busy) * aghast * sstep(0.35, 0.6, wd) * no(s) * (0.62 + 0.45 * up) * no(sstep(0.12, 0.40, st), 0.6) * 1.3,
+        anger: Math.min(1, (1.15 + 0.30 * glower) * D) * sstep(0.34 + 0.07 * busy - 0.13 * glower, 0.50 + 0.07 * busy - 0.13 * glower, D) * no(s, 0.9) * no(I, 0.5) * no(uneven, 0.75) * (0.60 + 0.46 * mx(sad, pr, snarl, st, 0.8 * sqz)) * no(snarl * sqz, 0.75) * (1 - 0.8 * busy * (1 - sstep(0.04, 0.16, mx(sad, pr, snarl, sqz)))),
+        disgust: Math.min(1, 1.5 * snarl) * (0.2 + 0.9 * mx(sqz, D)) * no(s, 0.9) * no(wd, 0.8) * no(up, 0.6) * sstep(0.06, 0.24, mx(sqz, D)) * (1.25 - 0.1 * busy) * no(3 * mx(0, S.fsm - 0.5 * (base.mouthSmileLeft + base.mouthSmileRight) - 0.10)),
+        sad: Math.min(1, mx(Math.sqrt(I * sad) * 1.2, 0.60 * av('mouthFrown'))) * no(s, 0.9) * no(D, 0.55) * no(wd, 0.6) * no(O, 0.35) * no(uneven, 0.5),
+        fear: Math.min(1, 1.25 * Math.min(1, 0.6 * I + 0.55 * wd)) * sstep(0.14, 0.42, st) * wide * no(s, 0.85) * no(D, 0.4) * 1.1,
+        doubt: Math.min(1, 1.1 * uneven) * sstep(0.36 + 0.10 * busy, 0.64 + 0.10 * busy, uneven) * no(s, 0.7) * no(1.25 * mx(side, 0.75 * pu), 0.8) * (0.72 + 0.35 * sqz),
+        puzzle: Math.min(1, 1.2 * mx(uneven, 0.7 * I)) * sstep(0.16 + 0.06 * busy, 0.38 + 0.08 * busy, mx(uneven, 0.8 * I)) * mx(side, 0.75 * pu, 0.45 * sstep(0.6, 1.1, cock) * calmM) * no(s, 0.7) * no(wd, 0.4) * 1.5,
+        bored: sstep(0.10, 0.24, S.heavy) * no(3 * s) * no(asleep) * no(sqz, 0.5) * 1.15 * no(D, 0.8) * no(Math.min(1, 0.6 * up + 1.6 * up * sstep(0.04, 0.10, s))) * (0.62 + 1.1 * S.heavy) * no(talk, 0.2) * song,
+        love: Math.min(1, 1.6 * mx(s, 0.8 * pu * sqz)) * tender * no(wd, 0.7) * no(D, 0.6) * no(tilt, 0.6) * no(sad, 0.8) * 1.2 * no(S.sung, S.lead === 'love' ? 0.3 : 0.9),
+        wink: winks ? (0.45 + 0.55 * sstep(0.3, 0.6, Math.abs(one))) * (0.9 + 0.15 * s) : 0,
+        sleepy: hvy * asleep * no(s, 0.9) * no(D, 0.8) * no(up, 0.3) * (0.50 + 0.9 * S.heavy) * song,
+        glee: Math.min(1, 1.45 * s) * Math.min(1, 1.45 * wd) * no(tilt, 0.4) * 1.1,
+      }; return { e, eL: brL, eR: brR, lr: L('mouthSmile') - R('mouthSmile') }; })(M);
+      // ---- one steady decision
+      if (!S.froze || (lost && stale > 0.9)) for (const k of FEELS) E[k] += (Math.min(1, lost ? 0 : e[k]) - E[k]) * ease(e[k] > E[k] ? (k === 'wink' ? 0.02 : 0.05) : lost ? 0.5 : k === 'wink' ? 0.10 : (k === 'laugh' && S.over) || (S.past && (k === 'surprise' || k === 'shock')) ? 0.05 : 0.20 + 0.25 * busy);
+      const big = (k) => sstep(0.42, 0.75, E[k]), need = (k) => { const dozy = k === 'sleepy' || k === 'bored', q = big(k); return HOLD[k] * (k === 'wink' ? 1 : (1 + (dozy ? 0.9 + 3.6 * S.sung : k === 'anger' && q < 0.5 ? -0.42 - 0.13 * S.glower : (k === 'love' ? 0.5 : 0.9 * (1 - 0.6 * q)) * S.sung - (dozy ? 0 : 0.55) * (1 - S.sung)) * busy) * (1 - 0.65 * q * (dozy ? 1 - S.sung : k === 'love' ? 0.3 : 1))); };   // (shut eyes in a long note are no sleep)
+      for (const k of FEELS) S.on[k] = S.froze ? 0 : E[k] > 0.24 ? S.on[k] + dt : mx(0, S.on[k] - 3 * dt);
+      let best = S.lead, bv = 0, cand = null; for (const k of FEELS) if (k !== S.lead && S.on[k] >= need(k) && E[k] > 0.27 + (k === 'joy' || k === 'surprise' || k === 'anger' ? 0.06 : 0) * busy && E[k] > bv) { bv = E[k]; cand = k; }
+      if (!S.froze) {
+        if (best) { const low = E[best] < (best === 'wink' ? 0.3 : 0.17) || (best === 'sleepy' && busy > 0.5 && S.lidS < 0.08); S.off = low ? S.off + dt : 0; if (S.off > (S.over || S.past ? 0.03 : best === 'wink' ? 0.05 + 0.10 * busy : 0.22 + 0.45 * busy)) best = null; }
+        // another feeling takes over only when it is clearly the stronger one, and stays so
+        if (cand && S.lead) { const grows = (S.lead === 'joy' && (cand === 'laugh' || cand === 'glee')) || (S.lead === 'surprise' && cand === 'shock'), more = cand === 'wink' || bv > E[S.lead] + (grows ? 0.02 : 0.10);   // (the same feeling, bigger: at once)
+          S.chalT = more && S.chal === cand ? S.chalT + dt : 0; S.chal = cand; if (more && S.chalT >= (cand === 'wink' || S.over ? 0 : grows ? 0.06 + 0.06 * busy : 0.14 + 0.30 * busy)) best = cand; else if (!best) best = E[cand] > 0.3 ? cand : null; }
+        else { S.chal = null; S.chalT = 0; if (cand) best = cand; }
+      } else if (lost && stale > 1.1) best = null;
+      if (best !== S.lead) { S.lead = best; S.off = 0; S.chal = null; S.chalT = 0; S.onset = best ? 1 : 0; if (best) { v[AI.sq] -= 0.9; v[AI.hop] -= 0.35; } }     // anticipation: a small dip the other way first
+      const sd = best === 'wink' ? S.winkSide : best === 'sly' ? lr : best === 'doubt' || best === 'puzzle' ? bmL - bmR : best === 'disgust' ? L('noseSneer') + L('mouthUpperUp') - R('noseSneer') - R('mouthUpperUp') : 0;
+      S.sideR += (sd - S.sideR) * ease(0.06); if (S.onset === 1 && best && Math.abs(sd) > 0.02) S.side = sd > 0 ? 1 : -1; else if (Math.abs(S.sideR) > 0.22) S.side = S.sideR > 0 ? 1 : -1;
+      S.onset *= Math.exp(-dt * 6);
+      let sum = 0; for (const k of FEELS) { const w = k === best ? mx(k === 'bored' || k === 'smug' || k === 'sleepy' ? 0.72 * sstep(0.17, 0.28, E[k]) * no(1 - mx(sstep(0.02, 0.07, S.heavy), sstep(0.05, 0.12, both))) : 0, clamp01(0.20 + 1.30 * (E[k] - 0.15))) : S.on[k] > 0.30 ? (best ? 0.08 : 0.22) * sstep(0.12, 0.6, E[k]) : 0;   // (grows with the feeling; heavy lids are a mood: there or not there; an unclear mixture shows a little of each)
+         W[k] += (w - W[k]) * ease(w > W[k] ? 0.06 : lost ? 0.4 : 0.14); if (W[k] < 1e-3) W[k] = 0; sum += W[k]; }
+      const norm = sum > 1 ? 1 / sum : 1, tot = Math.min(1, sum);
+
+      // ---- the direct layer: every small move shows at once, whatever the feeling
+      for (let i = 0; i < n; i++) goal[i] = ACT[i][1];
+      const add = (k, q) => { goal[AI[k]] += q; };
+      add('bRy', 0.030 * I + 0.040 * R('browOuterUp') - 0.036 * R('browDown')); add('bLy', 0.030 * I + 0.040 * L('browOuterUp') - 0.036 * L('browDown'));
+      add('bRr', 0.30 * I - 0.40 * R('browDown') - 0.05 * R('browOuterUp')); add('bLr', 0.30 * I - 0.40 * L('browDown') - 0.05 * L('browOuterUp'));
+      for (const [q, F] of [['R', R], ['L', L]]) {
+        add('u' + q, -0.17 * mx(F('eyeWide'), 0.6 * up) + 0.16 * F('eyeSquint') + 0.10 * F('browDown')); add('s' + q, 0.30 * F('browDown') - 0.24 * I * no(O)); add('l' + q, 0.26 * mx(F('eyeSquint'), F('cheekSquint'), 0.8 * F('mouthSmile')));
+        add('p' + q, -0.28 * F('eyeWide')); add('c' + q, 0.058 * F('mouthSmile') - 0.058 * F('mouthFrown')); add('up' + q, 0.55 * mx(F('mouthUpperUp') * 0.8, F('noseSneer')) + 0.25 * F('mouthSmile')); add('w' + q, 0.20 * F('mouthSmile') - 0.2 * F('mouthFrown'));
+        add('e' + q, -0.14 * up + 0.36 * D + 0.25 * sad); add('x' + q, 0.14 * up - 0.30 * D); add('t' + q, 0.30 * sad); add('pu' + q, G.cheekPuff);
+      }
+      add('mw', 0.036 * s + 0.010 * tilt); add('mx', 0.034 * (G.mouthLeft - G.mouthRight)); add('gz', 0.014 * wd); add('gs', 0.04 * wd - 0.02 * D); add('pout', 0.5 * G.mouthShrugLower); add('ny', 0.016 * av('noseSneer') + 0.008 * snarl);
+      add('sq', 0.03 * wd + 0.012 * up - 0.02 * D); add('hop', 0.01 * up);
+      if (S.heavy > 0.02) { const q = Math.min(0.92, S.heavy * 1.45); goal[AI.uR] = mx(goal[AI.uR], q); goal[AI.uL] = mx(goal[AI.uL], q); }
+      if (S.down > 0.02) { add('uR', 0.15 * S.down); add('uL', 0.15 * S.down); }
+      // ---- the feeling, over it
+      for (const k of FEELS) if (W[k] > 0) for (const [i, q] of POSES[k][S.side]) goal[i] += (q - ACT[i][1] - (goal[i] - ACT[i][1]) * 0.72) * W[k] * norm;
+      add('gyE', -0.48 * S.down * no(tot, 0.4));   // the eyes go to the chat with him
+      // a gape is round from its first moment (it never opens through a laughing mouth)
+      const raw1 = (k) => shape((m2(k) - 0.5 * (base[k + 'Left'] + base[k + 'Right'])) - 0.045) * S.trust, wq = mx(wd, raw1('eyeWide')), uq = mx(up, 0.55 * shape((sc.browInnerUp || 0) - base.browInnerUp - 0.045) * S.trust + 0.65 * raw1('browOuterUp'));
+      const gasp = mx(sstep(0.22, 0.5, wq) * sstep(0.35, 0.7, uq + 0.5 * wq), sstep(0.60, 0.76, uq)) * no(s * 1.6) * no(1.6 * st) * no(D) * sstep(0.02, 0.16, jr); S.gasp += (gasp - S.gasp) * ease(gasp > S.gasp ? 0.012 : 0.12);
+      if (S.gasp > 0.02) { goal[AI.rnd] = mx(goal[AI.rnd], 0.8 * S.gasp); goal[AI.mw] += (0.085 - goal[AI.mw]) * S.gasp * 0.8; for (const k of ['cR', 'cL']) goal[AI[k]] += (0 - goal[AI[k]]) * S.gasp * 0.8; }
+      // what speech needs, it takes: the mouth opens, rounds, widens and closes; the feeling keeps the corners
+      const J = mx(jaw, goal[AI.jaw] * (1 - 0.55 * S.talk)); goal[AI.jaw] = J * (1 - shut) * (1 - S.gasp * (1 - sstep(0.15, 0.5, x[AI.rnd])));
+      goal[AI.rnd] = mx(goal[AI.rnd] * (1 - 0.35 * S.talk), rounded); goal[AI.mw] += (0.055 - goal[AI.mw]) * rounded * 0.9 + 0.036 * wideM * (1 - rounded) - 0.012 * jaw * (1 - s);
+      goal[AI.upR] += 0.40 * wideM + 0.16 * jaw; goal[AI.upL] += 0.40 * wideM + 0.16 * jaw; goal[AI.low] += 0.45 * wideM * (1 - jaw) + 0.15 * jaw;
+      goal[AI.pout] += 0.5 * rounded * (1 - goal[AI.pout]);
+      const calm = 1 - Math.max(shut, 0); goal[AI.upR] *= calm; goal[AI.upL] *= calm; goal[AI.low] *= calm; goal[AI.seal] = mx(shut, goal[AI.seal] * (1 - jaw)); goal[AI.fv] = fv; add('upR', 0.5 * fv); add('upL', 0.5 * fv);
+      goal[AI.ton] = mx(goal[AI.ton] * (1 - 0.7 * S.talk), sc.tongueOut || 0);
+      // speech rocks the whole head a little: syllables land in the ears, the brows and the hat
+      add('eR', 0.10 * jaw); add('eL', 0.12 * jaw); add('sq', 0.018 * jaw); add('bRy', 0.006 * jaw); add('bLy', 0.008 * jaw); add('wR', -0.05 * jaw); add('wL', -0.05 * jaw);
+
+      // ---- small life: breath, a nose that twitches, an ear that flicks, eyes that wander when nobody drives them
+      const br = Math.sin(t * 1.55), idle = no(tot, 0.65); add('hop', 0.0035 * br); add('eR', 0.022 * br * idle); add('eL', 0.022 * Math.sin(t * 1.55 - 0.5) * idle); add('sq', 0.004 * br);
+      add('roll', 0.008 * Math.sin(t * 0.61) * idle); add('cR', 0.003 * Math.sin(t * 0.83)); add('cL', 0.003 * Math.sin(t * 0.71 + 1));
+      if (t > S.nextFlick) { S.nextFlick = t + 3.2 + 4.5 * rnd(); S.flick = 1; S.flickSide = rnd() < 0.5 ? 0 : 1; }
+      if (S.flick > 0) { const q = Math.sin((1 - S.flick) * Math.PI * 2) * S.flick; add(S.flickSide ? 'eL' : 'eR', 0.30 * q); add(S.flickSide ? 'tL' : 'tR', 0.35 * q); S.flick = mx(0, S.flick - dt / 0.32); }
+      if (t > S.nextNose) { S.nextNose = t + 2.6 + 3.6 * rnd(); S.nose = 1; } if (S.nose > 0) { const q = Math.abs(Math.sin(S.nose * 15)) * S.nose; add('ny', 0.012 * q); add('upR', 0.05 * q); add('upL', 0.05 * q); add('wR', 0.06 * q); add('wL', 0.06 * q); S.nose = mx(0, S.nose - dt / 0.75); }
+      // every two or three seconds one small thing of his own, never the same twice in a row: he listens to one side, tips the head, wonders with one brow, ripples the whiskers, or lets out a breath
+      const hz = (n) => { const v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); };
+      if (t > S.nextBeat) { const n = ++S.beatN; S.nextBeat = t + 2.0 + 0.75 * hz(n); S.beat = 1; S.beatK = (S.beatK + 1 + Math.floor(3.999 * hz(n + 0.3))) % 5; S.beatS = hz(n + 0.6) < 0.5 ? 1 : -1; S.beatD = 0.95 + 0.45 * hz(n + 0.8); }
+      if (S.beat > 0) { const u = 1 - S.beat, q = sstep(0, 0.26, u) * (1 - sstep(0.62, 1, u)) * no(tot, 0.75) * (0.55 + 0.45 * (1 - S.talk)), r1 = S.beatS > 0, K = S.beatK, eA = r1 ? 'eR' : 'eL', eB = r1 ? 'eL' : 'eR', g1 = r1 ? -1 : 1;
+        if (K === 0) { add(eA, 0.17 * q); add(r1 ? 'xR' : 'xL', -0.34 * q); add(r1 ? 'tR' : 'tL', -0.25 * q); add(eB, -0.05 * q); add('gxR', 0.17 * g1 * q); add('gxL', 0.17 * g1 * q); add('roll', -0.044 * g1 * q); add('pitch', 0.012 * q); }
+        else if (K === 1) { add('roll', 0.054 * g1 * q); add('pitch', 0.014 * q); add(eB, 0.10 * q); add('gyE', 0.06 * q); }
+        else if (K === 2) { add(r1 ? 'bRy' : 'bLy', 0.0070 * q); add(r1 ? 'bRr' : 'bLr', 0.09 * q); add(eA, -0.13 * q); add('gyE', 0.10 * q); add('gxR', 0.08 * g1 * q); add('gxL', 0.08 * g1 * q); add('roll', 0.040 * g1 * q); add('pitch', -0.024 * q); }
+        else if (K === 3) { const w = q * Math.sin(u * 25); add('roll', -0.038 * g1 * q); add('pitch', -0.030 * q); add('wR', 0.13 * w); add('wL', 0.13 * Math.sin(u * 25 - 0.9) * q); add('ny', 0.010 * Math.abs(w)); add(eA, 0.08 * w); add(r1 ? 'tR' : 'tL', 0.24 * w); }
+        else { const o = sstep(0, 0.4, u) * (1 - sstep(0.4, 0.62, u)), d = sstep(0.45, 0.7, u) * (1 - sstep(0.75, 1, u)); add('hop', (0.018 * o - 0.012 * d) * no(tot)); add('roll', 0.030 * g1 * q); add('pitch', (-0.044 * o + 0.034 * d) * no(tot, 0.75)); add('eR', (-0.10 * o + 0.13 * d) * no(tot, 0.75)); add('eL', (-0.10 * o + 0.12 * d) * no(tot, 0.75)); add('tR', 0.20 * d * no(tot, 0.75)); add('tL', 0.20 * d * no(tot, 0.75)); }
+        S.beat = mx(0, S.beat - dt / S.beatD); }
+      // stressed sounds land in the brows, the head and the ears; now and then only one brow, or a frown of effort
+      if (!lost && jaw > 0.26 && jaw - S.jawHold[1] > 0.035 && t > S.nextAcc && S.talk > 0.15) { S.nextAcc = t + 0.55 + 1.25 * rnd(); S.acc = 1; S.accKind = rnd(); S.accAmp = 0.7 + 0.6 * rnd(); }
+      if (S.acc > 0) { const q = Math.sin(Math.pow(1 - S.acc, 0.65) * Math.PI) * S.accAmp * no(tot, 0.35), K = S.accKind, a = K < 0.55 ? 1 : K < 0.70 ? 1 : K < 0.85 ? 0.25 : 0.8, b = K < 0.55 ? 1 : K < 0.70 ? 0.25 : K < 0.85 ? 1 : 0.8;
+        add('bRy', 0.026 * q * a); add('bLy', 0.026 * q * b); add('bRr', 0.06 * q * a); add('bLr', 0.06 * q * b); add('uR', -0.08 * q); add('uL', -0.08 * q); add('pitch', (K > 0.85 ? 0.035 : -0.028) * q); add('roll', 0.030 * q * (a - b)); add('eR', -0.12 * q * a); add('eL', -0.12 * q * b); add('hop', 0.006 * q); S.acc = mx(0, S.acc - dt / 0.42); }
+      // small glances: away for a moment, mostly between two phrases, and back to you
+      if (t > S.nextGlance && !lost) { S.nextGlance = t + 1.6 + 3.4 * rnd(); S.glanceTo = t + 0.30 + 0.55 * rnd(); const a = rnd() * 6.283; S.glance = [0.30 * Math.cos(a), 0.05 + 0.16 * Math.sin(a)]; }
+      if (t < S.glanceTo && !lost) { const q = no(tot, 0.6) * no(S.down); add('gxR', S.glance[0] * q); add('gxL', S.glance[0] * q); add('gyE', S.glance[1] * q); }
+      const alone = clamp01((stale - 0.5) / 0.8);
+      if (alone > 0) { if (t > S.nextLook) { S.nextLook = t + 1.1 + 2.2 * rnd(); S.look = [(rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.35]; } for (const k of ['gxR', 'gxL']) add(k, S.look[0] * alone); add('gyE', S.look[1] * alone); }
+      // he blinks by himself when the host's own blinks do not come through: uneven, sometimes twice
+      if (both > 0.13 && S.heavyFor < 0.9) S.nextBlink = mx(S.nextBlink, t + 0.9);   // (no blink of his own while the lids are just coming down)
+      if (t > S.nextBlink) { if (W.shock + W.wink + W.glee + W.fear > 0.35 && stale < 0.5) S.nextBlink = t + 0.6; else { S.nextBlink = t + (rnd() < 0.14 ? 0.34 : 1.9 + 4.6 * rnd()); S.blink = 0; } } S.blink = Math.min(1, S.blink + dt / 0.21);
+      if (!lost && Math.min(cR, cL) > 0.6 && both > 0.5) { S.nextBlink = t + 4.2 + 3.2 * rnd(); }
+      if (W.laugh > 0.05) { S.laughT += dt; const q = Math.sin(S.laughT * 31) * W.laugh; add('hop', 0.014 * q); add('jaw', 0.10 * q); add('eR', 0.12 * q); add('eL', -0.10 * q); add('pitch', 0.012 * q); } else S.laughT = 0;
+      if (W.love > 0.05) { const q = Math.pow(mx(0, Math.sin(t * 7.2)), 3) * W.love; add('pR', 0.16 * q); add('pL', 0.16 * q); add('sq', 0.012 * q); }
+      if (W.sleepy > 0.05) { const q = Math.sin(t * 1.1) * W.sleepy, y = Math.pow(mx(0, Math.sin(t * 0.55 + 0.9)), 6) * W.sleepy * (1 - talk); add('pitch', 0.022 * q - 0.05 * y); add('uR', 0.045 * q); add('uL', 0.045 * q); add('jaw', 0.42 * y); add('rnd', 0.25 * y); }   // (he nods, and yawns)
+      if (W.bored > 0.05) add('gyE', 0.10 * Math.sin(t * 0.9) * W.bored);
+      if (W.glee > 0.05) { add('eL', 0.22 * Math.sin(t * 12) * mx(0, Math.sin(t * 1.9)) * W.glee); add('roll', 0.022 * Math.sin(t * 2.6) * W.glee); }
+
+      // equal lids in, equal lids out: while the host holds both lids down, no brow, squint or pose may pull them apart (a sly look keeps its two different eyes only while his are open)
+      { const odd1 = S.lead === 'sly' || S.lead === 'doubt' || S.lead === 'puzzle' || S.lead === 'disgust', ev = S.lead === 'wink' ? 0 : pair * (odd1 ? sstep(0.17, 0.25, S.lidS) : sstep(0.06, 0.14, S.lidS));
+        if (ev > 0) for (const [a, b] of [[AI.uR, AI.uL], [AI.lR, AI.lL], [AI.sR, AI.sL]]) { const d = 0.5 * ev * (goal[b] - goal[a]); goal[a] += d; goal[b] -= d; } }
+      const held1 = holdAt(S.lidA), droop = Math.min(0.80, held1); if (S.hvK > 0.02) for (const i of [AI.uR, AI.uL]) goal[i] = mx(goal[i], goal[i] + (droop - goal[i]) * S.hvK * pair);   // (the lids he holds, whatever the feeling)
+      // ---- the springs: fast in, a small overshoot, each part in its own time
+      for (let i = 0; i < n; i++) {
+        const [k, , hz, z, lo, hi] = ACT[i], tg = Math.max(lo, Math.min(hi, Number.isFinite(goal[i]) ? goal[i] : ACT[i][1]));
+        const soft = lost ? 0.42 : S.gasp > 0.2 && (i === AI.rnd || i === AI.mw || i === AI.cR || i === AI.cL) ? 1.7 : 1, w = 6.2832 * hz * soft, m = Math.max(1, Math.ceil(dt * w / 0.45)), h = dt / m;
+        for (let q = 0; q < m; q++) { v[i] += ((tg - x[i]) * w * w - 2 * (lost ? Math.max(z, 0.85) : z) * w * v[i]) * h; x[i] += v[i] * h; }
+        if (!Number.isFinite(x[i]) || !Number.isFinite(v[i])) { x[i] = ACT[i][1]; v[i] = 0; }
+        if (x[i] < lo) { x[i] = lo; v[i] = Math.max(0, v[i]); } else if (x[i] > hi) { x[i] = hi; v[i] = Math.min(0, v[i]); }
+      }
+      if (shut > 0.6) { const q = ease(0.012) * sstep(0.6, 0.9, shut); x[AI.jaw] *= 1 - q; }                 // m, b, p: the lips really meet, whatever the springs are doing
+      if (hv && S.hvK < 0.97) for (const i of [AI.uR, AI.uL]) if (x[i] < droop) x[i] += Math.min(0.20, (droop - x[i]) * ease(0.020)) * pair;   // (the upper lid gets to its place while the closing one still covers the eye)
+      // blinks go past the springs: a blink is quicker than any of them
+      const idleB = S.blink < 1 ? Math.min(1, 1.25 * Math.sin(S.blink * Math.PI)) : 0; const shutTo = (c, u, more) => { const soft = 0.72 + 0.28 * sstep(0.32, 0.46, both), full = c * (soft + ((more ? 1 : 0.86 + 0.14 * sstep(0.34, 0.46, both)) - soft) * no(pair)), to = held1; return clamp01(1 - (1 - (full + (to - full) * S.hvK)) / mx(0.05, 1 - u * S.hvK)); };   // (held down they droop, held shut they are shut. What the upper lid already covers is not covered twice, so the two together come down once and stay)
+      S.lid = [mx(shutTo(cR, x[AI.uR], one > 0) * no(W.wink * (S.winkSide > 0 ? 1 : 0)), idleB), mx(shutTo(cL, x[AI.uL], one < 0) * no(W.wink * (S.winkSide < 0 ? 1 : 0)), idleB)];
+      if (both >= 0.60) S.lid = [mx(S.lid[0], cR), mx(S.lid[1], cL)];
+      { const q = sstep(0.35, 0.75, S.trust); S.lid[0] *= q; S.lid[1] *= q; }   // (a hand over the eyes is not a flutter of blinks)
+      return S;
+    };
+    return S;
+  }
+
+  // ======== THE MUZZLE (Dec 25): ONE closed surface from inside the lips, over the lips, the two whisker pads and the lower lip, out to
+  // the face's own skin. Its last ring rides the same bones as the skin it lies on, so nothing can open between them; the mouth is
+  // the hole in its middle. (Before: five loose ellipsoids over a hole cut in the skin.)
+  const MR = { th: 64, cx: -0.035, cy: -0.46, aL: 0.262, aR: 0.292, bU: 0.110, bD: 0.272, my: -0.500 },
+    PK = [0, 0.40, 0.75], MD = [-0.075, -0.040, -0.014, 0, 0.0025, 0.005, 0.008, 0.011, 0.014, 0.018, 0.026], MO = 10, MP = PK.length, MRINGS = MP + MD.length + MO;   // PK: the pocket behind the lips (one surface with them: no gap can open into it)
+  // the face's own form under it: a smooth surface fitted (least squares) to the sculpted lower face
+  const MZP = [0.52104, 0.1586, 0.04769, -0.10004, -0.07508, -0.04335, 0.03037, -0.09903, -0.03061, 0.0336, -0.42248, 0.17486, -0.15265, -0.17967, -0.10544, -0.01177, 0.23154, 0.13009, -0.11683, 0.17468];
+  const faceZ = (x, y) => { const u = Math.max(-1, Math.min(0.95, (x + 0.035) / 0.3)), w = Math.max(-1.15, Math.min(0.8, (y + 0.46) / 0.15)), c = MZP, w2 = w * w, w3 = w2 * w, w4 = w3 * w;
+    return c[0] + c[1] * w + c[2] * w2 + c[3] * w3 + c[4] * w4 + u * (c[5] + c[6] * w + c[7] * w2 + c[8] * w3 + c[9] * w4 + u * (c[10] + c[11] * w + c[12] * w2 + c[13] * w3 + u * (c[14] + c[15] * w + c[16] * w2 + u * (c[17] + c[18] * w + u * c[19])))); };
+  // small repairs of the sculpt's weights: the ears bend at the hat's own edge (they dragged the crown and the spoon), the chains hang on their own softer jaw
+  function tidyWeights(p, BU, WU, nV) {
+    const isEar = (b) => b === B.earR || b === B.earL || b === B.earTipR || b === B.earTipL;
+    for (let i = 0; i < nV; i++) { const o = i * 4, x = p[i * 8], y = p[i * 8 + 1]; let ear = 0, dg = 0;
+      for (let q = 0; q < 4; q++) { const b = BU[o + q]; if (isEar(b)) ear += WU[o + q]; if (b >= B.dangleR && b <= B.dangleL) dg += WU[o + q]; }
+      if (ear > 0 && y > 0.12) { const edge = x < 0 ? 0.315 + 0.09 * (y - 0.3) : 0.335 + 0.22 * Math.max(0, y - 0.35), k = sstep(edge - 0.012, edge + 0.045, Math.abs(x));
+        if (k < 1) { let cut = 0, h = -1, low = 0; for (let q = 0; q < 4; q++) { const b = BU[o + q]; if (isEar(b)) { const w = Math.round(WU[o + q] * k); cut += WU[o + q] - w; WU[o + q] = w; } else if (b === B.head) h = q; }
+          if (h < 0) { for (let q = 1; q < 4; q++) if (WU[o + q] < WU[o + low]) low = q; h = low; cut += WU[o + h]; WU[o + h] = 0; BU[o + h] = B.head; } WU[o + h] += cut; } }
+      if (dg > 0 || x > 0.27) for (let q = 0; q < 4; q++) if (BU[o + q] === B.jaw) BU[o + q] = B.chain; } }
+  // the brows (40 rings of 14 points, from the nose outwards) become tufts of hair: full at the nose, thin and tucked into the fur at the outer end, locks along the upper edge
+  function tidyBrows(p, BU, nV) {
+    for (let v0 = nV - 1120; v0 < nV; v0 += 560) { if (BU[v0 * 4] !== B.browR && BU[v0 * 4] !== B.browL) continue; const sd = BU[v0 * 4] === B.browR ? -1 : 1;
+      for (let r = 0; r < 40; r++) { const o0 = (v0 + r * 14) * 8, u = r / 39; let cx = 0, cy = 0, cz = 9; for (let j = 0; j < 14; j++) { cx += p[o0 + j * 8] / 14; cy += p[o0 + j * 8 + 1] / 14; cz = Math.min(cz, p[o0 + j * 8 + 2]); }
+        const a = Math.min(1, u / 0.20), b = Math.min(1, Math.max(0, (u - 0.36) / 0.54)), k = 1.10 * Math.sqrt(1 - (1 - a) * (1 - a)) * (1 - Math.pow(b, 1.6)), top = p[o0 + 1] + p[o0] * sd * 0.5 > p[o0 + 13 * 8 + 1] + p[o0 + 13 * 8] * sd * 0.5 ? 0 : 13;
+        for (let j = 0; j < 14; j++) { const o = o0 + j * 8, e = Math.max(0, 1 - Math.abs(j - top) / 5), x = sd < 0 ? -(p[o] + 0.25) / 0.112 : (p[o] - 0.153) / 0.112, y = (p[o + 1] + (sd < 0 ? 0.060 : 0.075)) / 0.034 + 1.15 * x * x - 0.45, sw = x * 3.4 - y * 1.7 + 0.12 * Math.sin(x * 7), f = sw - Math.floor(sw), g = k * (1 - 0.34 * e * f * f);
+          p[o] = cx + (p[o] - cx) * g; p[o + 1] = cy + (p[o + 1] - cy) * g - 0.006 * b * b; p[o + 2] = cz + (p[o + 2] - cz) * g * 0.85 - 0.010 * (b * b + (1 - a) * (1 - a)); } } } }
+  function muzzleIdx() { const ix = [], n = MR.th; for (let j = 0; j < MRINGS - 1; j++) for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + (i + 1) % n; ix.push(a, a + n, b, b, a + n, b + n); } return new Uint16Array(ix); }
+  // once: the outer ring on the real skin (position + the bones it hangs on, averaged over the skin round each point)
+  function muzzleRim(p0, BU, WU, FU, nV) {
+    const n = MR.th, W = new Float32Array(n * NB), z = new Float32Array(n), zs = new Float32Array(n), ex = new Float32Array(n), ey = new Float32Array(n), cn = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); const v = s < 0 ? (Math.abs(c) - 0.76) / 0.20 : 9, h = (a - 2.72) / 0.24, r = 1 - (cn[i] = 0.11 * Math.exp(-v * v)) + 0.20 * Math.exp(-h * h); ex[i] = MR.cx + c * r * (c > 0 ? MR.aR : MR.aL); ey[i] = MR.cy + s * r * (s > 0 ? MR.bU : MR.bD); }   // (r: the corners of the jaw are rounded off, so a turned head shows one line from the cheek to the chin; h: it reaches up over the old grin's fold in the right cheek)
+    for (let k = 0; k < nV; k++) { const o = k * 8, x = p0[o], y = p0[o + 1];
+      if (x < -0.33 || x > 0.27 || y < -0.66 || y > -0.32 || p0[o + 2] < 0.12 || p0[o + 5] < 0.05 || (FU[k * 4] & 27)) continue;
+      for (let i = 0; i < n; i++) { const dx = x - ex[i], dy = y - ey[i], d2 = dx * dx + dy * dy; if (d2 > 0.0012) continue;
+        const w = Math.exp(-d2 / 0.0003); z[i] += w; zs[i] += w * p0[o + 2]; for (let q = 0; q < 4; q++) W[i * NB + BU[k * 4 + q]] += w * WU[k * 4 + q] / 255; } }
+    for (let i = 0; i < n; i++) { const s = z[i]; if (s > 1e-4) { zs[i] /= s; let t = 0; for (let b = 0; b < NB; b++) t += W[i * NB + b]; for (let b = 0; b < NB; b++) W[i * NB + b] /= t || 1; } else { zs[i] = faceZ(ex[i], ey[i]); W[i * NB + (ey[i] < -0.47 ? B.jaw : B.head)] = 1; } }
+    for (let r = 0; r < 3; r++) { const a = zs.slice(), w = W.slice(); for (let i = 0; i < n; i++) { const l = (i + n - 1) % n, q = (i + 1) % n; zs[i] = 0.25 * a[l] + 0.5 * a[i] + 0.25 * a[q]; for (let b = 0; b < NB; b++) W[i * NB + b] = 0.25 * w[l * NB + b] + 0.5 * w[i * NB + b] + 0.25 * w[q * NB + b]; } }
+    const use = []; for (let i = 0; i < n; i++) { const l = []; for (let b = 0; b < NB; b++) if (W[i * NB + b] > 0.01) l.push([b, W[i * NB + b]]); use.push(l); }
+    return { ex, ey, ez: zs, use, cn };
+  }
+  // the rings' own numbers: s (0 lips .. 1 skin), distance from the lip, how much of the relief is left; the pocket's cosine and sine
+  const RS = Float64Array.from({ length: MRINGS }, (_, j) => Math.max(0, (j - MP - MD.length + 1) / MO)), RD = Float64Array.from({ length: MRINGS }, (_, j) => j < MP ? MD[0] : MD[j - MP] || 0),
+    RW = RS.map((s) => (s <= 0.5 ? 1 : 1 - (s - 0.5) * (s - 0.5) * 4 * (3 - 4 * (s - 0.5)))), PC = Float64Array.from(PK, (f) => Math.cos((1 - f) * Math.PI / 2)), PS = Float64Array.from(PK, (f) => Math.sin((1 - f) * Math.PI / 2));
+  // each frame: A = the acted pose -> 9 floats a vertex: position, normal, s (0 the lips .. 1 the skin), distance from the lip's edge, below the lips twice the resting depth (about 1 .. 1.46), 0 above
+  function muzzleShape(out, rim, M, A, t) {
+    const n = MR.th, g = A.g, mw = g('mw'), rnd = g('rnd'), jaw = g('jaw'), cL = g('cL'), cR = g('cR'), mx = MR.cx + g('mx'), my = MR.my, upR = g('upR'), upL = g('upL'), low = g('low'), pout = g('pout'), seal = g('seal'), fv = g('fv'), wob = g('wob'), jm = B.jaw * 16;
+    const lift = 0.5 * (upR + upL), pcy = MR.my + 0.056, mid = (cL + cR) * 0.5;
+    const pads = [[-1, cR, upR, g('puR')], [1, cL, upL, g('puL')]].map(([s, c, u, pf]) => ({ x: mx * 0.75 + MR.cx * 0.25 + s * (0.082 + 0.16 * Math.max(0, mw - 0.125) + 0.02 * pf - 0.026 * rnd), y: pcy + 0.52 * c + 0.012 * u - 0.004 * pf + 0.004, rx: 0.106 + 0.10 * Math.max(0, mw - 0.125) + 0.016 * pf - 0.012 * rnd, ry: 0.074 + 0.012 * pf + 0.05 * Math.max(0, c), h: 0.060 + 0.022 * Math.max(0, c) / 0.09 + 0.020 * pf + 0.012 * rnd, bx: MR.cx + s * 0.178, pf }));
+    const p0 = pads[0], p1 = pads[1], ax0 = p0.x, ay0 = p0.y, arx0 = 1 / p0.rx, ary0 = 1 / p0.ry, ah0 = p0.h, pf0 = p0.pf, ax1 = p1.x, ay1 = p1.y, arx1 = 1 / p1.rx, ary1 = 1 / p1.ry, ah1 = p1.h, pf1 = p1.pf;
+    const crx = 1 / (0.085 + 0.3 * Math.max(0, mw - 0.125)), cy0 = my - 0.052, ch = 0.020 + 0.030 * pout + 0.012 * rnd, dL = MD[MD.length - 1];
+    const OM = (1 - 0.75 * jaw) * (1 - rnd) * Math.min(1.3, mw / 0.125); let o = 0;   // the hare's mouth: a soft w under the two pads
+    const P = muzzleShape.p || (muzzleShape.p = new Float32Array(n * MRINGS * 3));
+    const T = muzzleShape.t || (muzzleShape.t = Array.from({ length: n }, (_, i) => { const u = Math.cos(i / n * 2 * Math.PI), au = Math.abs(u); return [Math.pow(au, 1.55), Math.pow(Math.sin(Math.PI * Math.min(1, au * 1.05)), 2), Math.sqrt(Math.max(0, 1 - au * au))]; }));
+    const j0m = M[jm], j1m = M[jm + 1], j2m = M[jm + 2], j4m = M[jm + 4], j5m = M[jm + 5], j6m = M[jm + 6], j8m = M[jm + 8], j9m = M[jm + 9], jam = M[jm + 10], jcm = M[jm + 12], jdm = M[jm + 13], jem = M[jm + 14];
+    const opn = sstep(0.12, 0.45, jaw);   // (an open jaw stretches its corners out again, over the old jaw's edge)
+    let a1x = 0; for (let i = 0; i < n; i++) {
+      const a = i / n * 2 * Math.PI, u = Math.cos(a), sn = Math.sin(a), top = sn > 0, au = Math.abs(u), c = u > 0 ? cL : cR, side = u > 0 ? upL : upR;
+      // the lip line at rest: the corners bend it, the lip's own bow (a hare's cleft in the middle), a wobble when he is unsure
+      const arch = T[i][0], line = c * (1 - 0.85 * rnd) * arch - 0.10 * mid * (1 - arch) + OM * (0.015 * Math.exp(-u * u * mw * mw / 0.0009) - 0.010 * T[i][1]) + wob * 0.011 * (wob > 0 ? Math.sin(u * 9 + t * 9) : -Math.sin(u * 4.6) * 1.5) * (1 - au * au), cap = T[i][2];
+      const cleft = Math.exp(-u * u * mw * mw / 0.0011), round = 1 - Math.pow(au, 2 + 2.0 * rnd);
+      let x = mx + u * mw * (1 - 0.10 * jaw * (1 - rnd)), y = my + line;
+      if (top) y += cap * (0.034 * side + 0.010 * jaw + 0.054 * rnd * (0.70 + 0.45 * jaw)) + 0.006 * cleft * (1 - 0.6 * seal) - 0.002 * seal; else y -= cap * (0.030 * low + 0.012 * pout + 0.034 * rnd * (0.7 + 0.3 * jaw)) + 0.016 * fv * cap;
+      const kj = top ? 0 : Math.pow(Math.max(0, 1 - Math.pow(au, 2.6 - 0.6 * rnd)), 0.75 - 0.25 * rnd);   // how much this point of the lip rides the jaw
+      // the outer ring: the skin's own point, on its bones
+      const sd = sn > -0.5 ? 0.8 * sstep(0.80, 0.97, au) : 0;   // (at the two upper corners the cloth goes over to the skin sooner: a turned head showed a small bump there)
+      let rx = 0, ry = 0, rz = 0; const op = 1 + 1.12 * rim.cn[i] * opn; { const X = MR.cx + (rim.ex[i] - MR.cx) * op, Y = MR.cy + (rim.ey[i] - MR.cy) * op, Z = rim.ez[i]; for (const [b, w] of rim.use[i]) { const m = b * 16; rx += w * (M[m] * X + M[m + 4] * Y + M[m + 8] * Z + M[m + 12]); ry += w * (M[m + 1] * X + M[m + 5] * Y + M[m + 9] * Z + M[m + 13]); rz += w * (M[m + 2] * X + M[m + 6] * Y + M[m + 10] * Z + M[m + 14]); } }
+      const ex = MR.cx + (rim.ex[i] - MR.cx) * op, ey = MR.cy + (rim.ey[i] - MR.cy) * op, el = Math.sqrt((ex - x) * (ex - x) + (ey - y) * (ey - y)) || 1, dx = (ex - x) / el, dy = (ey - y) / el, lipH = (0.011 + 0.007 * pout * (top ? 0 : 1) + 0.010 * rnd) * (1 - 0.55 * seal) * (0.35 + 0.65 * cap), fwd = 0.030 * rnd + (top ? 0 : 0.022 * pout) - (top ? 0 : 0.012 * fv);
+      for (let j = 0; j < MRINGS; j++) {   // (written out flat: this runs 1,500 times a frame)
+        const s = RS[j], w0 = RW[j], e = s * s * (s + (1 - s) * sd), dist = j < MP + MD.length ? RD[j] : dL + (el - dL) * (s * (0.55 + 0.45 * s)), out1 = dist > 0 ? dist : 0, inner = dist < 0 ? -dist : 0;
+        let X = x + dx * (out1 + inner * 0.35), Y = y + dy * (out1 + inner * 0.55), near = 1 - out1 / 0.034; if (near < 0) near = 0; const n2 = near * near;
+        let u1 = (X + 0.035) / 0.3, w1 = (Y + 0.46) / 0.15; u1 = u1 < -1 ? -1 : u1 > 0.95 ? 0.95 : u1; w1 = w1 < -1.15 ? -1.15 : w1 > 0.8 ? 0.8 : w1;   // faceZ, written out
+        let Z = 0.52104 + w1 * (0.1586 + w1 * (0.04769 + w1 * (-0.10004 - 0.07508 * w1))) + u1 * (-0.04335 + w1 * (0.03037 + w1 * (-0.09903 + w1 * (-0.03061 + 0.0336 * w1))) + u1 * (-0.42248 + w1 * (0.17486 + w1 * (-0.15265 - 0.17967 * w1)) + u1 * (-0.10544 + w1 * (-0.01177 + 0.23154 * w1) + u1 * (0.13009 - 0.11683 * w1 + 0.17468 * u1))));
+        if (j > MP + 2 && w0 > 0.001) {   // the two pads, a puffed cheek, the lower lip's cushion
+          let z = 0, a1 = (X - ax0) * arx0, b1 = (Y - ay0) * ary0, g1 = a1 * a1 + b1 * b1; if (g1 < 1) z = ah0 * Math.sqrt(1 - g1);
+          a1 = (X - ax1) * arx1; b1 = (Y - ay1) * ary1; g1 = a1 * a1 + b1 * b1; if (g1 < 1) { const v = ah1 * Math.sqrt(1 - g1); if (v > z) z = v; }
+          if (pf0 > 0.02) { a1 = (X - MR.cx + 0.178) / 0.092; b1 = (Y + 0.485) / 0.085; g1 = a1 * a1 + b1 * b1; if (g1 < 1) { const v = 0.075 * pf0 * (1 - g1 * g1); if (v > z) z = v; } }
+          if (pf1 > 0.02) { a1 = (X - MR.cx - 0.178) / 0.092; b1 = (Y + 0.485) / 0.085; g1 = a1 * a1 + b1 * b1; if (g1 < 1) { const v = 0.075 * pf1 * (1 - g1 * g1); if (v > z) z = v; } }
+          a1 = (X - mx) * crx; b1 = (Y - cy0) * 25; g1 = a1 * a1 + b1 * b1; if (g1 < 1) { const v = (top ? 0.3 : 1) * ch * (1 - g1); if (v > z) z = v; }
+          Z += w0 * z * (1 - 0.72 * n2); // (the jaw itself: below)
+        }
+        const jk = top ? (sn < 0.42 ? 1 - sn * sn * (3 - 2 * sn / 0.42) / 0.1764 : 0) : 1;   // (above the corner the jaw's form dies out over a few points: a low corner of a sad mouth had one bright facet there)
+        if (jk > 0 && j > MP + 2 && Y < -0.44) {   // the jaw: one round form, across and under (a turned head shows a chin, not a sack), with a small ball in front
+          a1x = (X - MR.cx) * 4.08; let k = 1 - a1x * a1x, b = Y < -0.555 ? (-0.555 - Y) * 4.75 : 0; if (k < 0.05) k = 0.05; b = b > 0.93 ? 0.93 : b;
+          let J = 0.150 + 0.352 * Math.sqrt(k * (1 - b * b)), a1 = a1x * 1.9, b1 = (Y + 0.640) * 14, g1 = a1 * a1 + b1 * b1; if (g1 < 1) J += 0.024 * (1 - g1) * (1 - g1);
+          b1 = (Y + 0.578) * 45; J -= 0.010 * Math.exp(-b1 * b1) * k; b = (-0.535 - Y) * 16; b = b < 0 ? 0 : b > 1 ? 1 : b; b1 = (-0.44 - Y) * 14; b1 = b1 > 1 ? 1 : b1; a1 = ((a1x < 0 ? -a1x : a1x) - 0.42) * 3; a1 = a1 < 0 ? 0 : a1 > 1 ? 1 : a1; b1 *= a1 * a1 * (3 - 2 * a1); b *= b * (3 - 2 * b); if (b1 > b) b = b1; Z += (J - Z) * b * (1 - n2) * jk;   // (at the sides it leans back to the cheek, so no edge of cloth stands off the face)
+        }
+        if (dist >= 0 && dist < 0.016) Z += lipH * Math.sin(Math.PI * (dist * 57.5 + 0.08));
+        Z += fwd * n2 * (3 - 2 * near); if (dist < 0.002) Z -= 0.010 + inner * 1.25;
+        if (j < MP) { X = mx + (X - mx) * PC[j]; Y = my - 0.006 + (Y - my + 0.006) * PC[j]; Z -= 0.26 * PS[j]; }   // the pocket
+        // the jaw takes the lower part; toward the rim every point goes over to the skin
+        let px = X + (j0m * X + j4m * Y + j8m * Z + jcm - X) * kj, py = Y + (j1m * X + j5m * Y + j9m * Z + jdm - Y) * kj, pz = Z + (j2m * X + j6m * Y + jam * Z + jem - Z) * kj;
+        px += (rx - px) * e; py += (ry - py) * e; pz += (rz + 0.007 - 0.006 * sd - pz) * (s * (s + (1 - s) * sd));
+        const q = (j * n + i) * 3; P[q] = px; P[q + 1] = py; P[q + 2] = pz; o = q * 3; out[o + 6] = s; out[o + 7] = dist; out[o + 8] = top ? 0 : -2 * Y;
+      }
+    }
+    const n3 = n * 3;
+    for (let j = 0; j < MRINGS; j++) { const row = j * n3, dn = j ? -n3 : 0, up = j < MRINGS - 1 ? n3 : 0;
+      for (let i = 0; i < n; i++) { const q = row + i * 3, l = i ? q - 3 : q + n3 - 3, r = i < n - 1 ? q + 3 : row, d = q + dn, u = q + up;
+        const ax = P[r] - P[l], ay = P[r + 1] - P[l + 1], az = P[r + 2] - P[l + 2], bx = P[u] - P[d], by = P[u + 1] - P[d + 1], bz = P[u + 2] - P[d + 2];
+        const nx = by * az - bz * ay, ny = bz * ax - bx * az, nz = bx * ay - by * ax, nl = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1); o = q * 3;
+        out[o] = P[q]; out[o + 1] = P[q + 1]; out[o + 2] = P[q + 2]; out[o + 3] = nx * nl; out[o + 4] = ny * nl; out[o + 5] = nz * nl;
+      } }
+    return pads;
+  }
+  // the teeth: a hare's two big front ones, a smaller arch beside them (one is gold), a lower row on the jaw, soft gums. low: 0 head, 1 jaw; kind (2nd extra): 0 ivory, 1 gold, 2 gum
+  function hareTeeth(cx, y0) {
+    const v = [], ix = [], e = [], put = (k, f, big = 0) => { const a = v.length / 7; f(); for (let i = a; i < v.length / 7; i++) e.push([k, big]); }, zA = (dx) => Math.min(0.482 - 3.0 * dx * dx, faceZ(cx + dx, y0) - 0.03);
+    for (const s of [-1, 1]) {
+      put(0, () => tooth(v, ix, [cx + s * 0.0185, y0 + 0.004, 0.512], [0.0172, 0.034, 0.011], 0.55, 0), 1);
+      [[0.050, 0.0132, 0.022], [0.0765, 0.0122, 0.020], [0.101, 0.0116, 0.019], [0.124, 0.0108, 0.017], [0.145, 0.0098, 0.015]].forEach(([dx, w, h], q) => put(s < 0 && q === 1 ? 1 : 0, () => tooth(v, ix, [cx + s * dx, y0 + 0.018 - 0.0015 * q + 0.0012 * Math.sin(q * 5 + s), zA(dx)], [w, h, 0.010], 0.62, 0)));
+      [[0.011, 0.0104], [0.033, 0.0106], [0.055, 0.0104], [0.077, 0.0102], [0.098, 0.0096], [0.118, 0.0090]].forEach(([dx, w], q) => put(0, () => tooth(v, ix, [cx + s * dx, y0 - 0.024 + 0.0012 * Math.sin(q * 7 + s), zA(dx) - 0.018], [w, 0.019, 0.008], 0.62, 1)));
+    }
+    for (let dx = -0.15; dx <= 0.151; dx += 0.0215) { put(2, () => tooth(v, ix, [cx + dx, y0 + 0.044, zA(dx) - 0.010], [0.019, 0.017, 0.016], 1, 0)); if (Math.abs(dx) < 0.13) put(2, () => tooth(v, ix, [cx + dx, y0 - 0.050, zA(dx) - 0.026], [0.018, 0.016, 0.014], 1, 1)); }
+    const n = e.length, w = new Float32Array(n * 9); for (let i = 0; i < n; i++) { for (let k = 0; k < 7; k++) w[i * 9 + k] = v[i * 7 + k]; w[i * 9 + 7] = e[i][0]; w[i * 9 + 8] = e[i][1]; }
+    return { v: w, ix: new Uint16Array(ix) };
+  }
+
   function create(G, { base = 'mask/v9/', name = 'hatter' } = {}) {
     const gl = G.gl;
     const st = { state: 'loading', meta: null, prog: null, mprog: null, vao: null, n: 0, tex: {}, fit: null, t0: null, bones: new Float32Array(16 * NB),
@@ -487,9 +968,10 @@
     st.w = {}; st.P = new Float32Array(PRM.length);
     const tq = { ext: gl.getExtension('EXT_disjoint_timer_query_webgl2'), q: [], avg: null };
     const url = (f) => base + f;
-    const img = (f) => fetch(url(f)).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(f + ' ' + r.status)))).then((bl) => createImageBitmap(bl, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-    fetch(url(`hostmask-${name}-rig.json`)).then((r) => (r.ok ? r.json() : Promise.reject(new Error('no rig json'))))
-      .then((meta) => Promise.all([meta, fetch(url(`hostmask-${name}-rig.bin`)).then((r) => r.arrayBuffer()), img(meta.textures.base), img(meta.textures.orm), img(meta.textures.nrm)]))
+    const slow = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(20000) } : undefined);      // a file that never answers = the plain look, never 'loading' for ever
+    const img = (f) => fetch(url(f), slow()).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(f + ' ' + r.status)))).then((bl) => createImageBitmap(bl, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+    fetch(url(`hostmask-${name}-rig.json`), slow()).then((r) => (r.ok ? r.json() : Promise.reject(new Error('no rig json'))))
+      .then((meta) => Promise.all([meta, fetch(url(`hostmask-${name}-rig.bin`), slow()).then((r) => r.arrayBuffer()), img(meta.textures.base), img(meta.textures.orm), img(meta.textures.nrm)]))
       .then(([meta, bin, iB, iO, iN]) => { setup(meta, bin, iB, iO, iN); st.state = 'ready'; })
       .catch((e) => { st.state = 'failed: ' + String(e && e.message || e); });
 
@@ -498,8 +980,9 @@
       st.prog = G.program(VS, FS); st.mprog = G.program(MVS, MFS);
       const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
       let off = 0;
+      tidyWeights(new Float32Array(bin, 0, nV * 8), new Uint8Array(bin, nV * 32, nV * 4), new Uint8Array(bin, nV * 36, nV * 4), nV); tidyBrows(new Float32Array(bin, 0, nV * 8), new Uint8Array(bin, nV * 32, nV * 4), nV);
       const vb = (bytes, setupFn) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bin, off, bytes), gl.STATIC_DRAW); setupFn(); off += bytes; };
-      st.p0 = new Float32Array(bin, 0, nV * 8).slice(); st.pvb = null;
+      st.p0 = new Float32Array(bin, 0, nV * 8).slice(); st.pvb = null; st.rim = root.VTHostSkin?.rimOf?.(st.p0, nV, 8) || null;
       vb(nV * 32, () => { st.pvb = gl.getParameter(gl.ARRAY_BUFFER_BINDING); for (const [loc, n, o] of [[0, 3, 0], [1, 3, 12], [2, 2, 24]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 32, o); } });
       vb(nV * 4, () => { gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, false, 4, 0); });
       vb(nV * 4, () => { gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, 4, 0); });
@@ -519,13 +1002,14 @@
       const A = meta.anchors, mc = A.mouthC, hw = (A.cornerL[0] - A.cornerR[0]) / 2;
       const throatC = [mc[0] + 0.03, mc[1] + 0.045, 0.24], tongueC = [mc[0], mc[1] - 0.04, 0.2];   // M5: the cavity spans the whole cut-out (the painted teeth's place)
       const th = ellipsoid(throatC, [hw * 1.4, 0.165, 0.29], 48, 28, mc[1], true), to = { v: new Float32Array(TS * TR * 7), ix: tongueIdx() };
-      const mvao = (m) => { const a = gl.createVertexArray(); gl.bindVertexArray(a); const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, m.v, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
+      const mvao = (m, S = 28) => { const a = gl.createVertexArray(); gl.bindVertexArray(a); const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, m.v, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, S, 24);
+        if (S > 28) { gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, S, 28); }
         const e = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.ix, gl.STATIC_DRAW); gl.bindVertexArray(null); return { vao: a, n: m.ix.length }; };
       st.throat = mvao(th); st.tongueM = mvao(to); st.throatC = throatC; st.tongueC = tongueC;
       st.tongueB = gl.getParameter(gl.ARRAY_BUFFER_BINDING); st.tongueV = to.v;   // (mvao leaves its vertex buffer bound)
       // M5d the modeled lips: the lip curtain's cut edge per column (rest verts by their depth vD, slit to rim), skinned on the CPU each frame
-      { const BU = new Uint8Array(bin, nV * 32, nV * 4), WU = new Uint8Array(bin, nV * 36, nV * 4), FU = new Uint8Array(bin, nV * 40, nV * 4), p0 = st.p0;
+      if (!MUZZLE) { const BU = new Uint8Array(bin, nV * 32, nV * 4), WU = new Uint8Array(bin, nV * 36, nV * 4), FU = new Uint8Array(bin, nV * 40, nV * 4), p0 = st.p0;
         const isC = (i, lower) => (FU[i * 4] & 32) && !!(FU[i * 4] & 4) === lower;
         const cols = (lower, K) => { let lo = 1e9, hi = -1e9; for (let i = 0; i < nV; i++) if (isC(i, lower)) { lo = Math.min(lo, p0[i * 8]); hi = Math.max(hi, p0[i * 8]); }
           const out = [];
@@ -537,43 +1021,28 @@
         const NL = (st.lipU.length + st.lipL.length) * 2, TL = 12, ix = [];
         for (let j = 0; j < NL; j++) for (let i = 0; i < TL - 1; i++) { const a = j * TL + i, b = j * TL + (i + 1) % TL, c = ((j + 1) % NL) * TL + i, d = ((j + 1) % NL) * TL + (i + 1) % TL; ix.push(a, c, b, b, c, d); }
         st.lipNL = NL; st.lipTL = TL; const lm = { v: new Float32Array(NL * TL * 7), ix: new Uint16Array(ix) }; st.lipM = mvao(lm); st.lipB = gl.getParameter(gl.ARRAY_BUFFER_BINDING); st.lipV = lm.v; }
-      st.bite = mc[1] - 0.008; st.teeth = mvao(teethRows(mc, hw, st.bite)); st.gums = mvao(gumRows(mc, st.bite)); st.teethC = [mc[0], st.bite, 0.452];
+      if (!MUZZLE) { st.bite = mc[1] - 0.008; st.teeth = mvao(teethRows(mc, hw, st.bite)); st.gums = mvao(gumRows(mc, st.bite)); st.teethC = [mc[0], st.bite, 0.452]; }
       if (MUZZLE) {   // M5e the authored hare muzzle replaces the painted mouth; the teeth are a bunny's
-        st.us = unitSphere(); const nU = st.us.v.length / 3, ix = [];
-        for (let q = 0; q < 5; q++) st.us.ix.forEach((k) => ix.push(k + q * nU));   // M5f pads, chin + the two backings
-        const mzm = { v: new Float32Array(nU * 5 * 7), ix: new Uint16Array(ix) }; st.mzM = mvao(mzm); st.mzB = gl.getParameter(gl.ARRAY_BUFFER_BINDING); st.mzV = mzm.v;
-        st.mzTop = -0.482; st.teeth = mvao(bunnyTeeth(mc[0], st.mzTop, 0.505)); st.bite = st.mzTop - 0.05; st.teethC = [mc[0], st.bite, 0.505]; }
+        st.rimM = muzzleRim(st.p0, new Uint8Array(bin, nV * 32, nV * 4), new Uint8Array(bin, nV * 36, nV * 4), new Uint8Array(bin, nV * 40, nV * 4), nV);
+        const mzm = { v: new Float32Array(MR.th * MRINGS * 9), ix: muzzleIdx() }; st.mzM = mvao(mzm, 36); st.mzB = gl.getParameter(gl.ARRAY_BUFFER_BINDING); st.mzV = mzm.v;
+        st.teeth = mvao(hareTeeth(MR.cx, MR.my), 36); st.bite = MR.my; st.teethC = [MR.cx, MR.my, 0.50];
+ }
     }
 
     /** tracker -> the 52 scores; puff / sneer / tongue (always 0 on his phone) are measured on his points and fill in only a 0 */
     function scores(core, dt) {
-      const bs = core.bs || [], co = core.coarse, N = core.neutral || core.coarse, out = {};
-      // by NAME when the tracker gave its names (the phone app / MediaPipe lists may differ in order), else MediaPipe's own order
-      const nm = core.bsNames && core.bsNames.length ? core.bsNames : null;
-      if (nm && (st.nmLen !== nm.length || st.nm0 !== nm[0])) { st.idx = ARKIT.map((n) => nm.indexOf(n)); st.nmLen = nm.length; st.nm0 = nm[0]; }
-      for (let i = 1; i < ARKIT.length; i++) { const j = nm ? st.idx[i] : i; out[ARKIT[i]] = j >= 0 ? +bs[j] || 0 : 0; }
-      const y = (j) => co[j * 3 + 1], x = (j) => co[j * 3], ny = (j) => N[j * 3 + 1], nx = (j) => N[j * 3];
-      const gap = (y(13) - y(14)) - (ny(13) - ny(14)), lipsShut = 1 - sstep(0.03, 0.08, gap);
-      const wid = (x(454) - x(234)) - (nx(454) - nx(234));
-      const wingL = (y(327) - y(0)) - (ny(327) - ny(0)), wingR = (y(98) - y(0)) - (ny(98) - ny(0));
-      // M5 tongueOut from his points: the lips apart with the jaw barely open (the tongue holds them apart) AND the lower lip rolled out over it.
-      // Measured on take 2 (12-11): the tongue's onset = gap 0.2-0.45 at jawOpen <= 0.1-0.4, lip 17 forward of 14 by 0.01 over his neutral;
-      // the phone then LOSES his face for ~1.5 s (a tongue out breaks its face model), so a tongue rising when the face is lost is held out.
-      const z = (j) => co[j * 3 + 2], nz = (j) => N[j * 3 + 2], fresh = core.bsN === undefined || core.bsN !== st.bsN; st.bsN = core.bsN;
-      const evert = (z(17) - z(14)) - (nz(17) - nz(14));
-      const raw = sstep(0.12, 0.22, gap - 0.45 * out.jawOpen) * sstep(0.004, 0.010, evert);
-      if (fresh) { st.lost = 0; st.tqRecent = Math.max(raw, (st.tqRecent || 0) - dt * 2); st.tqLatch = 0; }
-      else { st.lost = (st.lost || 0) + dt; if (st.lost > 0.12 && !st.tqLatch) st.tqLatch = (st.tqRecent || 0) > 0.3 ? 1 : -1; }
-      st.held = raw > 0.5 ? st.held + dt : Math.max(0, st.held - dt * 2);
-      let tongue = raw * sstep(0.06, 0.18, st.held);
-      if (st.tqLatch === 1) tongue = st.lost < 6 ? 1 : 0;
-      if (out.cheekPuff < 0.02) out.cheekPuff = sstep(0.015, 0.06, wid) * lipsShut;
-      if (out.noseSneerLeft < 0.02) out.noseSneerLeft = sstep(0.012, 0.045, -wingL);
-      if (out.noseSneerRight < 0.02) out.noseSneerRight = sstep(0.012, 0.045, -wingR);
-      if (out.tongueOut < 0.02) out.tongueOut = tongue;
-      // blink: HIS rolling baseline (his eyeBlink sits high while he talks) re-maps the two blink scores
-      const lid = lids([out.eyeBlinkRight, out.eyeBlinkLeft], [out.eyeSquintRight, out.eyeSquintLeft], dt); out.eyeBlinkRight = lid[0]; out.eyeBlinkLeft = lid[1];
-      return out;
+      const api = root.VTHostMasks;
+      if (api?.rigScores) {
+        if (st.boundCore !== core) api.rigStart(st, core, ARKIT, OneEuro, st.t0 || 0);
+        return api.rigScores(st, core, ARKIT, dt);
+      }
+      // Direct artwork calls may load a single rig outside the show.
+      const raw = {};
+      ARKIT.forEach((name, i) => {
+        const k = core.bsNames?.length ? core.bsNames.indexOf(name) : i;
+        raw[name] = clamp01(+core.bs?.[k] || 0);
+      });
+      return raw;
     }
     /** the 52 weights -> pose parameters (clamped) -> bone matrices */
     function pose(w, rest) {
@@ -582,44 +1051,33 @@
       for (const k in REST) P[PI_[k]] += REST[k] * rest;
       for (let i = 0; i < PRM.length; i++) P[i] = Math.max(PRM[i][1], Math.min(PRM[i][2], P[i]));
       const g = (k) => P[PI_[k]], A = st.meta.anchors, M = st.bones, set = (b, m) => M.set(m, b * 16);
-      const jaw = mul(T(g('jawX'), g('jawY'), g('jawZ')), rotAbout(A.jawPivot, 'x', MUZZLE ? (st.jawO = Math.min(0.15, Math.max(0.33 * g('jawAng'), 0.1 * g('tongue')))) : Math.max(g('jawAng'), 0.24 * g('tongue'))));   // M5e a small cute mouth: the jaw opens modestly   // M5: the mouth always opens enough for the tongue
+      const act = st.act, q = act.g;
+      const jaw = mul(T(g('jawX') * 0.6, 0, g('jawZ')), rotAbout(A.jawPivot, 'x', 0.29 * q('jaw')));
       set(B.head, I4()); set(B.jaw, jaw);
+      set(B.chain, rotAbout(A.jawPivot, 'x', 0.12 * q('jaw')));   // the hanging chains follow the jaw only a little: they are fixed to the cheek at the other end
       const gc = [(A.lensR[0] + A.lensB[0]) / 2, (A.lensR[1] + A.lensB[1]) / 2, 0.45];
-      set(B.goggles, mul(T(0, g('gogY'), g('gogZ')), rotAbout(gc, 'z', g('gogRoll'))));
-      set(B.cornerR, T(g('cRx'), g('cRy'), g('cRz'))); set(B.cornerL, T(g('cLx'), g('cLy'), g('cLz')));
-      set(B.upLip, T(g('upX'), g('upY'), g('upZ'))); set(B.loLip, mul(jaw, T(g('loX'), g('loY'), g('loZ'))));
-      set(B.padR, T(Math.max(-0.07, Math.min(0.07, g('pRx') + g('kRx'))), Math.min(0.032, g('pRy') + g('kRy')), Math.min(0.06, g('pRz') + g('kRz')))); set(B.padL, T(Math.max(-0.07, Math.min(0.07, g('pLx') + g('kLx'))), Math.min(0.032, g('pLy') + g('kLy')), Math.min(0.06, g('pLz') + g('kLz'))));   // whisker pad = cheek (one smooth field, the whiskers ride it whole)
-      set(B.nose, T(0, g('noseY'), 0)); 
-      set(B.cheekR, T(Math.max(-0.05, Math.min(0.05, g('kRx'))), Math.min(0.04, g('kRy')), Math.min(0.035, g('kRz')))); set(B.cheekL, T(Math.max(-0.05, Math.min(0.05, g('kLx'))), Math.min(0.04, g('kLy')), Math.min(0.035, g('kLz'))));   // M5: capped (the cheeks tore at the hardware seam)
+      set(B.goggles, mul(T(0, q('gy'), q('gz')), mul(rotAbout(gc, 'z', q('gr')), sizeAbout(gc, q('gs'), q('gs'), 1))));
+      const cr = q('cR'), cl = q('cL'), wide = q('mw') - 0.125, lift = (c) => Math.max(-0.02, Math.min(0.012, 0.15 * c));
+      set(B.cornerR, T(-0.1 * wide, 0.15 * cr, 0)); set(B.cornerL, T(0.1 * wide, 0.15 * cl, 0));
+      set(B.upLip, T(q('mx') * 0.5, 0.012 * (q('upR') + q('upL')), 0.03 * q('rnd'))); set(B.loLip, mul(jaw, T(q('mx') * 0.5, -0.010 * q('low'), 0.03 * q('rnd') + 0.02 * q('pout'))));
+      // the whisker pads: the whiskers perk up with a smile and hang with a sorrow
+      set(B.padR, mul(T(-0.012 * q('puR'), lift(cr), 0.012 * q('puR')), rotAbout([-0.17, -0.42, 0.42], 'z', -0.22 * q('wR')))); set(B.padL, mul(T(0.012 * q('puL'), lift(cl), 0.012 * q('puL')), rotAbout([0.13, -0.42, 0.38], 'z', 0.22 * q('wL'))));
+      set(B.nose, T(0, q('ny'), 0));
+      set(B.cheekR, T(-0.02 * q('puR'), lift(cr), 0.015 * q('puR'))); set(B.cheekL, T(0.02 * q('puL'), lift(cl), 0.015 * q('puL')));
       const gog = M.subarray(B.goggles * 16, B.goggles * 16 + 16).slice(), bc = st.meta.browC || { R: [A.lensR[0], 0, 0.4], L: [A.lensB[0], 0, 0.4] };
-      set(B.browR, mul(gog, mul(T(0, g('bRy'), 0), rotAbout(bc.R, 'z', g('bRr')))));
-      set(B.browL, mul(gog, mul(T(0, g('bLy'), 0), rotAbout(bc.L, 'z', g('bLr')))));
-      // the ears follow the brows: perk up and in on brows-up, fold back flat on brows-down
-      const bu = Math.max(0, (g('bRy') + g('bLy')) / 0.084), bd = Math.max(0, -(g('bRy') + g('bLy')) / 0.064);
-      const ez = -0.10 * bu + 0.28 * bd, ex = 0.12 * bu - 0.5 * bd;
-      const er = st.meta.earRoot;
-      set(B.earR, mul(rotAbout(er[0], 'z', st.ear.R[0] + ez), rotAbout(er[0], 'x', st.ear.R[1] + ex)));
-      set(B.earL, mul(rotAbout(er[1], 'z', st.ear.L[0] - ez), rotAbout(er[1], 'x', st.ear.L[1] + ex)));
+      set(B.browR, mul(gog, mul(T(0, q('bRy'), 0.012), mul(rotAbout(bc.R, 'z', q('bRr')), sizeAbout(bc.R, 1.04, 1.16, 1.15)))));
+      set(B.browL, mul(gog, mul(T(0, q('bLy'), 0.012), mul(rotAbout(bc.L, 'z', -q('bLr')), sizeAbout(bc.L, 1.04, 1.16, 1.15)))));
+      // the ears act (out / in, forward / back, floppy tips) on top of their spring
+      const er = st.meta.earRoot, fold = (e) => 1 - 0.30 * sstep(0.02, 0.40, e), fR = fold(st.ear.R[0] + q('eR')), fL = fold(q('eL') - st.ear.L[0]);   // (an ear that swings out folds a little, so it stays inside the picture)
+      set(B.earR, mul(rotAbout(er[0], 'z', st.ear.R[0] + q('eR')), mul(rotAbout(er[0], 'x', st.ear.R[1] + q('xR')), sizeAbout(er[0], fR, fR, fR))));
+      set(B.earL, mul(rotAbout(er[1], 'z', st.ear.L[0] - q('eL')), mul(rotAbout(er[1], 'x', st.ear.L[1] + q('xL')), sizeAbout(er[1], fL, fL, fL))));
       // M5d the ear tips: their own looser spring on top of the ear (lag, overshoot, settle); hardware on them moves as one piece
       const tp = st.meta.earTip || er, dp = st.meta.danglePivot;
       // M5d the hanging brass swings on the jaw (each piece weighted by how far it hangs: the top links barely move, the pendant most)
-      if (dp) [B.dangleR, B.dangleC, B.dangleL].forEach((b, q) => set(b, mul(M.subarray(B.jaw * 16, B.jaw * 16 + 16), mul(rotAbout(dp[q], 'z', st.ear.dg[q][0]), rotAbout(dp[q], 'x', st.ear.dg[q][1])))));
-      set(B.earTipR, mul(M.subarray(B.earR * 16, B.earR * 16 + 16), mul(rotAbout(tp[0], 'z', st.ear.tR[0]), rotAbout(tp[0], 'x', st.ear.tR[1]))));
-      set(B.earTipL, mul(M.subarray(B.earL * 16, B.earL * 16 + 16), mul(rotAbout(tp[1], 'z', st.ear.tL[0]), rotAbout(tp[1], 'x', st.ear.tL[1]))));
+      if (dp) [B.dangleR, B.dangleC, B.dangleL].forEach((b, q) => set(b, mul(M.subarray(B.chain * 16, B.chain * 16 + 16), mul(rotAbout(dp[q], 'z', st.ear.dg[q][0]), rotAbout(dp[q], 'x', st.ear.dg[q][1])))));
+      set(B.earTipR, mul(M.subarray(B.earR * 16, B.earR * 16 + 16), mul(rotAbout(tp[0], 'z', st.ear.tR[0] + q('tR')), rotAbout(tp[0], 'x', st.ear.tR[1]))));
+      set(B.earTipL, mul(M.subarray(B.earL * 16, B.earL * 16 + 16), mul(rotAbout(tp[1], 'z', st.ear.tL[0] - q('tL')), rotAbout(tp[1], 'x', st.ear.tL[1]))));
       return P;
-    }
-    /** blink per eye with HIS rolling baseline */
-    function lids(bl, sq, dt) {
-      const out = [];
-      for (let e = 0; e < 2; e++) {
-        const L = st.blink[e], b = bl[e] || 0, s = sq[e] || 0;
-        L.base += (b - L.base) * (b < L.base ? Math.min(1, dt / 0.8) : Math.min(1, dt / 5.0));
-        const lo = Math.min(0.86, L.base + 0.13), hi = Math.min(0.97, L.base + 0.30);
-        const c = Math.max(sstep(lo, hi, b), 0.38 * sstep(0.25, 0.75, s - 0.15));
-        L.c += (c - L.c) * (c > L.c ? Math.min(1, dt / 0.03) : Math.min(1, dt / 0.07));
-        out.push(L.c);
-      }
-      return out;
     }
     function springs(model, dt, A) {
       const F = [model[8], model[9], model[10]], E = st.ear;
@@ -643,10 +1101,32 @@
       }
     }
 
+    // the lids before their own curve (a half-shut eye is a feeling: heavy, sly, sleepy)
+    const br = { blinkR: 0, blinkL: 0 };
+    function blinkRaw(core) {
+      const c = core.compact && !core.compact.frozen ? core.compact : null, S = c ? c.bs : core.bs, p = !c && st.calibration; if (!S || !st.indices) return null;
+      const one = (i) => { const v = clamp01(+S[st.indices[i]] || 0), r = p ? Math.min(0.64, p.rest[i - 1] || 0) : c ? 0 : Math.min(0.64, st.blink[i === 10 ? 0 : 1].base || 0); return clamp01((v - r) / (1 - r)); };
+      br.blinkL = one(9); br.blinkR = one(10); return br;
+    }
+    const turned = (core) => (core.compact && core.compact.rot) || (core.pose && core.pose.R && core.pose.R.length > 3 ? [0, 0, Math.atan2(core.pose.R[1], core.pose.R[0]) * 57.3] : null);
+    function sizeAbout(c, x, y, z) { const m = I4(); m[0] = x; m[5] = y; m[10] = z; m[12] = c[0] * (1 - x); m[13] = c[1] * (1 - y); m[14] = c[2] * (1 - z); return m; }
+    // the whole head acts too: it stretches and squashes about the eyes (they stay on his eyes), leans, nods, hops
+    const EYES_AT = [-0.045, -0.158, 0.2], NECK_AT = [-0.04, -0.5, -0.05];
+    function acted(fit, q) { const s = q('sq'); return mul(fit, mul(T(0, q('hop') * 0.6, 0), mul(rotAbout(NECK_AT, 'z', q('roll')), mul(rotAbout(NECK_AT, 'x', q('pitch')), sizeAbout(EYES_AT, 1 - 0.45 * s, 1 + s, 1 - 0.3 * s))))); }
+    const vm = [0, 0, 1];
+    function eyeView(m, cam) { const x = cam[0] - m[12], y = cam[1] - m[13], z = cam[2] - m[14], a = m[0] * x + m[1] * y + m[2] * z, b = m[4] * x + m[5] * y + m[6] * z, c = m[8] * x + m[9] * y + m[10] * z, l = Math.hypot(a, b, c) || 1; vm[0] = a / l; vm[1] = b / l; vm[2] = c / l; return vm; }
+  // the countdown's hold on the mouth: [how grey, how much darker]; the same reach as the face's own colour front, taken at the mouth
+  function sleepOf(WK) {
+    if (!WK) return [0, 0, 0, 0];
+    const life = Math.max(0, Math.min(1, +WK.life || 0)), L = Array.isArray(WK.socks) ? WK.socks : []; let d = 9;
+    for (let i = 0; i < 6; i++) { const k = L[i] && L[i].length >= 3 ? L[i] : [0, 0, 0]; d = Math.min(d, Math.hypot(MR.cx - k[0], MR.my - k[1], 0.48 - k[2])); }
+    const c = Math.max(sstep(-0.03, 0.12, 0.04 + 2.4 * life - d), sstep(0.80, 0.98, life)); return [1 - c, 1 - Math.max(0, Math.min(1, WK.gain === undefined ? 1 : +WK.gain || 0)), 0, 0];
+  }
     function draw(ctx) {
       if (st.state !== 'ready') return false;
       const { vp, model, cam, core, e, t } = ctx, A = ctx.audio || {}, M = st.meta, an = M.anchors;
       const dt = st.t0 === null ? 1 / 30 : Math.max(1e-3, Math.min(0.1, t - st.t0)); st.t0 = t;
+      root.VTHostMasks?.rigStart?.(st, core, ARKIT, OneEuro, t);
       if (!st.fit) {   // the two lenses onto his two (neutral) eyes, fixed: the expression is in the rig, never in the fit
         const N = core.neutral || core.coarse, eye = (a, b) => [(N[a * 3] + N[b * 3]) / 2, (N[a * 3 + 1] + N[b * 3 + 1]) / 2, (N[a * 3 + 2] + N[b * 3 + 2]) / 2];
         const eL = eye(33, 133), eR = eye(263, 362), lL = [an.lensR[0], an.lensR[1], M.lensZ[0]], lR = [an.lensB[0], an.lensB[1], M.lensZ[1]];
@@ -658,17 +1138,26 @@
       // the 52 scores: measured -> one-euro -> response curve (clamped to 1); an override (by ARKit name) poses it by hand
       const ov = root.VTSkinMask.override, w = st.w;
       if (ov) { for (const n of ARKIT) w[n] = Math.max(0, Math.min(1, ov[n] || 0)); }
-      else { const sc = scores(core, dt); for (const n of ARKIT) w[n] = curve(st.f[n](sc[n], dt), CURVE(n)); w.eyeBlinkLeft = sc.eyeBlinkLeft; w.eyeBlinkRight = sc.eyeBlinkRight; }
+      else {
+        const sc = scores(core, dt);
+        for (const n of ARKIT) w[n] = curve(st.f[n](sc[n], dt), CURVE(n));
+        st.sc = sc; w.eyeBlinkLeft = sc.eyeBlinkLeft; w.eyeBlinkRight = sc.eyeBlinkRight;
+        root.VTHostMasks?.restrain?.(w);
+      }
       const lv = ctx.levels || {};
-      if (!ov) w.tongueOut = Math.max(w.tongueOut, Math.min(1, lv.tongue || 0));
+      // Face Moves can amplify a deliberate pose. Its last score cannot
+      // resurrect a stale pose after the tracker has lost the mouth.
+      if (!ov && (!core.rig || (st.held > .07 && st.stale < .12)))
+        w.tongueOut = Math.max(w.tongueOut, Math.min(1, lv.tongue || 0));
       const rest = ov && ov.__rest === 0 ? 0 : (1 - sstep(0.1, 0.6, Math.max(w.mouthSmileLeft, w.mouthSmileRight))) * (1 - 0.5 * w.jawOpen) * (1 - Math.max(w.mouthPucker, w.mouthFunnel));
+      { const act = st.act || (st.act = HatterAct()), s0 = ov ? w : Object.assign(st.sa || (st.sa = {}), st.sc); if (!ov && w.tongueOut) s0.tongueOut = w.tongueOut;
+        act.step(s0, ov ? null : blinkRaw(core), dt, { rot: ov ? null : turned(core), stale: ov ? 0 : st.stale || 0 }); }
       springs(model, dt, A); const Pz = pose(w, rest), g = (k) => Pz[PI_[k]];
-      const lidC = [Math.min(1, g('lidR') + g('sqR')), Math.min(1, g('lidL') + g('sqL'))];   // squints cap at 0.42: a smile narrows the eyes, only a blink shuts them
+      const act = st.act, q = act.g, lidC = [Math.min(1, act.lid[0]), Math.min(1, act.lid[1])];   // squints cap at 0.42: a smile narrows the eyes, only a blink shuts them
       const WK = root.VTSkinMask.wake && typeof root.VTSkinMask.wake === 'object' ? root.VTSkinMask.wake : null;   // HATTER COUNTDOWN: the countdown's hold on the eyes and the colour (null = the mask as built)
       if (WK && Number.isFinite(WK.lid)) { const k = Math.max(0, Math.min(1, WK.lid)); lidC[0] = Math.max(lidC[0] * (1 - k), k); lidC[1] = Math.max(lidC[1] * (1 - k), k); }
-      // the eyes: the phone's eyeLook scores (in the pose) refined by his iris points, so he SEES them track
-      const live = core.eyes.map((E) => (E.live || [0, 0]).map((v) => Math.max(-1, Math.min(1, v / 0.45))));
-      const gz = [[g('eyeRx'), g('eyeRy')], [g('eyeLx'), g('eyeLy')]].map((v, e) => ov ? v : [0.5 * v[0] + 0.5 * live[e][0], 0.5 * v[1] + 0.5 * live[e][1]]);
+      const gaze = [[g('eyeRx'), g('eyeRy')], [g('eyeLx'), g('eyeLy')]];
+      const gz0 = ov ? gaze : root.VTHostMasks?.rigGaze?.(st, core, gaze, lidC, dt) || gaze, gz = [[gz0[0][0] + q('gxR'), gz0[0][1] + q('gyE')], [gz0[1][0] + q('gxL'), gz0[1][1] + q('gyE')]].map((p) => { const l = Math.hypot(p[0], p[1]); return l > 1 ? [p[0] / l, p[1] / l] : p; });
       const c = { tongue: g('tongue') };
       // the lip curtain: closed at rest; a smile / snarl pulls it back off the teeth; the O cuts a round opening in it
       const cov = ov && ov.__rest === 0 ? 0 : 1 - Math.max(sstep(0.15, 0.75, g('show')), sstep(0.05, 0.18, Math.max(g('jawAng'), 0.24 * g('tongue')))), O = g('O'), hw = (an.cornerL[0] - an.cornerR[0]) / 2;
@@ -681,73 +1170,73 @@
       gl.clear(gl.DEPTH_BUFFER_BIT);
       let qy = null; if (tq.ext && tq.q.length < 3) { qy = gl.createQuery(); gl.beginQuery(tq.ext.TIME_ELAPSED_EXT, qy); }
       st.tongue += (c.tongue - st.tongue) * Math.min(1, dt / 0.1);
-      const jawM = st.bones.subarray(B.jaw * 16, B.jaw * 16 + 16);
-      const mzCut = (x, c) => c ? [x + 0.55 * (c[0] - x), -0.445 + 0.55 * (c[1] + 0.445), 0.105, 0.07] : [x, -0.445, 0.105, 0.07];   // M5f the face's core cut follows the pads half-way (the face skin follows the rest)
-      const mp = st.mprog.use().u('uModel', model).u('uViewProj', vp).u('uFit', st.fit).u('uCam', cam).u('uRight', right).u('uUp', up).u('uFwd', fwd).u('uGain', gain).u('uJawM', jawM);
-      if (e > 0.97) {   // the mouth only once the reveal has passed it
+      const jawM = st.bones.subarray(B.jaw * 16, B.jaw * 16 + 16), fitE = acted(st.fit, q);
+      const top = M.bbox.hi[1] + 0.1, bottom = M.bbox.lo[1] - 0.1;
+      const revealY = top + (bottom - top) * sstep(0.05, 1.0, e);
+      const mp = st.mprog.use().u('uRevealY', revealY).u('uModel', model).u('uViewProj', vp).u('uFit', fitE).u('uCam', cam).u('uRight', right).u('uUp', up).u('uFwd', fwd).u('uGain', gain).u('uJawM', jawM).u('uSleep', sleepOf(WK));
+      if (revealY < 0.1) {   // skip the mouth while the sweep is still above the eyes
       gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);   // (the fit mirrors: the bag's inside is its FRONT-culled side)
-      mp.u('uKind', 0).u('uC', st.throatC).u('uOff', [0, 0, 0]); gl.bindVertexArray(st.throat.vao); gl.drawElements(gl.TRIANGLES, st.throat.n, gl.UNSIGNED_SHORT, 0);
+      if (!MUZZLE) { mp.u('uKind', 0).u('uC', st.throatC).u('uOff', [0, 0, 0]); gl.bindVertexArray(st.throat.vao); gl.drawElements(gl.TRIANGLES, st.throat.n, gl.UNSIGNED_SHORT, 0); }
+      mp.u('uPush', 0.30 * st.fitS / 2.455).u('uOff', [0, 0, 0]);
       gl.disable(gl.CULL_FACE); if (!MUZZLE) { mp.u('uKind', 3).u('uC', st.teethC); gl.bindVertexArray(st.gums.vao); gl.drawElements(gl.TRIANGLES, st.gums.n, gl.UNSIGNED_SHORT, 0); }
-      mp.u('uKind', 2).u('uC', st.teethC); gl.bindVertexArray(st.teeth.vao); gl.drawElements(gl.TRIANGLES, st.teeth.n, gl.UNSIGNED_SHORT, 0);
+      mp.u('uKind', 2).u('uC', st.teethC).u('uTw', [(q('cL') + q('cR')) * 0.5 * 9, 0.004 * (q('upR') + q('upL')) + 0.010 * q('seal') + 0.046 * sstep(0.62, 0.92, q('seal')) + 0.034 * q('rnd'), 0.022 * q('low'), MR.cx + q('mx') * 0.6]).u('uLipY', MR.my - 0.046 * sstep(0.62, 0.92, q('seal')) + 0.017 * (q('upR') + q('upL')) + 0.010 * q('jaw') + 0.03 * q('rnd') + 0.16 * Math.max(0, -(q('cL') + q('cR')) * 0.5)); gl.bindVertexArray(st.teeth.vao); gl.drawElements(gl.TRIANGLES, st.teeth.n, gl.UNSIGNED_SHORT, 0);
       // M5 the tongue: out = the tongue score; the wag and the curl follow mouthLeft / Right; a slow idle when it rests
       const to = st.tongue, wag = Math.max(-0.6, Math.min(0.6, ((w.mouthLeft || 0) - (w.mouthRight || 0)) * 0.9)) + to * 0.12 * Math.sin(t * 3.1) + 0.03 * Math.sin(t * 0.7);
       const idle = 0.05 * Math.sin(t * 0.9), mix5 = (a, b) => a.map((x, i) => x + (b[i] - x) * to);
-      if (MUZZLE) tongueMesh(st.tongueV, { root: [st.tongueC[0], -0.528 - 0.012 * to, 0.395 + 0.05 * to], len: 0.03 + 0.072 * to, W: 0.072, H: 0.026,   // M5e a round pink blep
-        pitch0: -0.1 - 0.42 * to, bp: [0, 0, -0.04, -0.08, -0.1].map((k) => k * to), by: [0.1, 0.2, 0.3, 0.4, 0.5].map((k) => k * wag * 0.5),
-        roll: ((w.mouthLeft || 0) - (w.mouthRight || 0)) * 0.3 + to * 0.06 * Math.sin(t * 2.3) });
+      if (MUZZLE) { const up = (0.08 + 0.75 * act.tip) * Math.max(0, Math.sin(Math.PI * Math.min(1, q('jaw') * 1.5))), o1 = Math.max(st.tongue, q('ton')), tx = wag * 0.5 + q('tonx') * o1;   // it lies on the jaw's floor, its tip lifts through the half-open sounds (l, th, d), and hangs out over the lip
+        tongueMesh(st.tongueV, { root: [MR.cx + q('mx') * 0.5, -0.514 + 0.012 * o1, 0.325 + 0.025 * o1], len: 0.135 + 0.155 * o1, W: 0.062, H: 0.031,
+          pitch0: 0.06 + 0.10 * o1, bp: [0, 0.04 - 0.1 * o1, 0.16 * up - 0.62 * o1, 0.42 * up - 0.80 * o1, 0.55 * up - 0.25 * o1], by: [0.1, 0.2, 0.3, 0.4, 0.5].map((k) => k * tx),
+          soft: 1, roll: tx * 0.4 + o1 * 0.06 * Math.sin(t * 2.3) }); }
       else tongueMesh(st.tongueV, { root: [st.tongueC[0], an.mouthC[1] - 0.058 + 0.025 * to, 0.15 + 0.06 * to], len: 0.25 + 0.27 * to, W: 0.1, H: 0.042,
         pitch0: 0.04 + 0.36 * to, bp: mix5([0, 0, 0.04, 0.08 + idle, 0.1 + idle], [-0.04, -0.22, -0.28, -0.2, 0.32]), by: [0.1, 0.2, 0.3, 0.4, 0.5].map((k) => k * wag),
         roll: ((w.mouthLeft || 0) - (w.mouthRight || 0)) * 0.5 + to * 0.1 * Math.sin(t * 2.3) });
       gl.bindBuffer(gl.ARRAY_BUFFER, st.tongueB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.tongueV);
-      gl.disable(gl.CULL_FACE); mp.u('uKind', 1).u('uC', st.tongueC).u('uOff', [0, 0, 0]); gl.bindVertexArray(st.tongueM.vao); gl.drawElements(gl.TRIANGLES, st.tongueM.n, gl.UNSIGNED_SHORT, 0);
-      if (MUZZLE && st.mzM) {   // M5e the pads follow the corners/pads (smile lifts them, a puff fills them), the chin rides the lower lip
-        const tr = (b) => [st.bones[b * 16 + 12], st.bones[b * 16 + 13], st.bones[b * 16 + 14]], cR = tr(B.cornerR), cL = tr(B.cornerL), pR = tr(B.padR), pL = tr(B.padL);
-        const cx = an.mouthC[0], pf = 1 + 0.22 * Math.min(1, w.cheekPuff || 0), lo = st.bones.subarray(B.loLip * 16, B.loLip * 16 + 16), C0 = [cx, -0.585, 0.42];
-        const ch = [lo[0] * C0[0] + lo[4] * C0[1] + lo[8] * C0[2] + lo[12], lo[1] * C0[0] + lo[5] * C0[1] + lo[9] * C0[2] + lo[13], lo[2] * C0[0] + lo[6] * C0[1] + lo[10] * C0[2] + lo[14]];
-        const occP = (n) => Math.min(1, Math.max(0, n[2] * 1.5 + 0.1)) * (1 - 0.45 * Math.max(0, -n[1] - 0.3)), occC = (n) => Math.min(1, Math.max(0, n[2] * 1.5 + 0.1)) * (1 - 0.7 * Math.max(0, n[1]));
-        const PR = [0.118 * pf, 0.08 * pf, 0.07 * pf], c0 = [cx - 0.09 + 0.2 * (cR[0] + pR[0]), -0.445 + 0.4 * (cR[1] + pR[1]), 0.50 + 0.3 * (cR[2] + pR[2])], c1 = [cx + 0.09 + 0.2 * (cL[0] + pL[0]), -0.445 + 0.4 * (cL[1] + pL[1]), 0.50 + 0.3 * (cL[2] + pL[2])];   // M5g M5e's plush size back
-        const BR = [0.125, 0.088, 0.055], flat = () => 1;   // M5f smile lifts and widens the pads; the backing stays where they rest so the cut never shows
-        muzzleMesh(st.mzV, st.us.v, [{ c: c0, r: PR, occ: occP }, { c: c1, r: PR, occ: occP }, { c: ch, r: [0.105, 0.065, 0.062], occ: occC },
-          { c: [cx - 0.09, -0.445, 0.49], r: BR, occ: flat }, { c: [cx + 0.09, -0.445, 0.49], r: BR, occ: flat }]);
-        gl.bindBuffer(gl.ARRAY_BUFFER, st.mzB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.mzV);
-        const np = st.us.ix.length;
-        mp.u('uC', st.teethC).u('uOff', [0, 0, 0]).u('uP0', c0).u('uR0', PR).u('uP1', c1).u('uR1', PR).u('uP2', ch).u('uR2', [0.105, 0.065, 0.062]).u('uB0', [cx - 0.09, -0.445, 0.49]).u('uB1', [cx + 0.09, -0.445, 0.49]).u('uBR', BR); gl.bindVertexArray(st.mzM.vao);
-        st.mzPads = np; st.mzC = [c0, c1];   // (the pads themselves go on after the face: see below)
+      gl.disable(gl.CULL_FACE); mp.u('uPush', 0.30 * st.fitS / 2.455 * (1 - sstep(0.2, 0.6, Math.max(st.tongue, q('ton'))))).u('uKind', 1).u('uC', st.tongueC).u('uOff', [0, 0, 0]); gl.bindVertexArray(st.tongueM.vao); gl.drawElements(gl.TRIANGLES, st.tongueM.n, gl.UNSIGNED_SHORT, 0);
+      if (MUZZLE && st.mzM) {   // the muzzle: one closed surface, shaped by the acted mouth
+        const pd = muzzleShape(st.mzV, st.rimM, st.bones, act, t); gl.bindBuffer(gl.ARRAY_BUFFER, st.mzB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.mzV);
+        mp.u('uC', st.teethC).u('uOff', [0, 0, 0]).u('uMo', [MR.cx + q('mx'), MR.my, 0, 0]).u('uP0', [pd[0].x, pd[0].y, 0]).u('uR0', [pd[0].rx, pd[0].ry, 1]).u('uP1', [pd[1].x, pd[1].y, 0]).u('uR1', [pd[1].rx, pd[1].ry, 1]);
+        gl.bindVertexArray(st.mzM.vao); gl.disable(gl.CULL_FACE); mp.u('uPush', 0.36 * st.fitS / 2.455).u('uKind', 0).u('uC', [MR.cx, MR.my, 0.40]); gl.drawElements(gl.TRIANGLES, (MP + 2) * MR.th * 6, gl.UNSIGNED_SHORT, 0);   // the inside of the mouth
+        st.mzPads = st.mzM.n - (MP + 1) * MR.th * 6; st.mzFrom = (MP + 1) * MR.th * 12;   // (it goes on after the face: see below)
       } else if (st.lipM) { lipMesh(st, 1 - st.cov, st.ap || [0, 0, 0, 0]); gl.bindBuffer(gl.ARRAY_BUFFER, st.lipB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.lipV);   // M5d the modeled lips
         mp.u('uKind', 4).u('uC', st.teethC); gl.bindVertexArray(st.lipM.vao); gl.drawElements(gl.TRIANGLES, st.lipM.n, gl.UNSIGNED_SHORT, 0); } }
       gl.disable(gl.CULL_FACE);
       G.bindTex(0, st.tex.base); G.bindTex(1, st.tex.orm); G.bindTex(2, st.tex.nrm);
       const P = st.prog.use();
-      gl.uniformMatrix4fv(gl.getUniformLocation(P.p, 'uBone[0]'), false, st.bones);
-      P.u('uModel', model).u('uViewProj', vp).u('uFit', st.fit).u('uCam', cam).u('uRight', right).u('uUp', up).u('uFwd', fwd)
-        .ui('uBase', 0).ui('uOrm', 1).ui('uNrm', 2).u('uGain', gain).u('uForm', sstep(0.05, 1.0, e)).u('uTime', t).u('uDebug', dbgOn)
+      gl.uniformMatrix4fv(st.uBone || (st.uBone = gl.getUniformLocation(P.p, 'uBone[0]')), false, st.bones);
+      P.u('uModel', model).u('uViewProj', vp).u('uFit', fitE).u('uCam', cam).u('uRight', right).u('uUp', up).u('uFwd', fwd)
+        .ui('uBase', 0).ui('uOrm', 1).ui('uNrm', 2).u('uGain', gain).u('uRevealY', revealY).u('uTime', t).u('uDebug', dbgOn)
         .u('uBass', A.bass || 0).u('uBeat', A.beat || 0).u('uLevel', A.level || 0).u('uGlowK', ctx.glowK || 9.0)
-        .u('uTopY', M.bbox.hi[1]).u('uBotY', M.bbox.lo[1])
         .u('uLensR', [an.lensR[0], an.lensR[1], an.lensRad * 0.80, lidC[0]]).u('uLensB', [an.lensB[0], an.lensB[1], an.lensRad * 0.80, lidC[1]])
         .u('uGaze', [gz[0][0], gz[0][1], gz[1][0], gz[1][1]])
         .u('uWk', WK ? [1, Math.max(0, Math.min(1, +WK.life || 0)), Math.max(0, Math.min(1, +WK.spiral || 0)), Math.max(0, Math.min(2, WK.gain === undefined ? 1 : +WK.gain || 0))] : [0, 1, 0, 1])
         .u('uCov', st.cov).u('uAp', st.ap).u('uMzOn', MUZZLE ? 1 : 0)
-        .u('uMz0', mzCut(an.mouthC[0] - 0.09, st.mzC && st.mzC[0])).u('uMz1', mzCut(an.mouthC[0] + 0.09, st.mzC && st.mzC[1])).u('uMz2', [an.mouthC[0], -0.585, 0.093, 0.056]).u('uMz3', [an.mouthC[0], -0.53, 0.15 + 0.55 * (st.jawO || 0), 0.072 + 0.1 * (st.jawO || 0)])   /* M5g the corners open with the jaw: no stretched skin shards */;
+        .u('uMzE', [MR.cx, MR.cy, MR.aL, MR.bU]).u('uMzF', [MR.aR, MR.bD, 0, 0]).u('uViewM', eyeView(model, cam))
+        .u('uEaR', [q('uR'), q('sR'), q('lR'), q('pR')]).u('uEaL', [q('uL'), q('sL'), q('lL'), q('pL')])
+        .u('uEbR', [clamp01((q('cR') - 0.03) * 25), q('heart'), q('swirl'), q('wet')]).u('uEbL', [clamp01((q('cL') - 0.03) * 25), q('heart'), q('swirl'), q('wet')]);
       // (dev, comparison sheets only: VTSkinMask.morph = Float32Array(points * 3) of bind-space offsets, e.g. another rig's baked shape; null = the mask as built)
       const mo = root.VTSkinMask.morph || null;
       if (mo !== st.moRef) { st.moRef = mo; const a = st.p0.slice(); if (mo) for (let i = 0, n = a.length / 8; i < n; i++) { a[i * 8] += mo[i * 3]; a[i * 8 + 1] += mo[i * 3 + 1]; a[i * 8 + 2] += mo[i * 3 + 2]; } gl.bindBuffer(gl.ARRAY_BUFFER, st.pvb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a); }
       if (WK) { const sk = st.sockU || (st.sockU = new Float32Array(24)); sk.fill(0); const L = Array.isArray(WK.socks) ? WK.socks : []; for (let i = 0; i < 6 && i < L.length; i++) { const q = L[i]; if (q && q.length >= 3) { sk[i * 4] = +q[0] || 0; sk[i * 4 + 1] = +q[1] || 0; sk[i * 4 + 2] = +q[2] || 0; sk[i * 4 + 3] = Math.max(0, Math.min(3, +q[3] || 0)); } else sk[i * 4 + 1] = 99; } gl.uniform4fv(gl.getUniformLocation(P.p, 'uSock[0]'), sk); }
-      root.VTSkinMask.last = { vp: Float32Array.from(vp), model: Float32Array.from(model), fit: Float32Array.from(st.fit), at: t, box: M.bbox };   // HATTER COUNTDOWN: where the mask is (the tubes plug into it)
+      // The guest follows the two animated lip bones, including jaw motion.
+      // Retain the views once for this rig. Only the mask portrait reads them.
+      if(!st.lips)st.lips={at:[an.mouthC[0], MUZZLE ? -0.53 : an.mouthC[1], 0.47],
+        upper:st.bones.subarray(B.upLip*16,B.upLip*16+16),lower:st.bones.subarray(B.loLip*16,B.loLip*16+16)};
+      root.VTSkinMask.last = { vp: Float32Array.from(vp), model: Float32Array.from(model), fit: Float32Array.from(fitE), lips:st.lips, rim: st.rim, at: t, box: M.bbox };   // HATTER COUNTDOWN: where the mask is (the tubes plug into it)
       gl.bindVertexArray(st.vao); gl.drawElements(gl.TRIANGLES, st.n, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
       if (st.mzPads) {   // M5f the pads over the face: depth-tested (the whiskers stay in front), their rims blended into the skin
-        const mq = st.mprog.use().ui('uBase', 0).ui('uNrm', 2); gl.bindVertexArray(st.mzM.vao);
-        gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.depthMask(false);
-        mq.u('uKind', 6); gl.drawElements(gl.TRIANGLES, st.mzPads * 2, gl.UNSIGNED_SHORT, st.mzPads * 3 * 2);   // the backing under the pads: fills the cut when they lift
-        gl.depthMask(true); mq.u('uKind', 5); gl.drawElements(gl.TRIANGLES, st.mzPads * 3, gl.UNSIGNED_SHORT, 0);   // (depth on: the pads' far side never paints over their front)
+        const mq = st.mprog.use().u('uPush', 0).ui('uBase', 0).ui('uNrm', 2); gl.bindVertexArray(st.mzM.vao);
+        gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+        mq.u('uKind', 6); gl.drawElements(gl.TRIANGLES, st.mzPads, gl.UNSIGNED_SHORT, st.mzFrom);   // the backing under the pads: fills the cut when they lift
+        gl.depthMask(true); mq.u('uKind', 5); gl.drawElements(gl.TRIANGLES, st.mzPads, gl.UNSIGNED_SHORT, st.mzFrom);   // (depth on: the pads' far side never paints over their front)
         gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null); st.mzPads = 0;
       }
       if (qy) { gl.endQuery(tq.ext.TIME_ELAPSED_EXT); tq.q.push(qy); }
       if (tq.ext && tq.q.length) { const q0 = tq.q[0]; if (gl.getQueryParameter(q0, gl.QUERY_RESULT_AVAILABLE)) { if (!gl.getParameter(tq.ext.GPU_DISJOINT_EXT)) { const ms = gl.getQueryParameter(q0, gl.QUERY_RESULT) / 1e6; tq.samples = (tq.samples || []).concat(ms).slice(-600); tq.avg = tq.avg === null ? ms : tq.avg * 0.95 + ms * 0.05; } gl.deleteQuery(q0); tq.q.shift(); } }
-      st.dbg = { lid: lidC.map((x) => +x.toFixed(2)), base: st.blink.map((L) => +L.base.toFixed(2)), top: Object.entries(w).filter(([, v]) => v > 0.25).map(([k, v]) => k + ' ' + v.toFixed(2)).slice(0, 8), tongue: +st.tongue.toFixed(2) };
+      st.dbg = { lid: lidC.map((x) => +x.toFixed(2)), base: st.blink.map((L) => +L.base.toFixed(2)), top: Object.entries(w).filter(([, v]) => v > 0.25).map(([k, v]) => k + ' ' + v.toFixed(2)).slice(0, 8), tongue: +st.tongue.toFixed(2), feel: act.lead };
       return true;
     }
     const pct = (a, p) => { if (!a || !a.length) return null; const s = a.slice().sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(3); };
     return { draw, scores: (core, dt) => scores(core, dt), state: () => st.state, stats: () => ({ state: st.state, tris: st.n / 3, gpuMs: tq.avg === null ? (tq.ext ? 'pending' : 'no timer ext') : +tq.avg.toFixed(3), gpuP50: pct(tq.samples, 0.5), gpuP95: pct(tq.samples, 0.95), fit: st.fitS, ...st.dbg }) };
   }
-  root.VTSkinMask = { create, ARKIT, SHAPES };   // .levels (trigger levels), .override (pose the rig), .debug (bone colours) may be set by the page
+  root.VTSkinMask = { create, ARKIT, SHAPES, Act: HatterAct, ACT, FEELS };   // .levels (trigger levels), .override (pose the rig), .debug (bone colours) may be set by the page
 })(typeof globalThis !== 'undefined' ? globalThis : self);

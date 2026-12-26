@@ -7,7 +7,10 @@
   const L = window.VTLogic, W = window.VTMaskWire;
   const $ = (id) => document.getElementById(id);
   const STORE = 'vt3-settings';
-  const BG_LABEL = { transparent: 'See-through', green: 'Green', black: 'Black', 'preset:courtyard': 'Sunset Courtyard', 'preset:grove': 'Jungle Grove', 'preset:frostkeep': 'Moonlit Citadel' };
+  const show31 = location.host === '127.0.0.1:8797';   // Show 3.1: the desk with the real audience connected
+  const fitting = ['127.0.0.1:18791','127.0.0.1:8797'].includes(location.host) && /^\?private29=[a-f0-9]{64}$/.test(location.search);
+  const RESTED = 'echo3d';
+  const BG_LABEL = { transparent: 'See-through', green: 'Green', black: 'Black', 'preset:courtyard': 'Sunset Courtyard', 'preset:grove': 'Jungle Grove', 'preset:frostkeep': 'Moonlit Citadel', foundry3d: 'The Foundry', willow3d: 'Willow Farm', echo3d: 'Echo Gorge' };
 
   // ------------------------------------------------------------------ every sentence this page can show
   const SAY = {
@@ -72,9 +75,12 @@
     worldBg: { storm: 'Storm', 'neon-city': 'Neon City', aurora: 'Aurora', matrix: 'Matrix', circuit: 'Circuit', shrine: 'Shrine', hall: 'Ember Hall', 'face-world': "Face's World",
       heaven: 'Heaven', hell: 'Hell', ocean: 'Open Ocean', hurricane: 'Hurricane', twister: 'Twister', beach: 'Sunset Beach', arctic: 'Arctic', 'storm-throne': 'Storm Throne',
       'abyss-club': 'Abyss Club', 'leviathan-sea': 'Leviathan Sea', 'helix-tunnel': 'Helix Tunnel', 'code-hallway': 'Code Hallway',      // DEC 9 WORLDS (mask/v9/worlds-dec9.js)
-      helix3d: 'Chrome Helix', fractal3d: 'Fractal Cathedral', subway3d: 'Subway Beneath the Sea', drive3d: 'Night Drive' },      // 3D WORLDS (js/v9/world3d-host.js: real-time 3D behind the Mask)
+      helix3d: 'Chrome Helix', fractal3d: 'Fractal Cathedral', subway3d: 'Subway Beneath the Sea', drive3d: 'Night Drive', foundry3d: 'The Foundry', willow3d: 'Willow Farm', echo3d: 'Echo Gorge' },      // 3D WORLDS (js/v9/world3d-host.js: real-time 3D behind the Mask)
            // SCENE BACKGROUNDS (+ Storm Throne, V9 PACK Dec 4: selectable, not the opener)
     worldSwatch: {
+      foundry3d:'linear-gradient(#13090833,#100905c4),center 28% / cover url("assets/ui/thumbs/bg-foundry3d.webp")',
+      willow3d:'linear-gradient(#13090833,#100905c4),center 28% / cover url("assets/ui/thumbs/bg-willow3d.webp")',
+      echo3d:'linear-gradient(#13090833,#100905c4),center 28% / cover url("assets/ui/thumbs/bg-echo3d.webp")',
       storm: 'linear-gradient(180deg, #1a0605, #5a0d08 55%, #0a0303 75%, #050202)', 'neon-city': 'linear-gradient(90deg, #0000 0 70%, #c81818 70% 73%, #0000 73%), linear-gradient(180deg, #050202, #3a0c06 58%, #f09a1c 60%, #0a0303 62%)',
       aurora: 'linear-gradient(180deg, #050202, #7a1208 30%, #e0a030 38%, #120504 52%, #050202 80%, #2a0d06)', matrix: 'repeating-linear-gradient(90deg, #2a0303 0 3px, #090202 3px 9px), linear-gradient(180deg, #000, #3a0505)',
       circuit: 'repeating-linear-gradient(0deg, #0000 0 7px, #6a0d0a 7px 8px), repeating-linear-gradient(90deg, #0a0303 0 9px, #8a1510 9px 10px)', shrine: 'linear-gradient(180deg, #2a0805, #c8401a 48%, #f0b040 52%, #3a0d06 56%, #0a0303)',
@@ -179,7 +185,8 @@
   // mask: the Mask is the chosen character (character keeps the hero picked last); maskBg / maskSounds: its background and gift sounds
   // V7: place = where each of the three sits and how big (each keeps its own); maskColour '' = Auto, else '#rrggbb';
   // maskColourMusic = the music still moves a picked colour; shuffle / shuffleAmount = shuffle to the beat
-  const settings = { character: 'ryo', bg: 'preset:courtyard', mirror: false, handsLine: false, sens: 6, gate: 0.06, zoom: 1, offsetY: 0, deviceId: '', mask: false, maskBg: 'black', maskSounds: true, maskViz: '', maskStyle: 'classic', maskCam: false, hypeStyle: 'nebula', eyes: true, faceTf: 'scan', faceTfBeat: false,
+  let handHeld = null, handHeldAt = 0; let heldHost = '', handManual = false, deferredHands = null;
+  const settings = { mochiPickup:true, eyeColor:'natural', character: 'ryo', bg: 'preset:courtyard', mirror: false, handsLine: false, sens: 6, gate: 0.06, zoom: 1, offsetY: 0, deviceId: '', mask: false, maskBg: 'black', maskSounds: true, maskViz: '', hostWorld: '', hostViz: '', hostVisual: '', maskStyle: 'classic', maskCam: false, hypeStyle: 'nebula', eyes: true, faceTf: 'scan', faceTfBeat: false,
     place: { ryo: { zoom: 1, x: 0, y: 0 }, melanie: { zoom: 1, x: 0, y: 0 }, mask: { zoom: 1, x: 0, y: 0 } }, maskColour: '', maskColourMusic: true, shuffle: false, shuffleAmount: 'normal', wheelOpen: false,
     // V8: the puppet show's switches (kept between starts), its keys, and which vote the Vote button starts
     v8: { ...L.V8_DEFAULTS }, v8Keys: { ...L.V8_KEYS }, v8Vote: 'random',
@@ -187,11 +194,36 @@
     galaxy: { ...L.GALAXY_DEFAULTS },
     // V9 GIFT MISSILES (the Mask only): every gift fired at the Mask from a turret, on by default, and how loud its launches and booms are
     msl: true, mslVol: 0.8,
-    // COUNTDOWN MUSIC: his song under the countdown, OFF by default for every host (it is his own song, not theirs to play on their LIVE; he turns it on once and the card saves it), and its volume (the song is -14.4 LUFS: 0.6 sits under a voice)
+    // COUNTDOWN MUSIC: his song under the countdown, and its volume (the song is -14.4 LUFS: 0.6 sits under a voice).
+    // assets/NOTICE.txt reserves this song for the platform owner. Paired
+    // device identity and avatar access do not confer music rights.
     cdMusic: false, cdVol: 0.6,
     // V9: the show sign and the live overlay (js/v9-sign-card.js; both off until he switches them on)
-    sign: {}, overlay: {} };
+    sign: {}, overlay: {}, hypeBar: 'auto' };
   settings.rollcall = true;      // V9 ROLL CALL: the board and the "Linked" toasts on stream (the deck's SETTINGS > Gifts > Roll call; LIVE Link links codes either way)
+  settings.burst07=true; settings.burst15=true; settings.gagDefault1=false; // 20-gift costume gag: ON by default (owner's choice 2026-12-18); "Gift burst" in Reactions still switches it off per host
+  settings.rv31Defaults1=false;  // SHOW 3.1 "everything important already on" (2026-12-19): the one-time migration below has not run on this profile
+  settings.castWanted={};        // 3.1 CAST PAUSED: the reserved look the host chose, kept while the website's grant is away (js/host28/cast.js park / resume)
+  for (const n of ['07','15']) {
+    settings['fullBody'+n]=!!fitting; // Fresh private profiles start on Auto. Explicit saved Off still wins below.
+    settings['glasses'+n]=true;
+    settings['signature'+n]=true;
+    settings['expressionStage'+n]=true;
+    settings['speechSize'+n]='natural'; // Speech size on stream: natural, clear or big
+    settings['smileSoft'+n]=true; // Gentler Stage smile, on unless the host saved it off
+    if(fitting){settings['framing'+n]='auto';settings['expressionBold'+n]=false;}
+  }
+  settings.cardigan15=true; settings.bag07=false;
+  // Only the isolated first fitting starts on the fitted host. The saved
+  // profile below still wins, including an explicit older character.
+  // The private phone preview starts as a mirror. Only carry forward a
+  // direction the host explicitly chose with the new wrist check.
+  if(fitting){ settings.mirror=true; settings.directionPicked=false; }
+  // "Look at camera" (item 24). This key used to exist on the private page only, so any other session dropped it from the
+  // saved profile and the next private session, reading it as "never chosen", let the eyes wander again.
+  settings.eyeChoice=false;
+  const firstFit=fitting&&['hatter15','cat07'].find(id=>L.isCharacter(id));
+  if (firstFit) { settings.character=firstFit; settings.bg='foundry3d'; }
   // the kill switches of this round, as on the avatar page: ?place=0 ?colour=0 ?shuffle=0 (the control is not shown and nothing of it is sent)
   // V8: ?v8=0 = no puppet show at all (the card is not shown, nothing of it is sent: the avatar page then draws the V7 Mask, untouched)
   const QS = new URLSearchParams(location.search), KILL = { place: QS.get('place') === '0', colour: QS.get('colour') === '0', shuffle: QS.get('shuffle') === '0', v8: QS.get('v8') === '0' || !window.VTShow };
@@ -199,30 +231,120 @@
     const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
     if (saved && typeof saved === 'object') {
       for (const k of Object.keys(settings)) if (typeof saved[k] === typeof settings[k]) settings[k] = saved[k];
+      // A missing costume setting inherits the default. Preserve any saved boolean, even on old profiles.
+      // SHOW 3.1 (owner, 2026-12-19: "turn on this app and just have everything important already turned on"): ONCE per
+      // profile, every show-critical switch a playtest saved off comes back to its default. From then on the host's own
+      // choice is saved and kept. Never touched here: Beam in the world, camera / mic, recording, money, practice items.
+      if (saved.rv31Defaults1 !== true) {
+        settings.rollcall = true; settings.msl = true; settings.shuffle = false;
+        settings.v8 = Object.assign({}, settings.v8, { on: true, chat: true, orbit: true, hands: false });   // puppets OFF: hand POWERS drive the hands
+        settings.galaxy = Object.assign({}, settings.galaxy, { on: true, chat: true });
+      }
       // V9 (ruling R31): the live overlay's first build saved it as "hype": taken over once (it is saved as "overlay" from then on)
       if (saved.hype && typeof saved.hype === 'object' && typeof saved.hype.url === 'string' && !(saved.overlay && typeof saved.overlay === 'object')) settings.overlay = saved.hype;
       // settings saved before V7 had one Size / Height for both heroes: both start from it
       if (!saved.place || typeof saved.place !== 'object') settings.place = { ryo: { zoom: settings.zoom, x: 0, y: settings.offsetY }, melanie: { zoom: settings.zoom, x: 0, y: settings.offsetY }, mask: { zoom: 1, x: 0, y: 0 } };
     }
   } catch (e) { /* defaults */ }
-  { const p = settings.place && typeof settings.place === 'object' ? settings.place : {}; settings.place = { ryo: L.cleanPlace(p.ryo, 'hero'), melanie: L.cleanPlace(p.melanie, 'hero'), mask: L.cleanPlace(p.mask, 'mask') }; }   // a place saved beyond the limits is pulled back
+  settings.gagDefault1 = true;   // from here on the host's own "20 gifts" choice is what gets saved and kept
+  // Previous builds forced this on even for hosts who had turned it off.
+  // Never infer owner authorization from an old profile or a display name.
+  settings.cdMusic = false;
+  settings.rv31Defaults1 = true; // SHOW 3.1: the one-time "everything important on" migration has run; later OFFs stick
+  { const p = settings.place && typeof settings.place === 'object' ? settings.place : {}; settings.place = { cat07:L.cleanPlace(p.cat07,'hero'),hatter15:L.cleanPlace(p.hatter15,'hero'),ryo: L.cleanPlace(p.ryo, 'hero'), melanie: L.cleanPlace(p.melanie, 'hero'), mask: L.cleanPlace(p.mask, 'mask') }; }   // a place saved beyond the limits is pulled back
   settings.maskColour = L.cleanHex(settings.maskColour);
   if (!L.SHUFFLE_LEVELS.includes(settings.shuffleAmount)) settings.shuffleAmount = 'normal';
-  if (!L.isCharacter(settings.character)) settings.character = 'ryo';
+  if(fitting&&!settings.directionPicked)settings.mirror=true;
+  // Earlier fittings pinned irises to the lens by default. Track the host's
+  // real glances until they explicitly select eye contact in this build.
+  if(fitting&&!settings.eyeChoice)settings.eyes=false;
+  const cast = window.RVCast;
+  function applyCastSettings() {
+    const hero = settings.character, style = settings.maskStyle;
+    const unavailable = (!settings.mask && ['cat07','hatter15'].includes(hero) && !L.isCharacter(hero)) ||
+      (settings.mask && ['conjure','toxiccat','neoncat','hatter'].includes(style) && !L.maskStylesOffered().includes(style));
+    if (unavailable) {
+      // 3.1: the grant lapsed. Ryo stands in on the same venue, and the chosen look is kept as "wanted" (never
+      // overwritten by the stand-in), so it comes back by itself when the website grants it again.
+      const parked = cast?.park ? cast.park(settings) : null;
+      if (parked) settings.castWanted = parked.wanted;
+      Object.assign(settings, parked ? parked.shown : {character:'ryo',mask:false,maskStyle:'classic',camMode:false,bg:'black'});
+      return true;
+    }
+    if (!L.isCharacter(hero)) settings.character = 'ryo';
+    if (!L.maskStylesOffered().includes(style)) settings.maskStyle = 'classic';
+    return false;
+  }
+  // 3.1 CAST PAUSED. Puts the wanted look back, once, when the live lease allows its id again. Only the lease
+  // decides (cast.allows): no file, saved value or clock here can make a reserved look available.
+  function restoreCastSettings() {
+    if (!cast?.resume) return false;
+    const back = cast.resume(settings, cast.allows);
+    if (back === null) return false;                                   // still waiting for the website
+    if (back === false) { settings.castWanted = {}; return false; }    // nothing kept, or the host chose another look meanwhile
+    if (back.mask ? !L.maskStylesOffered().includes(back.maskStyle) : !L.isCharacter(back.character)) return false;
+    if (back.character !== undefined && !L.isCharacter(back.character)) delete back.character;
+    if (back.maskStyle !== undefined && !L.maskStylesOffered().includes(back.maskStyle)) delete back.maskStyle;
+    if (back.bg !== undefined && !L.BACKGROUNDS.includes(back.bg)) delete back.bg;
+    if (fitting) back.camMode = false;
+    Object.assign(settings, back, { castWanted: {} });
+    return true;
+  }
+  // For the desk: window.RVCastPause = { paused, wanted } and a 'rv-cast-pause' event on window (detail = the same
+  // object) whenever it changes. paused = Ryo is standing in and the look `wanted` returns by itself with the grant.
+  function castPauseSignal() {
+    const id = cast?.wantedId?.(settings.castWanted) || '';
+    const paused = !!id && cast.resume(settings, () => false) === null;
+    const was = window.RVCastPause;
+    if (was && was.paused === paused && was.wanted === (paused ? id : null)) return;
+    const now = window.RVCastPause = Object.freeze({ paused, wanted: paused ? id : null });
+    try { window.dispatchEvent(new CustomEvent('rv-cast-pause', { detail: now })); } catch (e) { /* the property still says it */ }
+  }
+  // SHOW SWITCH melanie3d (Dec 24: viewers were frightened by the 3D Melanie). Off = a show saved with her opens on Ryo
+  // with one short note, and she is not waited for. The server already keeps her out; this only tidies the desk.
+  function melanieRests() {
+    if (st.srv?.melanie3d !== false) return false;
+    const picked = settings.mask !== true && settings.character === 'cat07';
+    if (!picked && cast?.wantedId?.(settings.castWanted) !== 'cat07') return false;
+    if (picked) Object.assign(settings, cast?.park ? cast.park(settings).shown : { character: 'ryo' });
+    settings.castWanted = {}; st.castFallback = false;
+    window.RVMelanieNote = 'The 3D Melanie is resting. Ryo is on instead.';
+    save(); castPauseSignal();
+    window.dispatchEvent(new CustomEvent('rv-melanie-note'));
+    return true;
+  }
+  function clearHostRest() { if (window.RVMelanieNote) { window.RVMelanieNote = ''; window.dispatchEvent(new CustomEvent('rv-melanie-note')); } }
+  // The host picked a look themselves: the wanted one is forgotten and never comes back by itself.
+  function forgetCastWanted() { if (cast?.wantedId?.(settings.castWanted)) { settings.castWanted = {}; castPauseSignal(); } }
+  if (!applyCastSettings()) restoreCastSettings();
+  castPauseSignal();
+  // Echo Gorge rests: nobody is offered it, and a show saved with it opens The Foundry.
+  for (const k of ['bg', 'maskBg', 'hostWorld']) if (settings[k] === RESTED) settings[k] = 'foundry3d'; if (settings.castWanted?.bg === RESTED) settings.castWanted.bg = 'foundry3d';
   if (!L.BACKGROUNDS.includes(settings.bg)) settings.bg = 'preset:courtyard';
   settings.handsLine = settings.handsLine === true;
   if (!L.maskBgKnown(settings.maskBg)) settings.maskBg = 'black';
   if (!L.MASK_VISUALIZERS.includes(settings.maskViz)) settings.maskViz = '';
+  // HOST WORLDS: a Mask world / Visualizer / Journey visual behind a 3D or classic host (js/host28/host-world.js); '' = his own plate or venue
+  if (!L.hostWorldKnown(settings.hostWorld)) settings.hostWorld = settings.hostViz = settings.hostVisual = '';
+  if (!L.MASK_VISUALIZERS.includes(settings.hostViz)) settings.hostViz = '';
+  if (!L.MASK_VISUALS.includes(settings.hostVisual) || settings.hostViz) settings.hostVisual = '';
   if (!L.maskStylesOffered().includes(settings.maskStyle)) settings.maskStyle = 'classic';      // (V9 INTEGRATION: a style this build hides reads as classic)
   settings.maskCam = settings.maskCam === true && L.v9Shows('smartcam');      // V9 SMART CAMERA: off unless he switched it on
   if (!L.HYPE_STYLES.includes(settings.hypeStyle)) settings.hypeStyle = 'nebula';
+  if (!L.HYPE_BARS.includes(settings.hypeBar)) settings.hypeBar = 'auto';
   if (!L.faceTfOffered().includes(settings.faceTf)) settings.faceTf = L.faceTfOffered()[0]; settings.faceTfBeat = settings.faceTfBeat === true;      // V9 TRANSFORMS: an unknown or hidden one reads as the scan line
-  settings.camMode = settings.camMode === true; settings.camAlign = L.cleanCamAlign(settings.camAlign);      // V9 camera mode: whatever was saved, made valid
+  settings.camMode = !fitting && settings.camMode === true; settings.camAlign = L.cleanCamAlign(settings.camAlign);      // V9 camera mode: whatever was saved, made valid
   settings.cdVol = Number.isFinite(settings.cdVol) ? Math.min(1, Math.max(0, settings.cdVol)) : 0.6;      // COUNTDOWN MUSIC
   settings.msl = settings.msl !== false; settings.mslVol = Number.isFinite(settings.mslVol) ? Math.min(1, Math.max(0, settings.mslVol)) : 0.8;      // V9 GIFT MISSILES
   settings.v8 = L.cleanV8(settings.v8); settings.v8Keys = L.cleanKeys(settings.v8Keys);      // V8: whatever was saved, made valid
   settings.galaxy = L.cleanGalaxy(settings.galaxy);      // V9 GALAXY: whatever was saved, made valid
-  if (settings.handFxShow !== 1) { settings.handFx = true; settings.handFxShow = 1; }      // SHOW BUILD (Dec 11): the hand powers are ON by default (+2.0 ms median on helix3d, dropout tests pass); once only, so an Off he picks after this is kept
+  // Reopening the board never arms a saved gesture mode.
+  settings.handFx = false; settings.handFxShow = 1;
+  // SHOW 3.1 (perf2, Dec 19 playtest "the hand effects work on the dances but not when I move my hands"; owner: hand POWERS
+  // on by default, puppets off): the 3D hosts' tracked-hand effects need handFx + Flow or Fire, and every launch reset both
+  // to off (only Magic Auto re-armed them). On the 3.1 desk they start ON in Flow (the effect follows his tracked hands);
+  // Off / Flow / Fire still switch them, for this launch.
+  if (show31) { settings.handFx = true; settings.handFxKind = 'powers'; }
   settings.handFx = settings.handFx === true && L.v9Shows('handfx');      // V9 HANDS IN THE SHOW: the hand effect between his hands, on unless he switched it off
   settings.handFxKind = settings.handFxKind === 'particle' ? 'particle' : 'powers';      // DEC 9 HANDS v2: the hand powers by default, Particle Play the fallback
   const HANDS = { card: null, testN: 0, test: null };      // DEC 9 HANDS v2: the Hands card (js/v9/hands-card.js; its map is kept in its own store) and its last Test press
@@ -235,7 +357,23 @@
   const live = { on: false, mode: 'face', pick: 0, signShow: true, overlayShow: true }; // mode: the Mask as his face, or as a visualizer (not kept between starts); pick: see avatarMessage
   /** which of the three is picked ('ryo' | 'melanie' | 'mask') and where it sits */
   const who = () => (settings.mask ? 'mask' : settings.character);
-  const placeNow = () => (KILL.place ? L.PLACE_HOME : settings.place[who()]);
+  // Show the very same framing in the host's sliders and on the broadcast.
+  // The four hats and manes need different clearance at the same face
+  // size. Only the centered, untouched portrait gets a fitted default.
+  function fittedMask(name){
+    if(name==='hatter')return {zoom:.74,x:.026,y:-.027};
+    if(name==='conjure')return {zoom:.68,x:0,y:-.006};
+    if(name==='neoncat')return {zoom:.82,x:0,y:0};
+    if(name==='toxiccat')return {zoom:.92,x:0,y:0};
+    return null;
+  }
+  function placeNow(){
+    if(KILL.place)return L.PLACE_HOME;
+    const p=settings.place[who()];
+    if(settings.mask&&!settings.camMode&&p.zoom===1&&!p.x&&!p.y)
+      return fittedMask(settings.maskStyle)||p;
+    return p;
+  }
   const shuffleOn = () => settings.shuffle && !KILL.shuffle;
   // Fix round S2: the avatar page makes the small picture only while he is AT THE CARD: a press, a drag, a slider, the
   // wheel, the mouse moving over the picture, and five seconds after. With the window open and untouched none is made
@@ -244,6 +382,10 @@
   let cardAt = -1e9, cardTimer = null;
   const atCard = () => !KILL.place && document.visibilityState === 'visible' && performance.now() - cardAt < CARD_MS;
   function touchCard() {
+    // Opening a private portrait or switching hosts in Show also touches
+    // this card. Don't request five seconds of JPEGs for a covered card.
+    if (fitting && !settings.mask && !$('rvMonitor')?.open &&
+        !privateSurface($('stage')) && !privateSurface($('dkMon'))) return;
     const was = atCard();
     cardAt = performance.now();
     if (!was && adopted && panel.active) sendAvatar();                          // the picture is wanted from now
@@ -260,50 +402,215 @@
   // ------------------------------------------------------------------ the relay socket (the same messages control.html sends)
   let socket = null, retry = null, adopted = false;
   const send = (obj) => { if (socket && socket.readyState === 1) socket.send(JSON.stringify(obj)); };
-  const panel = { id: Math.random().toString(36).slice(2, 10), active: false, since: 0, otherAt: -1e9 };
+  const panel = { id: Math.random().toString(36).slice(2, 10), active: false, since: 0, otherAt: -1e9, turn: 0 };
   const announce = () => send({ t: 'panel', id: panel.id, since: panel.since });
   const avatarMessage = () => {
     const pl = placeNow();
     const hf = !settings.mask && L.validFace(settings.character, live.face);      // V9 DECK: a hero face he picked on the deck (none = 'auto', as before)
     const m = { t: 'avatar', on: live.on, character: settings.character, bg: settings.bg, face: hf || 'auto', faceHoldMs: (hf && live.faceHoldMs) || 0, mirror: settings.mirror, zoom: pl.zoom, offsetY: pl.y };
+    m.hypeBar = settings.hypeBar;
+    if (window.RVMagicAuto?.on === true) { m.magicAuto = true; m.magicLevel = window.RVMagicAuto.level; }      // SHOW 3.1 MAGIC AUTO: the master switch (js/v9/magic-auto.js)
+    Object.assign(m,window.RVColorDesk?.onAir?.()||{},window.RVTimerDesk?.onAir?.()||{},window.RVSceneDesk?.onAir?.(window.__vt)||{});
     if (pl.x) m.offsetX = pl.x;                           // V7: left-right (a message without it = the middle, as before)
     if (shuffleOn()) { m.shuffle = settings.shuffleAmount; if (live.pick) m.pick = live.pick; }   // pick: he chose a look himself while shuffle runs: shown at once
-    if (atCard()) m.pv = true;                            // the small picture: only while he is at the card (fix round S2), never all show
+    // The private full-screen Mask monitor borrows the same thumbnail on
+    // ordinary heartbeats. Opening it never sends a command or starts a tracker.
+    if (atCard() || window.RVMonitor?.mask?.wanted() || (m.on && window.RVLiveDesk?.wantsPicture?.())) m.pv = true;
     if (!settings.eyes) m.eyes = false;                   // eyes on camera (round 5): on unless switched off under More
     if (!settings.mask && !settings.maskSounds) m.sounds = false;   // gift sounds for the heroes' missiles: the same switch as the Mask's
     if (settings.faceTf !== L.faceTfOffered()[0]) m.faceTf = settings.faceTf;      // V9 TRANSFORMS: what a change of face plays (no field = the scan line)
     if (settings.faceTfBeat) m.faceTfBeat = true;      // ... and on the beat (no field = at once)
     if (settings.rollcall === false) m.rollcall = false;  // V9 ROLL CALL switched off on the deck: no board, no "Linked" toast (no field = on, as before)
+    if(show31&&m.on&&typeof window!=='undefined'){
+      const layout=window.RVPerformPads?.crowdLayout?.(window);
+      if(layout==='wide'||layout==='clear')m.mochiLayout=layout;
+      const mood=window.RVMochiMood?.choice?.(window);
+      if(mood)m.mochiMood=mood;                         // how much mischief the crowd makes (js/mochi/mochi-mood.js)
+    }
+    // Guest pickup uses only the current tracker. A fitting or a custom mapping
+    // owns its own gestures. Never arm hand powers for pickup.
+    if(show31&&m.on){
+      m.mochiPickup=settings.mochiPickup!==false && !handsSetupOpen() &&   // effects off or paused never hides the hand from the Mochis
+        (!settings.handFx||(!customHands&&settings.handFxKind==='powers'));
+      if(m.mochiPickup&&!settings.mask&&['cat07','hatter15','ryo','melanie'].includes(m.character)){
+        m.guestHands=true;m.hostHandMode='off';
+      }
+    }
+    // The two classic hosts can play with a guest without borrowing a full body rig.
+    if(m.on&&!settings.mask&&['cat07','hatter15','ryo','melanie'].includes(m.character)&&
+        settings.handFx&&settings.handFxKind==='powers'&&!customHands&&['flow','fire','space'].includes(handMode)){
+      m.guestHands=true;m.hostHandMode=handMode;
+    }
+    if(m.on&&!settings.mask&&['cat07','hatter15'].includes(m.character)){
+      const n=m.character==='cat07'?'07':'15';
+      m.hostProfile=window.VTShowTab?.hostSlot?.()||1;
+      m.hostRest=st.srv?.mask?.rest||0;
+      if(settings['burst'+n]===true)m['burst'+n]=true;
+      if(settings['fullBody'+n]===true){
+        m.fullBody=true;
+        m.posture=window.VTShowTab?.posture?.(n)||'auto';
+      }
+      if(settings['glasses'+n]===false)m.glasses=false;
+      if(n==='07'&&settings.bag07===true)m.bag=true;
+      if(n==='15'&&settings.cardigan15===false)m.cardigan=false;
+      if(settings['signature'+n]===false)m.signature=false;
+      if(settings['expressionStage'+n]===true)m.expressionStage=true;
+      if(['clear','big'].includes(settings['speechSize'+n]))m.speechSize=settings['speechSize'+n];
+      if(settings['smileSoft'+n]===true)m.stageSmile='soft';
+      if(fitting){
+        const framing=settings['framing'+n];
+        m.hostFraming=['talk','dance'].includes(framing)?framing:'auto';
+        m.expressionRange=m.expressionStage?(settings['expressionBold'+n]?'bold':'stage'):'natural';
+        if(window.RVLiveDesk?.checkingFace?.())m.fitExpressions=true;
+      }
+      if(m.fullBody||m.guestHands){
+        const stats=tstate()?.stats;
+        if(stats?.phone?.live && stats.lowerBody?.paired && stats.lowerBody.desktop)m.desktopPose=true;
+      }
+    }
+    if (!settings.mask && L.hostWorldKnown(settings.hostWorld)) {      // HOST WORLDS: the world is the layer behind the host, so the host's own plate is clear
+      m.bg = 'transparent'; m.hostWorld = settings.hostWorld;
+      if (settings.hostViz) m.hostViz = settings.hostViz; else if (settings.hostVisual) m.hostVisual = settings.hostVisual;
+    }
+    if (!settings.mask && !KILL.v8) m.hostV8 = { ...settings.v8 };      // HOST BOSS (js/host28/host-boss.js): the fight's switches for a 3D or classic host
     if (settings.mask) {                                  // the Mask instead of a hero: its mode, background, gift sounds, and the stamps of its two files
       const sm = st.srv && st.srv.mask;
       Object.assign(m, { mask: true, maskMode: live.mode, maskBg: settings.maskBg, maskSounds: settings.maskSounds, maskViz: settings.maskViz, maskGifts: sm ? sm.gifts : 0, maskRest: sm ? sm.rest : 0 });
       if (settings.maskStyle !== 'classic') m.maskStyle = settings.maskStyle;      // V9: a style on top of the Mask (no field = the classic Mask)
       if (settings.maskCam) m.maskCam = 'smart';         // V9 SMART CAMERA: the camera that cuts with the music (no field = the Mask's own camera)
       if (settings.hypeStyle !== 'nebula') m.hypeStyle = settings.hypeStyle;       // V9 HYPE: the ranks' look (no field = Aura to Nebula)
-      if (settings.camMode) { m.camMode = true; if (L.camAlignSet(settings.camAlign)) m.camAlign = L.cleanCamAlign(settings.camAlign); if (live.camShow) m.camShow = live.camShow; }      // V9 CAMERA MODE (no field = the Mask as before)
+      if (settings.camMode) { m.camMode = true; if (L.camAlignSet(settings.camAlign)) m.camAlign = L.cleanCamAlign(settings.camAlign); if (live.camShow) m.camShow = live.camShow; Object.assign(m, window.RVCameraDesk?.onAir?.()); }      // V9 CAMERA MODE (no field = the Mask as before)
+      if (settings.eyeColor && settings.eyeColor !== 'natural' && (settings.camMode || ['static', 'spiral'].includes(settings.eyeColor))) m.eyeColor = settings.eyeColor;      // FACE CAM EYE COLOR (js/host28/face-desk.js; no field = his own eyes)
       if (settings.maskColour && !KILL.colour) { m.maskColour = settings.maskColour; if (!settings.maskColourMusic) m.maskColourMusic = false; }
       if (!KILL.v8) m.v8 = { ...settings.v8 };            // V8: the puppet show's switches (no field = the avatar page draws the V7 Mask)
       if (L.v9Shows('galaxy')) m.galaxy = { ...settings.galaxy };      // V9 GALAXY: the Galaxy card (nothing of it is drawn until his key calls it up)
       if (settings.handFx) {                             // V9 HANDS IN THE SHOW: the hand effect between his hands (no field = off, as before)
         m.handFx = true;
         if (settings.handFxKind === 'particle') m.handFxKind = 'particle';      // DEC 9 HANDS v2: the fallback (no field = the hand powers)
-        else if (HANDS.card) { m.handPowers = HANDS.card.map(); if (HANDS.test) m.handTest = { ...HANDS.test }; }      // the Hands card's map, its last Test press
+        else if (HANDS.card || (show31 && !customHands && ['fire','flow','space'].includes(handMode))) { m.handPowers = {...(HANDS.card?.map?.()||{}), mode:handMode, performance:handMode === 'fire' && !customHands, rave:false, glove:'crimson', gloveDrop:false}; if (HANDS.test) m.handTest = { ...HANDS.test }; }      // the Hands card's map, its last Test press
       }
-      if (EXT) EXT.fields(m, settings, live);             // V9: the show sign and the live overlay (no field = neither is on)
       if (window.VTShowTab) window.VTShowTab.fields(m);      // SHOW TAB (js/v9/show-tab.js): its extras' switches (Crowd powers); off = no field
+      if (m.magicAuto && !settings.camMode && !MAGIC.faceMovesOff) m.faceMoves = true;      // SHOW 3.1 MAGIC AUTO: the Mask's face moves (wink, brows, smile, puff, tongue, NOPE / APPROVED) are armed
       if (window.VTCamHandsCard) window.VTCamHandsCard.fields(m);      // DEC 9 CAMERA HANDS (js/v9/camhands-card.js): the five switches, only in camera mode and only while one is on
       if (window.VTFaceCamCard) window.VTFaceCamCard.fields(m);      // DEC 11 FACE CAM (js/v9/facecam-card.js): his face gestures on his real camera, only in camera mode and only while it is on
       if (window.VTJourneyCard) window.VTJourneyCard.fields(m);      // >>> V9 JOURNEY (js/v9-journey-deck.js): what he pressed on the Journey pads (never pressed = no field) <<<
     }
-    return m;
+    if (EXT) EXT.fields(m, settings, live);                // One local sign across all hosts, web overlay only with the Mask.
+    const measuring=window.VTShowTab?.fitting?.()===true;
+    if(measuring||window.VTShowTab?.rehearsing?.()){
+      m.fitHands=true;
+      if(show31){m.mochiPickup=false;if(m.hostHandMode==='off'){delete m.guestHands;delete m.hostHandMode;}}
+    }
+    if(fitting&&window.RVPhoneFit?.wantsWrists?.())m.fitWrists=true;
+    // Latch the selected hand camera for this measurement. Never fill in
+    // missing desktop palms with a phone sample halfway through a hold.
+    if(!measuring)st.fitDesktopAt=undefined;
+    else if(st.fitDesktopAt===undefined)st.fitDesktopAt=window.RVHostCheck?.desktopHands?.()
+      ? performance.timeOrigin+performance.now() : 0;
+    if(st.fitDesktopAt)m.fitDesktopAt=st.fitDesktopAt;
+    // Private camera check only. Ask the existing pose worker for floor
+    // evidence, even before the portrait is on. No hands or effects are armed.
+    if(fitting&&!m.on&&(window.RVHostCheck?.active?.()||window.RVFitGuide?.floor?.())&&
+       (window.RVHostCheck.desktopHands?.()||window.RVHostCheck.phoneBody?.())){
+      const n=m.character==='cat07'?'07':'15';
+      if(settings['fullBody'+n]===true){
+        m.posture=window.VTShowTab?.posture?.(n)||'auto';
+        if(m.posture!=='seated')m.fitFloor=true;
+      }
+    }
+    window.RVCardDesk?.fields(m);
+    window.RVReviewBoard?.fields(m);
+    if(show31&&m.on&&!m.fitHands&&!m.fitFloor&&!m.fitWrists&&!m.fitExpressions&&
+       handHeld===null&&!handsSetupOpen()&&settings.handFx&&settings.handFxKind==='powers'&&
+       !customHands&&['flow','fire','space'].includes(handMode)&&
+       (m.mask?m.handFx&&m.handPowers?.mode===handMode:m.guestHands&&m.hostHandMode===handMode)){
+      m.drawSpells=true;
+      window.RVSpellDesk?.fields?.(m);
+    }
+    return cast?.safe(m) || m;
   };
-  const sendAvatar = () => send(avatarMessage());
+  // Camera and four distinct masks share the old 'mask' placement key.
+  // Invalidate both the cached image and outstanding decoders on a cut.
+  function deskSelection(){
+    if(!fitting || !show31)return '';
+    const key=!live.on?'off':!settings.mask?who():settings.camMode?'camera':'mask:'+ (settings.maskStyle||'classic');
+    const now=Date.now();
+    if(st.deskKey!==key || now<st.deskSince || now<st.deskDraw){
+      st.deskKey=key; st.deskSince=now; st.deskDraw=0; st.deskVerified=null; st.ackFps=0;
+      st.pvDecoded=st.pvCount||0;
+      st.pvImg=st.pvWho=null; st.pvAt=st.ackAt=-1e9;
+    }
+    return key;
+  }
+  // Private desk indicators only. Keep the raw status for diagnostics, but
+  // never let a later heartbeat borrow an earlier picture's verification.
+  // The Hands label only. The phone now and then sends one reading without a hand although it is there. The label keeps
+  // the last count for a moment and counts each dropout for the show log. Magic and grabbing never read this.
+  function handHold(){
+    const KEEP=900;let kept=0,seenAt=-Infinity,out=false,brief=0,long=0;
+    return {
+      show(n,now){
+        if(!Number.isInteger(n)){kept=0;out=false;return 0;}
+        if(n>=kept){if(out&&n>0)brief++;out=false;kept=n;seenAt=now;return n;}
+        out=true;if(now-seenAt<KEEP)return kept;
+        long++;out=false;kept=n;seenAt=now;return n;
+      },
+      report:()=>({brief,long}),
+    };
+  }
+  const handLabel=handHold();
+  const handsShown=n=>handLabel.show(n,performance.now());
+  function handDrops(){
+    const p=T()?.stats?.phone,num=x=>Number.isFinite(x)?Math.round(x*10)/10:null;
+    return {...handLabel.report(),phone:!!p?.live,handsPerSec:num(p?.handFps),facesPerSec:num(p?.faceFps),
+      phoneSaver:p?.saver===true,phoneHeat:num(p?.heatLevel)};
+  }
+  function deskTracking(ack,stats) {
+    if(!show31||!fitting)return null;
+    const now=performance.now(),age=now-st.ackAt,elapsed=Date.now()-st.deskDraw;
+    const key=!settings.mask?who():settings.camMode?'camera':'mask:'+(settings.maskStyle||'classic');
+    const ready=!!(live.on&&st.relay&&ack&&ack===st.deskVerified&&key===st.deskKey&&
+      age>=0&&age<2400&&elapsed>=0&&elapsed<2400);
+    const lag=performance.timeOrigin+now-stats?.now;
+    const fresh=!!(stats?.relay!==false&&lag>=-2&&lag<1400&&stats.lastFrameAgo>=0&&
+      stats.lastFrameAgo+lag<(stats.phone?.live?1100:1420));
+    // A stationary expression is valid. A mask rendering an idle pose
+    // without new face measurements is still a picture, but isn't tracking.
+    const current=ready&&fresh&&age<1400&&elapsed<1400;
+    const face=!!(current&&stats.faceFound&&(!settings.mask||
+      (settings.camMode?ack.cameraFx?.tracking===true:ack.faceHz>0)));
+    const hands=current&&Number.isInteger(ack.trackedHands)?ack.trackedHands:0;
+    return {ready,fresh,current,face,hands};
+  }
+  const sendAvatar = () => {
+    if (!panel.active) return;   // a delayed picker or drag callback may outlive its board's turn
+    deskSelection();
+    const m=avatarMessage();
+    // The overlay's H shortcut can change the automatic source without a full panel render.
+    renderHypeBar();
+    // The embedded tracker has no separate body switch. A stored face-only
+    // setting must not silently disable an explicitly requested fit or pose.
+    // Physical tracking is a part of these two rigs. Flow and Fire arm
+    // powers independently. Off still lets the host wave and point.
+    // The hand-effects switch silences gestures. All four actors still follow real hands.
+    const fittedHands=m.on&&!m.mask&&['cat07','hatter15','ryo','melanie'].includes(m.character);
+    T()?.requestPose?.(!!fittedHands || L.wantsMaskHands?.(m)===true || m.fitHands===true || m.fitFloor===true || m.fitWrists===true || !!(m.on&&(m.fullBody||m.guestHands||m.handFx||m.mochiPickup)));
+    send(m);
+  };
+  function cueDance(cue,nonce,at) {
+    if (!panel.active || !adopted || !live.on || settings.mask || socket?.readyState!==1 ||
+        !['cat07','hatter15'].includes(settings.character) || socket.bufferedAmount>65536) return false;
+    try { send({t:'host-dance',character:settings.character,cue,nonce,at}); return true; }
+    catch { return false; }
+  }
   const sendHands = () => send({ t: 'hands-line', on: settings.handsLine });
   function claim() {
     if (panel.active) return;
-    panel.active = true; panel.since = Date.now();
+    panel.active = true; panel.since = Date.now(); panel.turn++;
+    window.RVTimerDesk?.control?.(true);
     announce();
     if (adopted) { sendAvatar(); sendHands(); }
+    if (st.relay) poll();
     render();
   }
   function onPanel(m) {
@@ -311,33 +618,88 @@
     if (m.hello) { if (panel.active) announce(); return; }
     panel.otherAt = performance.now();
     const since = Number(m.since) || 0;
-    if (panel.active && (since > panel.since || (since === panel.since && String(m.id) > panel.id))) { panel.active = false; render(); }
+    if (panel.active && (since > panel.since || (since === panel.since && String(m.id) > panel.id))) {
+      panel.active = false; panel.turn++;
+      window.RVTimerDesk?.control?.(false);
+      render();
+    }
     else if (panel.active) announce();
   }
   function connect() {
     retry = null;
-    try { socket = new WebSocket('ws://' + location.host + '/ws'); } catch (e) { socket = null; retry = setTimeout(connect, 1500); return; }
+    try { socket = new WebSocket('ws://' + location.host + '/ws?hostBoard=1'); } catch (e) { socket = null; cast?.drop(); retry = setTimeout(connect, 1500); return; }
     socket.onopen = () => {
       st.relay = true; adopted = false;
-      const mine = socket;
+      const mine = socket, helloAt = performance.now();
       send({ t: 'panel', id: panel.id, hello: true });
-      setTimeout(() => {                                   // this page is the one in charge (the v2 control page only follows)
+      setTimeout(() => {                                   // Leave an answering board in charge until the host acts here.
         if (socket !== mine) return;
         adopted = true;
-        if (panel.active) { announce(); sendAvatar(); sendHands(); } else claim();
+        if (panel.active) { announce(); sendAvatar(); sendHands(); }
+        else if (panel.otherAt < helloAt) claim();
+        else render();
       }, 350);
     };
     socket.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch (err) { return; }
       if (!m || typeof m !== 'object') return;
+      if (m.t === 'cast-session') { cast?.accept(m); return; }
+      if(m.t==='v8-show'||m.t==='mask-event')window.RVReviewBoard?.observe(m);
+      if(m.t==='v8-show'||m.t==='mask-event')window.RVGradingDesk?.observe?.(m);   // 19 Dec: the desk's HYPE meter
+      if (m.t === 'v8-hands') {
+        if(st.fitDesktopAt||m.fitDesktopAt){
+          const age=performance.timeOrigin+performance.now()-m.at;
+          if(!st.fitDesktopAt||m.fitDesktopAt!==st.fitDesktopAt||!window.RVHostCheck?.desktopHands?.()||
+            !Number.isFinite(m.at)||m.at<st.fitDesktopAt||age< -1||age>340)return;
+        }
+        window.VTShowTab?.handSample?.(m); return;
+      }
+      if (m.t === 'camera-menu') { window.VTShowTab?.cameraMenu?.(m); return; }
       if (m.t === 'avatar-ack') {
+        if (m.mask?.rv27||m.rv27) window.rv27Report?.accept(m.mask?.rv27||m.rv27);
         // with the Mask chosen only an answer about the Mask counts (and the other way round)
-        if (settings.mask ? !!(m.mask && m.mask.drawn) : !m.mask) st.ackAt = performance.now();   // the Mask: only once it is really on screen
-        if (Number.isFinite(m.fps)) st.ackFps = m.fps;      // V9 DECK: the avatar page's frames a second (the deck's status bar)
+        const native=!settings.mask&&['cat07','hatter15'].includes(settings.character);
+        const current=settings.mask?!!m.mask:!m.mask&&m.character===settings.character;
+        if(settings.mask&&m.mask?.stageLook&&live.on&&m.mask.stageLook!==(settings.camMode?'camera':'mask:'+(settings.maskStyle||'classic')))return;
+        if(!current)return;
+        const presenting=show31&&fitting&&settings.mask&&!settings.camMode&&m.mask?.prepare?.presenting===true&&
+          m.mask.prepare.step==='live'&&m.mask.stageLook==='mask:'+(settings.maskStyle||'classic');
+        const drawn=settings.mask?m.mask.ok!==false&&!!m.mask.cam?.on===!!settings.camMode&&m.mask.drawn&&(!m.mask.prepare||m.mask.prepare.moving||presenting):
+          native?m.ready===true&&m.hostModel==='ready':m.ready!==false;
+        const desk=deskSelection(), exposure=m.deskFrameAt;
+        const frameOK=()=>!desk || (desk===deskSelection() && live.on && m.on && drawn &&
+          Number.isFinite(exposure) && exposure>0 && exposure>=st.deskSince && exposure>=st.deskDraw &&
+          exposure<=Date.now() && Date.now()-exposure<2600);
+        const verified=frameOK();
+        if(desk) {
+          st.deskVerified=verified?(m.mask||m):null;
+          // A rejected thumbnail cannot rewrite the last measured FPS.
+          if(!verified&&!m.pv)st.ackAt=-1e9;
+        }
+        const pictureTime=()=>performance.now()-(desk?Date.now()-exposure:0);
+        window.RVTimerDesk?.picture(m,drawn&&live.on&&verified);
+        if(m.on&&live.on&&drawn&&verified){st.ackAt=pictureTime();if(desk)st.deskDraw=exposure;}
+        else if(native)st.ackAt=-1e9;
+        // TRACK GUARD: the avatar page's tracking health, on the desk page too (window.RVTrackHealth + 'rv-track-health')
+        if (m.track && typeof m.track === 'object') { const o = window.RVTrackHealth, n = m.track; window.RVTrackHealth = n; if (!o || o.face !== n.face || o.hands !== n.hands || o.body !== n.body || o.feed !== n.feed || o.reconnecting !== n.reconnecting) { try { window.dispatchEvent(new CustomEvent('rv-track-health', { detail: n })); } catch (e) { /* no listener */ } } }
+        if ((!desk || verified) && Number.isFinite(m.fps)) st.ackFps = m.fps;      // V9 DECK: the avatar page's frames a second (the deck's status bar)
         if (m.mask && typeof m.mask === 'object') { st.maskAck = m.mask; st.maskAckAt = performance.now(); mslReconcile(); try { songNextRelay(); } catch (e) { /* the next answer */ } }      // (V9 GIFT MISSILES: the page's switch and volume made his again when they differ)
-        else { st.heroAck = m; st.heroAckAt = performance.now(); }
+        else { st.heroAck = m; st.heroAckAt = performance.now(); mslReconcile(); if(window.__vt)window.RVDancePads?.paint(window.__vt); }
         // V7: the small picture of what OBS shows (a tiny JPEG made by the avatar page on this PC)
-        if (typeof m.pv === 'string' && m.pv.length < 80000 && m.pv.startsWith('data:image/jpeg;base64,')) { const im = new Image(), of = who(); st.pvCount = (st.pvCount || 0) + 1; im.onload = () => { st.pvImg = im; st.pvAt = performance.now(); st.pvWho = of; }; im.src = m.pv; }
+        if (verified && (!native||drawn) && typeof m.pv === 'string' && m.pv.length < 80000 && m.pv.startsWith('data:image/jpeg;base64,')) {
+          const im=new Image(), of=who(), seq=st.pvCount=(st.pvCount||0)+1;
+          // Only a newly drawn Mask frame can enter the private monitor.
+          // The same 'mask' character key is also used by Camera mode.
+          const frame=settings.mask && !settings.camMode && !m.mask.cam?.on && m.ready===true && m.on && drawn &&
+            {at:m.at, style:m.mask.styleStats?.style, bg:m.mask.bg, mode:m.mask.mode};
+          im.onload=()=>{
+            if(who()!==of || seq<=(st.pvDecoded||0) || !frameOK())return;
+            st.pvDecoded=seq; st.pvImg=im; st.pvAt=pictureTime(); st.pvWho=of;st.pvDesk=desk;
+            if(fitting)window.RVLiveDesk?.picture?.();
+            if(frame && !settings.camMode)window.RVMonitor?.mask?.picture(im,seq,frame);
+          };
+          im.src=m.pv;
+        }
       }
       else if (m.t === 'panel') onPanel(m);
       else if (m.t === 'avatar') {
@@ -348,38 +710,53 @@
         // e.g. its window restarted): it is taken over whole, so an ON stays ON. Later: the v2 control page in charge,
         // or the server switching OFF.
         if (!adopted || !panel.active) {
-          settings.character = a.character; settings.bg = a.bg; settings.mirror = a.mirror; settings.eyes = a.eyes !== false;
+          settings.character = a.character; if (!a.hostWorld) settings.bg = a.bg; if (!a.mask) { settings.hostWorld = a.hostWorld || ''; settings.hostViz = a.hostViz || ''; settings.hostVisual = a.hostVisual || ''; } if(!fitting){settings.mirror = a.mirror;settings.eyes = a.eyes !== false;}
           settings.faceTf = a.faceTf || L.faceTfOffered()[0]; settings.faceTfBeat = a.faceTfBeat === true;      // V9 TRANSFORMS
           settings.mask = a.mask === true;
+          if (a.hypeBar) settings.hypeBar = a.hypeBar; // older controls omit this preference
           if (!KILL.place) settings.place[who()] = L.cleanPlace({ zoom: a.zoom, x: a.offsetX || 0, y: a.offsetY }, settings.mask ? 'mask' : 'hero');   // (?place=0 never saves "home" over his place)
           settings.shuffle = !!a.shuffle; if (a.shuffle) settings.shuffleAmount = a.shuffle;
           if (a.mask && a.v8) settings.v8 = L.cleanV8(a.v8);
-          if (a.mask && EXT) EXT.adopt(a, live);            // V9: a sign he had hidden stays hidden
-          if (a.mask) { settings.maskBg = a.maskBg; settings.maskSounds = a.maskSounds; settings.maskViz = a.maskViz; settings.maskStyle = a.maskStyle || 'classic'; settings.maskCam = a.maskCam === 'smart'; settings.camMode = a.camMode === true; if (a.camAlign) settings.camAlign = L.cleanCamAlign(a.camAlign); settings.hypeStyle = a.hypeStyle || 'nebula'; live.mode = a.maskMode; settings.maskColour = a.maskColour || ''; settings.maskColourMusic = a.maskColourMusic !== false; }
+          if (EXT) EXT.adopt(a, live);                      // a sign the host hid stays hidden after a reload
+          if (a.mask) { settings.maskBg = a.maskBg; settings.maskSounds = a.maskSounds; settings.maskViz = a.maskViz; settings.maskStyle = a.maskStyle || 'classic'; settings.maskCam = a.maskCam === 'smart'; settings.camMode = a.camMode === true; if (settings.camMode) settings.eyeColor = a.eyeColor || 'natural'; if (a.camAlign) settings.camAlign = L.cleanCamAlign(a.camAlign); settings.hypeStyle = a.hypeStyle || 'nebula'; live.mode = a.maskMode; settings.maskColour = a.maskColour || ''; settings.maskColourMusic = a.maskColourMusic !== false; }
           save();
         }
         render();
       } else if (m.t === 'hands-line' && !panel.active) { settings.handsLine = m.on === true; save(); render(); }
       else if (EXT) EXT.message(m);                         // V9: LIVE Link's keys for the show sign and the live overlay
     };
-    socket.onclose = () => { st.relay = false; socket = null; if (!retry) retry = setTimeout(connect, 1000); };
+    socket.onclose = () => {
+      st.relay = false;
+      if(show31&&fitting){st.deskVerified=null;st.deskKey='';st.ackAt=-1e9;st.ackFps=0;}
+      socket = null; cast?.drop(); window.RVTimerDesk?.lost(); if (!retry) retry = setTimeout(connect, 1000);
+    };
     socket.onerror = () => { try { socket && socket.close(); } catch (e) { /* closing */ } };
   }
 
   // ------------------------------------------------------------------ actions
-  function setOn(on) { claim(); live.on = !!on; if (live.on) touchCard(); sendAvatar(); render(); }   // (ON: a fresh small picture for a few seconds)
+  function setOn(on) { claim(); if (!!on !== live.on) st.ackAt = -1e9; live.on = !!on; if (live.on) touchCard(); sendAvatar(); render(); }   // (ON: a fresh small picture for a few seconds)
   function setCharacter(id) {
-    if (id === 'mask') { claim(); settings.mask = true; live.mode = 'face'; save(); touchCard(); sendAvatar(); render(); loadGifts(); return; }
+    if (id === 'mask' || L.isCharacter(id)) clearHostRest();
+    if (id === 'mask' || (L.isCharacter(id) && id !== 'ryo')) st.castFallback = false;
+    if (id === 'mask' || L.isCharacter(id)) forgetCastWanted();
+    if ((id==='mask'||L.isCharacter(id)) && id!==who()) {
+      st.ackAt=st.heroAckAt=st.maskAckAt=-1e9;
+      st.heroAck=st.maskAck=null;
+    }
+    if (id === 'mask') { claim(); settings.mask = true; leaveFaceCam(); live.mode = 'face'; save(); touchCard(); sendAvatar(); render(); loadGifts(); return; }
     if (!L.isCharacter(id)) return;
-    claim(); settings.character = id; settings.mask = false; save(); touchCard(); sendAvatar(); render();
+    claim(); settings.character = id; settings.mask = false; settings.camMode = false; save(); touchCard(); sendAvatar(); render();
   }
   // ------------------------------------------------------------------ the Mask: Visualizer / Face, background, sounds, the test buttons, the gift list
   // (V7: `picked()` = while shuffle runs, a look he chooses himself is shown at once; shuffle goes on from there)
   const picked = () => { if (shuffleOn()) { live.pick++; st.pickAt = performance.now(); } };
   function setMode(mode) { if (!settings.mask) return; claim(); live.mode = mode === 'visualizer' ? 'visualizer' : 'face'; picked(); sendAvatar(); render(); }
-  function setMaskBg(bg) { if (!L.maskBgKnown(bg)) return; claim(); settings.maskBg = bg; picked(); save(); sendAvatar(); render(); }
+  function setMaskBg(bg) { if (bg === RESTED) bg = 'foundry3d'; if (!L.maskBgKnown(bg)) return; claim(); settings.maskBg = bg; picked(); save(); sendAvatar(); render(); }
   /** V9: the Mask's style (Classic, Reactiv Core ...). The avatar page transforms into it; it is his own pick and shuffle never changes it. */
-  function setMaskStyle(s) { if (!L.maskStylesOffered().includes(s)) return; claim(); settings.maskStyle = s; save(); sendAvatar(); render(); }
+  function setMaskStyle(s) { if (!L.maskStylesOffered().includes(s)) return; forgetCastWanted(); claim(); settings.maskStyle = s; leaveFaceCam(); if (live.mode === 'visualizer') { live.mode = 'face'; st.ackAt = st.maskAckAt = -1e9; st.maskAck = null; picked(); } save(); sendAvatar(); render(); }
+  // SHOW 3.1 FACECAM FIX (12-19 playtest): camera mode is saved and survived a Mask / Mad Hatter pick, so a picked Mask stayed
+  // see-through (Face Cam) and never drew or tracked his face. Picking the Mask or a Mask look = the Mask. FACE CAM turns it on again.
+  function leaveFaceCam() { if (settings.camMode) { settings.camMode = false; st.ackAt = -1e9; } }
   let stylesShown = false;
   function renderMaskStyles() {
     const box = $('maskStyles'); if (!box) return;
@@ -424,6 +801,49 @@
     for (const b of box.children) b.classList.toggle('sel', b.dataset.tf === settings.faceTf);
     const sw = $('faceTfBeat'); if (sw) sw.classList.toggle('sel', settings.faceTfBeat);
   }
+  // One choice follows the host through camera and character changes. Never alter their URL or OBS sources.
+  const hypeBarControls = new Set();
+  function bindHypeBar(select) {
+    if (!select || hypeBarControls.has(select)) return;
+    hypeBarControls.add(select);
+    select.addEventListener('change', () => {
+      const choice = select.value;
+      if (!L.HYPE_BARS.includes(choice) || settings.hypeBar === choice) return;
+      claim(); settings.hypeBar = choice; save(); sendAvatar();
+    });
+    renderHypeBar();
+  }
+  function renderHypeBar() {
+    const mode = settings.hypeBar;
+    const configured = !!(EXT && settings.overlay.url);
+    const web = configured && settings.mask && settings.overlay.on && live.overlayShow !== false;
+    const source = mode === 'external' ? 'Your OBS bar' : mode === 'auto' && web ? 'Web overlay' : 'Highlights';
+    const labels = { auto: web ? 'Auto · Web overlay' : 'Auto · Song highlights', external: 'Use my OBS bar', stage: 'Built-in highlights' };
+    const hint = (mode === 'external' ? 'The built-in bar is off. Keep your own bar visible in OBS.'
+      : mode === 'stage' ? 'Hype pops up at key moments, then fades. Check that your web overlay has no bar of its own.'
+      : web ? 'Auto leaves room for your web overlay. If the page has no bar, choose Built-in highlights.'
+      : 'Hype appears at key moments and fades between them. If OBS has its own bar, choose Use my OBS bar.')
+      + ' Your sign video is separate.';
+    for (const select of hypeBarControls) {
+      // Leave the menu alone during heartbeats, including while the host is choosing.
+      const key = labels.auto + (configured || mode === 'stage' ? '+stage' : '');
+      if (select.dataset.sources !== key) {
+        select.dataset.sources = key;
+        select.replaceChildren();
+        for (const id of L.HYPE_BARS) {
+          if (id === 'stage' && !configured && mode !== 'stage') continue;
+          const option = document.createElement('option');
+          option.value = id; option.textContent = labels[id]; select.appendChild(option);
+        }
+      }
+      if (select.value !== mode) select.value = mode;
+      const note = $(select.id+'Hint');
+      if (note && note.textContent !== hint) note.textContent = hint;
+    }
+    const badge = $('rvHypeBarSource');
+    if (badge && badge.textContent !== source) badge.textContent = source;
+  }
+  bindHypeBar($('hypeBar'));
   /** V9 HYPE: the look of the hype-bar ranks (Aura to Nebula is the show's own; Classic = the old ladder). His own pick; shuffle never changes it. */
   function setHypeStyle(s) { if (!L.HYPE_STYLES.includes(s)) return; claim(); settings.hypeStyle = s; hypeSentAt = performance.now(); save(); sendAvatar(); render(); }
   let hypeShown = false, hypeSentAt = performance.now();      // (hypeSentAt: an answer of the avatar page from before the pick could reach it is not believed)
@@ -447,9 +867,9 @@
   }
   // ------------------------------------------------------------------ V9 CAMERA MODE (V9-PHASE2-SHOW.md item 1)
   // One switch: the Mask's face and background fade away, his real camera shows, and gifts / taps / chat / missiles land on
-  // his real face. Align = a thin outline on his tracked face for 8 s (on stream, so he can compare it with his camera);
-  // the move / size / flip buttons shift where the effects sit and show the outline again. All of it is remembered.
-  function setCamMode(on) { claim(); settings.camMode = !!on; save(); sendAvatar(); render(); }
+  // Align temporarily displays registration marks on stream. The move,
+  // size and flip buttons show the marks again and save the placement.
+  function setCamMode(on) { claim(); if(settings.camMode!==!!on)st.ackAt=-1e9; settings.camMode = !!on; save(); sendAvatar(); render(); }
   function camAlignDo(what) {
     const a = L.cleanCamAlign(settings.camAlign), step = 0.005;
     if (what === 'left') a.dx -= step; else if (what === 'right') a.dx += step; else if (what === 'up') a.dy -= step; else if (what === 'down') a.dy += step;
@@ -474,7 +894,7 @@
   function setPlace(p, quiet) {
     if (KILL.place) return;
     claim();
-    settings.place[who()] = L.cleanPlace({ ...settings.place[who()], ...p }, settings.mask ? 'mask' : 'hero');
+    settings.place[who()] = L.cleanPlace({ ...placeNow(), ...p }, settings.mask ? 'mask' : 'hero');
     touchCard();
     save();
     const now = performance.now();
@@ -494,7 +914,7 @@
   /** what shows right now: while shuffle runs the avatar page says so (it changes the look by itself), else his own picks */
   function shown() {
     const fresh = (at) => performance.now() - (at || -1e9) < 3500, held = performance.now() - (st.pickAt || -1e9) < 1500;   // right after his own pick: his pick
-    const out = { mode: live.mode, maskBg: settings.maskBg, viz: settings.maskViz, bg: settings.bg, bpm: 0, running: false };
+    const out = { mode: live.mode, maskBg: settings.maskBg, viz: settings.maskViz, bg: settings.bg, hostWorld: settings.mask ? '' : settings.hostWorld, hostViz: settings.mask ? '' : settings.hostViz, hostVisual: settings.mask ? '' : settings.hostVisual, bpm: 0, running: false };
     if (!shuffleOn() || !live.on) return out;
     if (settings.mask) { const k = st.maskAck; if (k && k.shuffle && fresh(st.maskAckAt)) { out.running = true; out.bpm = k.bpm || 0; if (k.look && !held) { out.mode = k.look.mode === 'visualizer' ? 'visualizer' : 'face'; if (L.maskBgKnown(k.look.bg)) out.maskBg = k.look.bg; if (L.MASK_VISUALIZERS.includes(k.look.viz)) out.viz = k.look.viz; } } }
     else { const k = st.heroAck; if (k && k.shuffle && fresh(st.heroAckAt)) { out.running = true; out.bpm = k.bpm || 0; if (k.look && !held && L.BACKGROUNDS.includes(k.look.bg)) out.bg = k.look.bg; } }
@@ -505,15 +925,12 @@
   // (stats().backgrounds, by the avatar page in OBS), that one. Only names this page knows how to send are shown.
   let bgsShown = '';
   function renderMaskBgs() {
-    // DEC 11 rehearsal: Night Drive 3D's models (mask/v9/worlds3d/drive3d/kit.glb, car.glb) are not in the build (no copy on this
-    // PC), so it draws a plainer city built in code: not offered on the row for Saturday. Pick-only: the world itself stays, a saved
-    // pick of it still shows, and emptying this list brings it back.
-    const PICK_HIDE = ['drive3d'];
+    // Night Drive is available as a manual pick with the restored city kit.
     const told = st.maskAck && Array.isArray(st.maskAck.bgs) ? st.maskAck.bgs.filter((n) => L.maskBgKnown(n)) : null;
     const list = told && told.length ? told : bgsShown ? bgsShown.split('|') : L.MASK_BACKGROUNDS.slice(), box = $('maskBgs');
     if (!(told && told.length) && !bgsShown) list.push(...L.MASK_WORLDS);      // (V9 BACKGROUNDS: before the Mask has told its own list, the newer ones too)
-    for (const n of PICK_HIDE) { const i = list.indexOf(n); if (i >= 0 && n !== settings.maskBg) list.splice(i, 1); }      // (DEC 11 rehearsal: not offered for Saturday)
     if (!list.includes(settings.maskBg) && L.maskBgKnown(settings.maskBg)) list.push(settings.maskBg);      // his saved pick is always there
+    if (list.includes(RESTED)) list.splice(list.indexOf(RESTED), 1);
     if (list.join('|') !== bgsShown) {
       bgsShown = list.join('|'); box.textContent = '';
       for (const bg of list) {
@@ -549,7 +966,7 @@
   const MASK_ONLY_TRY = { comment: true, boom: true };   // these two do nothing on the heroes: their buttons are hidden while a hero is picked
   async function tryEffect(kind) {
     const r = await post('try', { kind });
-    const who = settings.mask ? 'the Mask' : settings.character === 'melanie' ? 'Melanie' : 'Ryo';
+    const who = settings.mask ? 'the Mask' : (L.CHARACTERS[settings.character]?.label || 'the selected host');
     // Ryo and Melanie show gifts, likes, a follower and a share; chat (a comment, "boom") shows on the Mask only
     st.tryNote = !(r && r.ok) ? MASK.tryOff : !settings.mask && MASK_ONLY_TRY[kind] ? MASK.tryMaskOnly(W.TRY_LABEL[kind], who) : MASK.trySent(W.TRY_LABEL[kind], who);
     render();
@@ -615,14 +1032,33 @@
       if (m.ok === false && st.srv && st.srv.mask && st.srv.mask.rest) return;
       const frames = m.frames.map((b) => W.unpackFace(b)).filter((f) => f && f.lm && f.mat);
       if (frames.length < 12) return;
+      const slot=window.VTShowTab?.hostSlot?.()||1, request=m.guidedId||0;
+      if(request!==(st.restRequest||0)||(st.restSlot&&slot!==st.restSlot))return;
+      const nativeFit=m.ok===true?window.RVHostRest?.measure(slot,frames,window.VTFaceFidelity,m.reflected,m.family):null;
+      const needsFit=!settings.mask&&['cat07','hatter15'].includes(settings.character);
+      if(needsFit&&request&&!nativeFit)return;
       const neutral = Core.calibrate(frames, W.BS_NAMES, { width: m.w || frames[0].w, height: m.h || frames[0].h });
-      const r = await post('mask-rest', { neutral: { ...neutral, lm: Array.from(neutral.lm, (v) => Math.round(v * 1e5) / 1e5) } });
-      if (r && r.ok) { st.restSaved = m.ok === false ? 'calmest' : true; if (st.srv && st.srv.mask) st.srv.mask.rest = r.rev; sendAvatar(); render(); }
+      const r = await post('mask-rest', { nativeFit, neutral: { ...neutral, lm: Array.from(neutral.lm, (v) => Math.round(v * 1e5) / 1e5) } });
+      if (r?.ok && (window.VTShowTab?.hostSlot?.()||1)===slot && request===(st.restRequest||0)) {
+        st.restSaved = m.ok === false ? 'calmest' : !needsFit || (!!nativeFit && r.hostFitted===true);
+        if (st.srv?.mask) st.srv.mask.rest = r.rev;
+        sendAvatar(); render();
+      }
     } catch (e) { /* the Mask keeps the resting face it had */ }
   }
   function hookTracker() { try { const w = frame.contentWindow; if (w && w.__trackerMaskRest !== onMaskRest) w.__trackerMaskRest = onMaskRest; } catch (e) { /* not there yet */ } }
-  function setBg(bg) { claim(); settings.bg = bg; picked(); save(); sendAvatar(); render(); }
-  const post = (what, body) => fetch('/api/vt/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => (r.ok ? r.json() : null), () => null);
+  function setBg(bg) { if (bg === RESTED) bg = 'foundry3d'; claim(); settings.bg = bg; settings.hostWorld = settings.hostViz = settings.hostVisual = ''; picked(); save(); sendAvatar(); render(); }
+  /** HOST WORLDS: a Mask world (and a Visualizer or a Journey visual on top of it) behind the host that is on stage; '' = back to his plate / venue */
+  function setHostWorld(world, viz, visual) {
+    if (world && !L.hostWorldKnown(world)) return false;
+    claim();
+    settings.hostWorld = world || '';
+    settings.hostViz = world && L.MASK_VISUALIZERS.includes(viz) ? viz : '';
+    settings.hostVisual = world && !settings.hostViz && L.MASK_VISUALS.includes(visual) ? visual : '';
+    picked(); save(); sendAvatar(); render();
+    return true;
+  }
+  const post = (what, body, signal) => fetch('/api/vt/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal }).then((r) => (r.ok ? r.json() : null), () => null);
 
   // ------------------------------------------------------------------ microphone (moves the mouth); starts by itself
   const mic = { ctx: null, stream: null, node: null, source: null };
@@ -640,6 +1076,7 @@
     send(m);
   }
   async function listMics() {
+    if (fitting) return;
     let devices = [];
     try { devices = await navigator.mediaDevices.enumerateDevices(); } catch (e) { return; }
     const sel = $('micDevice'), keep = settings.deviceId;
@@ -660,6 +1097,7 @@
     st.micOn = false; st.level = 0;
   }
   async function startMic() {
+    if (fitting) return;
     await stopMic();
     try {
       const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
@@ -689,16 +1127,35 @@
   const frame = $('trk');
   const T = () => { try { return frame.contentWindow && frame.contentWindow.__tracker ? frame.contentWindow.__tracker : null; } catch (e) { return null; } };
   const tstate = () => { const t = T(); if (!t) return null; try { return t.state(); } catch (e) { return null; } };
+  // Keep this desk action narrow. The embedded tracker owns persistence
+  // and worker updates. Changing lean assist must not change capture policy.
+  function setLeanAssist(on) {
+    if (typeof on !== 'boolean' || settings.mask || !['cat07','hatter15'].includes(settings.character)) return false;
+    const tracker = T(), value = on ? 'on' : 'off';
+    try {
+      if (!tracker || typeof tracker.set !== 'function') return false;
+      tracker.set({ naturalBody:value });
+      return tstate()?.settings?.naturalBody === value;
+    } catch (_) { return false; }
+  }
   const ready = (ts) => !!(ts && ts.info && ts.info.F && ts.info.F.ready);
   const WINDOW_WAIT_MS = 15000, PROBE_WAIT_MS = 12000;      // B2: how long Chrome gets to hand over the camera window
   /** Give the tracker the picture the server found: the camera's small OBS window, or (fallback) pictures asked one by one. */
   async function applyCapture() {
     const srv = st.srv, t = T(), ts = tstate();
     if (!srv || !t || !ready(ts) || st.recovering) return;
-    const usable = srv.obs === 'ok' && srv.camera;
+    if (window.RVCameraDesk?.holds?.()) { if (st.applied !== 'camera|') { st.applied = 'camera|'; t.desktopCamera?.(false); } return; }      // a camera of this PC: js/host28/camera-desk.js feeds the tracker
+    const usable = srv.obs === 'ok' && srv.camera && (!fitting ||
+      (srv.delivery?.privatePreview && srv.delivery.sceneReady && !srv.delivery.phoneOnly));
     const mode = !usable ? 'none' : st.forceShots || srv.capture.mode === 'shots' ? 'shots' : srv.capture.mode;
     const key = [mode, srv.camera, mode === 'window' ? srv.capture.hwnd : 0].join('|');
-    const view = { turn: srv.view.turn, flip: srv.view.flip };
+    // Grant pairing only for the already running, selected OBS camera.
+    // A phone's own video browser source must never count as a second view.
+    const selected = usable && srv.cameras?.find(c => c.name === srv.camera);
+    t.desktopCamera?.(!!(selected && selected.kind && selected.kind !== 'rv_phone' && key === st.applied &&
+      ((mode === 'window' && ts.capturing && ts.streamKind === 'display') ||
+       (mode === 'shots' && ts.obs?.state === 'connected' && ts.settings.sourceName === srv.camera))));
+    const view = { turn: srv.view?.turn || 0, flip: srv.view?.flip === true };      // no picture settings have arrived yet: upright
     if (key === st.applied) {                              // only the turn changed (another scene went on air): no restart
       if (mode === 'window' && (ts.settings.turn !== view.turn || ts.settings.flip !== view.flip)) t.set(view);
       if (mode === 'shots' && (ts.settings.obsTurn !== view.turn || ts.settings.obsFlip !== view.flip)) t.set({ obsTurn: view.turn, obsFlip: view.flip });
@@ -730,7 +1187,7 @@
         // slower way for a minute, after which the window is tried once more while the slower way keeps running
         const fresh = listSeen || await post('picker', {});
         const settled = await Promise.race([asked.then(() => true), new Promise((r) => setTimeout(() => r(false), 1500))]);
-        if (!settled) { st.reloading = true; location.reload(); return; }
+        if (!settled) { reloadStuck(); return; }
         try { t.stopStream(); } catch (e) { /* ignore */ }
         st.recovering = false; st.applied = '';
         if (fresh) st.srv = fresh; else st.forceShots = true;
@@ -747,6 +1204,15 @@
       t.applySource();
     } else { try { t.stopStream(); } catch (e) { /* ignore */ } }
   }
+  // A hung window picker must never reload a live desk, even after calibration
+  // closes. Latch the existing OBS still-frame route until the camera is changed.
+  function reloadStuck() {
+    st.recovering = st.probing = false;
+    st.forceShots = true;
+    if (!st.recoveries.length) st.recoveries.push(performance.now());
+    if (!st.applied.startsWith('shots|')) st.applied = '';
+    console.error('[camera] Window capture stalled. Keeping the board open and using the backup camera feed.');
+  }
   /** B2: while the slower way keeps running, ask Chrome for the camera window on the side. It comes: switch. It does not: the slower way stays for this run. */
   async function probeWindow(key) {
     if (st.probing) return;
@@ -761,7 +1227,7 @@
     } catch (e) { settled = true; got = null; }
     if (got && got !== 'late') { st.probeOk = key; st.probing = false; applyCapture(); return; }
     const fresh = await post('picker', { retry: true });
-    if (!settled) { await new Promise((r) => setTimeout(r, 1500)); if (!settled) { st.reloading = true; location.reload(); return; } }
+    if (!settled) { await new Promise((r) => setTimeout(r, 1500)); if (!settled) { reloadStuck(); return; } }
     if (fresh) st.srv = fresh; else st.forceShots = true;
     st.probing = false;
   }
@@ -781,17 +1247,21 @@
   function watchPicture() {
     const ts = tstate(), now = performance.now();
     if (!ts || !ready(ts) || st.recovering || !st.applied.startsWith('window|')) { st.badSince = 0; return; }
-    const bad = ts.status === 'NOT STARTED' || ts.status === 'NO FRAMES';
+    const pose=ts.stats?.lowerBody;
+    const bad = ts.status === 'NOT STARTED' || ts.status === 'NO FRAMES' ||
+      (pose?.paired && !pose.desktop) || (pose?.requested && !ts.capturing);
     if (!bad) { st.badSince = 0; return; }
     if (!st.badSince) st.badSince = now;
     if (now - st.badSince > 2500) { st.badSince = 0; try { T().stopStream(); } catch (e) { /* ignore */ } windowFailed(); }
   }
 
   // "Read my resting face": the v2 guided two-second capture, pressed inside the tracker; its result in this page's words
-  function readFace() {
+  function readFace(id) {
     const ts = tstate();
     hookTracker(); st.restSaved = false;
-    try { frame.contentDocument.getElementById('calib').click(); } catch (e) { /* the tracker is not there yet */ }
+    st.restSlot=window.VTShowTab?.hostSlot?.()||1;
+    st.restRequest=Number.isSafeInteger(id)&&id>0?id:0;
+    try { if (Number.isSafeInteger(id)&&id>0) T().guidedFace(id); else frame.contentDocument.getElementById('calib').click(); } catch (e) { /* the tracker is not there yet */ }
     if (!ts) { $('faceText').textContent = FACE.noPicture; $('faceText').className = 'no'; }
     st.faceAsked = true;
     renderFace();
@@ -813,8 +1283,38 @@
 
   // the small picture: a copy of the tracker's own (the camera as it goes out, with the face dots)
   const pv = $('pv'), pctx = pv.getContext('2d');
-  function drawPreview() {
+  // Show covers the classic board without changing document visibility.
+  // The open camera picker lives in a dialog above Show and moves back
+  // into the ordinary board on exit, so check its current parent too.
+  function privateSurface(el) {
+    if (!el || document.hidden || window.VTShowTab?.calibrating?.() || $('rvMonitor')?.open) return false;
+    const setup = $('rvPre'), show = $('shTab');
+    if (setup?.open ? !setup.contains(el) : show && !show.hidden && !show.contains(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  }
+  let lastPeek = -Infinity, cameraPainted = false, stageVisible = false, cardVisible = false;
+  function drawPreview(now) {
     requestAnimationFrame(drawPreview);
+    if (fitting) {
+      // The source preview updates at most ten times a second. Keep the
+      // tracker alive at its normal rate, including while Show is on top.
+      if (now - lastPeek < 80) return;
+      lastPeek = now;
+      const visible = privateSurface(pv);
+      stageVisible = privateSurface(stage);
+      const card = stageVisible || privateSurface($('dkMon'));
+      if (card && !cardVisible && live.on && !settings.mask) touchCard();
+      cardVisible = card;
+      const guide = window.VTShowTab?.calibrating?.() && $('rvFitVideo')?.checked !== false;
+      T()?.previewDemand?.(!!(visible || guide || settings.mask));
+      if (!visible) {
+        if (cameraPainted) pctx.clearRect(0, 0, pv.width, pv.height);
+        cameraPainted = false;
+        return;
+      }
+      cameraPainted = true;
+    }
     let src = null;
     try { src = frame.contentDocument && frame.contentDocument.getElementById('preview'); } catch (e) { src = null; }
     const ts = tstate();
@@ -880,16 +1380,34 @@
     SAY.stopped = 'VTuber has stopped. Close this window and press Open VTuber in LIVE Link.';
     SAY.addFailed = 'I could not add the avatar to OBS. Close this window and press Open VTuber in LIVE Link.';
     SAY.readerFailed = 'The face reader could not start. Close this window and press Open VTuber in LIVE Link.';
+    if (fitting) {
+      SAY.stopped = (show31 ? 'Show 3.1 picture stopped.' : 'Private fitting stopped.') + ' Reopen the camera check in LIVE Link.';
+      SAY.readerFailed = 'Face tracking could not start. Reopen the camera check in LIVE Link.';
+      SAY.onHint = 'Turn off the portrait here. If linked, it also goes blank in OBS.';
+      SAY.offHint = 'Turn on the private picture beside these controls.';
+      PLACE.real = 'This is your private preview.';
+      MASK.tryOff = 'Turn on your private picture to see the effect.';
+    }
   }
   async function poll() {
     if (polling) return;
     polling = true;
     let srv = null;
-    const stopper = new AbortController(), cut = setTimeout(() => stopper.abort(), 2500);
-    try { const r = await fetch('/api/vt/state?hb=1&cap=' + encodeURIComponent(st.applied) + pulseNumbers(), { cache: 'no-store', signal: stopper.signal }); if (r.ok) { srv = await r.json(); wordsFor(srv); } } catch (e) { srv = null; }
+    const turn = panel.turn, stopper = new AbortController(), cut = setTimeout(() => stopper.abort(), 2500);
+    try { const r = await fetch('/api/vt/state?hb=1&cap=' + encodeURIComponent(st.applied) + pulseNumbers() + (window.RVHostCheck?.pulse?.()||'') + (window.RVTimerDesk?.checkpoint?.()||''), { cache: 'no-store', signal: stopper.signal }); if (r.ok) { srv = await r.json(); wordsFor(srv); } } catch (e) { srv = null; }
     clearTimeout(cut);
     polling = false;
-    if (srv) { st.srv = srv; st.srvFails = 0; st.srvEver = true; hookTracker(); } else st.srvFails++;
+    if (srv) {
+      const changed=st.srv?.camera!==srv.camera||st.srv?.cameraWhy!==srv.cameraWhy||st.srv?.obs!==srv.obs;
+      const melanieWas = st.srv?.melanie3d;
+      st.srv = srv; st.srvFails = 0; st.srvEver = true; hookTracker();
+      if (srv.melanie3d !== melanieWas) window.dispatchEvent(new CustomEvent('rv-host-switch'));
+      if (melanieRests() && adopted && panel.active) sendAvatar();
+      if (fitting && turn === panel.turn && srv.privatePicture?.restore) window.VTShowTab?.restorePicture?.(srv);
+      window.RVColorDesk?.sync(srv,post,()=>{if(adopted&&panel.active)sendAvatar()});
+      if (changed&&window.RVHostCheck?.active()&&Array.isArray(srv.cameras))renderCams();
+    } else st.srvFails++;
+    if (turn === panel.turn) window.RVTimerDesk?.heartbeat(srv,post);
     if (srv) { if (srv.capture.mode === 'window' && st.forceShots && !st.recoveries.length) st.forceShots = false; applyCapture(); watchPicture(); }
     render();
   }
@@ -899,6 +1417,18 @@
     const srv = st.srv, who = settings.mask ? MASK.label : L.CHARACTERS[settings.character].label;
     if (st.srvFails >= 3 || (!srv && st.srvFails >= 1 && st.srvEver)) return ['bad', SAY.stopped];
     if (!srv) return ['wait', SAY.starting];
+    if (fitting) {
+      const t = tstate(), d = srv.delivery;
+      if (!d?.privatePreview) return ['bad', SAY.stopped];
+      if (!d.sceneReady) return ['wait', srv.cameraWhy==='ask' ? SAY.pickCamera :
+        'Choose a camera in Setup, use the one in your OBS scene, or connect RV Tracker in LIVE Link.'];
+      if (t?.status === 'TRACKER ERROR') return ['bad', SAY.readerFailed];
+      if (!ready(t)) return ['wait', SAY.loading];
+      if (!(window.RVHostCheck?.canAnimate?.()??window.RVHostCheck?.tracking())) return ['wait', d.phoneOnly && !d.direct ? 'Look at your phone camera.' : 'Keep your face in view.'];
+      if (!live.on) return ['good', 'Camera ready. Turn on the private picture to see '+who+'.'];
+      if (!d.pictureReady) return ['wait', 'Waiting for the private picture. If it is closed, reopen it in LIVE Link.'];
+      return ['good', (show31 ? 'Show 3.1 · ' : 'Private fitting · ')+who+' · '+(srv.privatePicture?.linked?'Check the OBS picture':'Audio off')];
+    }
     if (srv.obs === 'closed') return ['wait', SAY.obsClosed];
     if (srv.obs === 'off') return ['bad', SAY.obsOff];
     if (srv.obs === 'password') return ['bad', SAY.obsPassword];
@@ -931,12 +1461,24 @@
     // a picture turning black is no face lost: "sit in front of the camera" waits while it may be the phone going dark
     if (!s.faceFound && !st.picture.darkSince) { if (!st.faceLostAt) st.faceLostAt = performance.now(); } else st.faceLostAt = 0;
     if (st.faceLostAt && performance.now() - st.faceLostAt > 1500) return ['bad', live.on ? SAY.onNoFace(who) : SAY.noFace(cam)];
+    if (!live.on && settings.mask && st.maskAck?.prepare) {
+      const p=st.maskAck.prepare;
+      const step={scene:'the scene',gifts:'gift effects',transitions:'transitions',opening:'the opening',hands:'hand effects',picture:'your avatar',face:'face tracking'}[p.step];
+      if(step&&performance.now()-st.maskAckAt<30000)return ['wait','Preparing '+step+' in OBS. Your avatar is still Off.'];
+    }
     if (!live.on) return ['good', SAY.ready(cam, who)];
+    const k=st.maskAck;
+    if (settings.mask && k?.drawn && k.prepare?.step==='live' && !k.prepare.moving && !k.prepare.presenting &&
+        performance.now()-st.maskAckAt<2500 && performance.now()-st.ackAt>=4000) {
+      return ['wait', 'ON. Checking the moving picture. Wait for smooth motion in OBS before going live.'];
+    }
     return ['live', performance.now() - st.ackAt < 4000 ? SAY.on(who) : settings.mask ? SAY.onMaskBuilding : SAY.onWaiting(who)];
   }
   function notes() {
     const out = [], ts = tstate();
-    if (st.applied.startsWith('shots|')) out.push(NOTE.slowPath);
+    if (window.RVMelanieNote) out.push(window.RVMelanieNote);
+    if (st.castFallback || window.RVCastPause?.paused) out.push(window.RVCastPause?.paused ?'Cast paused: waiting for the website. Ryo is standing in, and your look comes back by itself.' : 'Private avatar unavailable. Switched to Ryo. Choose another look when ready.');
+    if (!fitting && st.applied.startsWith('shots|')) out.push(NOTE.slowPath);
     if (!settings.mask && ts && (ts.bodySlow || (ts.stats && ts.stats.shedLevel > 0))) out.push(NOTE.busy);
     // B1: his hands are rarely in the camera picture (measured, the last two minutes): one plain hint, heroes only
     if (!settings.mask && L.handsRarelySeen(hands.log)) out.push(NOTE.liftHands(L.CHARACTERS[settings.character].label));
@@ -948,17 +1490,22 @@
   }
 
   // ------------------------------------------------------------------ drawing the page
-  function build() {
+  function buildCast() {
     const box = $('heroes');
+    box.replaceChildren();
     for (const id of [...Object.keys(L.CHARACTERS), 'mask']) {
       const b = document.createElement('button');
       b.className = 'hero'; b.dataset.id = id;
       const img = document.createElement('img'); img.src = id === 'mask' ? 'assets/ui/mask.svg' : 'assets/ui/' + id + '.jpg'; img.alt = '';
+      if(id==='cat07'||id==='hatter15')img.onerror=()=>{img.onerror=null;img.removeAttribute('src');img.hidden=true;};
       const name = document.createElement('span'); name.textContent = id === 'mask' ? MASK.tile : L.CHARACTERS[id].label;
       b.append(img, name);
       b.addEventListener('click', () => { setCharacter(id); b.blur(); });
       box.appendChild(b);
     }
+  }
+  function build() {
+    buildCast();
     renderMaskBgs();
     // V7: the colour buttons (Auto first, then the one-tap colours; Hot Pink is one of them) and the shuffle amounts
     const sw = $('swatches');
@@ -984,10 +1531,11 @@
       $('tries').appendChild(b);
     }
     const bgs = $('bgs');
-    for (const bg of L.BACKGROUNDS) {
+    for (const bg of L.BACKGROUNDS.filter((b) => b !== RESTED)) {
       const b = document.createElement('button');
       b.className = 'opt'; b.dataset.bg = bg; b.textContent = BG_LABEL[bg];
-      if (bg === 'green') { b.style.background = '#00c800'; } else if (bg === 'black') b.style.background = '#000';
+      if (L.VENUES.includes(bg)) b.style.background=MASK.worldSwatch[bg];
+      else if (bg === 'green') { b.style.background = '#00c800'; } else if (bg === 'black') b.style.background = '#000';
       else if (bg.startsWith('preset:')) b.style.backgroundImage = 'linear-gradient(180deg, #0000 20%, #000c), url("assets/bg/' + bg.slice(7) + '.webp")';
       b.addEventListener('click', () => { setBg(bg); b.blur(); });
       bgs.appendChild(b);
@@ -1008,6 +1556,9 @@
         const b = document.createElement('button');
         b.className = 'plain cam' + (c.name === srv.camera ? ' opt sel' : ''); b.dataset.name = c.name;
         const img = document.createElement('img'); img.alt = '';
+        img.hidden=true;
+        img.onload=()=>{img.hidden=false;};
+        img.onerror=()=>{img.hidden=true;};
         const name = document.createElement('span'); name.textContent = c.name;
         // which phone is which: the scenes this camera shows in
         const where = document.createElement('small'); const sc = c.scenes || [];
@@ -1019,7 +1570,13 @@
       }
       $('camHint').textContent = srv.camera ? 'Watching you through ' + srv.camera + '. Click another picture if that is not you.' : '';
     }
-    if ((ask || $('more').open) && srv.obs === 'ok') for (const b of box.children) b.firstChild.src = '/api/vt/shot?name=' + encodeURIComponent(b.dataset.name) + '&t=' + Date.now();
+    if (srv.obs !== 'ok' || !(ask || $('more').open || $('rvPrePicker')?.open && window.RVHostCheck?.active())) return;
+    if (fitting && !privateSurface(box)) return;
+    for (const b of box.children) {
+      const img = b.firstChild;
+      if (fitting && ((!img.complete && img.hasAttribute('src')) || !privateSurface(b))) continue;
+      img.src = '/api/vt/shot?name=' + encodeURIComponent(b.dataset.name) + '&t=' + Date.now();
+    }
   }
   function render() {
     const [cls, text] = sentence();
@@ -1027,7 +1584,7 @@
     $('sentence').textContent = text;
     const n = notes();
     $('note').hidden = !n.length; $('note').textContent = n.join('\n');
-    $('pwbox').hidden = !(st.srv && st.srv.obs === 'password');
+    $('pwbox').hidden = fitting || !(st.srv && st.srv.obs === 'password');
     for (const b of $('heroes').children) b.classList.toggle('sel', settings.mask ? b.dataset.id === 'mask' : b.dataset.id === settings.character);
     // the Mask's own controls show only while the Mask is chosen (the heroes' framing only while a hero is)
     $('maskMain').hidden = !settings.mask; $('maskMore').hidden = !settings.mask; $('heroMore').hidden = settings.mask;
@@ -1037,14 +1594,14 @@
     $('mode').classList.toggle('viz', viz);
     $('modeText').textContent = viz ? MODE.toFace : MODE.toViz; $('modeHint').textContent = viz ? MODE.toFaceHint : MODE.toVizHint;
     const snd = st.srv && st.srv.mask ? st.srv.mask.sound : null;
-    $('sound').textContent = !settings.mask || !snd ? '' : snd.src === 'pc' ? SOUND.pc : snd.src === 'obs' ? SOUND.obs : snd.pc === 'starting' ? SOUND.starting : st.micOn ? SOUND.voice : SOUND.voiceNoMic;
+    $('sound').textContent = fitting ? 'Camera only · Audio off' : !settings.mask || !snd ? '' : snd.src === 'pc' ? SOUND.pc : snd.src === 'obs' ? SOUND.obs : snd.pc === 'starting' ? SOUND.starting : st.micOn ? SOUND.voice : SOUND.voiceNoMic;
     renderMaskBgs();
     $('giftSounds').classList.toggle('sel', settings.maskSounds);
     renderMsl();                                          // V9 GIFT MISSILES
-    renderMaskStyles(); renderHypeStyles(); renderFaceTf();
+    renderMaskStyles(); renderHypeStyles(); renderHypeBar(); renderFaceTf();
     $('smartCam').classList.toggle('sel', settings.maskCam);      // V9 SMART CAMERA
     $('smartCam').hidden = $('smartCamHint').hidden = !L.v9Shows('smartcam');
-    { const k = smartCamKeyTaken(); $('smartCamKey').textContent = k ? 'Key: none while the puppet show uses K (' + smartCamKeyName(k) + '): use the switch.' : 'Key: K.'; }
+    { const k = smartCamKeyTaken(); $('smartCamKey').textContent = k ? 'Key: none while Mask tricks use K (' + smartCamKeyName(k) + '): use the switch.' : 'Key: K.'; }
     renderCam();
     renderViz();
     for (const b of $('tries').children) b.hidden = !settings.mask && !!MASK_ONLY_TRY[b.dataset.kind];
@@ -1056,7 +1613,7 @@
     $('mirror').classList.toggle('sel', settings.mirror);
     $('eyes').classList.toggle('sel', settings.eyes);
     $('hands').classList.toggle('sel', settings.handsLine);
-    $('micLabel').textContent = st.micOn ? 'Microphone' : st.micFailed ? 'Microphone: not heard' : 'Microphone ...';
+    $('micLabel').textContent = fitting ? 'Microphone off' : st.micOn ? 'Microphone' : st.micFailed ? 'Microphone: not heard' : 'Microphone ...';
     const removed = st.srv && st.srv.avatar.removed;
     $('remove').textContent = removed ? REMOVE.back : performance.now() < st.removeArmed ? REMOVE.sure : REMOVE.ask;
     renderFace();
@@ -1097,7 +1654,7 @@
     $('shuffle').classList.toggle('sel', on);
     $('shuffleAmt').hidden = !on;
     for (const b of $('shuffleAmt').children) b.classList.toggle('sel', b.dataset.amount === settings.shuffleAmount);
-    $('shuffleHint').textContent = settings.mask ? SHUFFLE.mask : L.BACKGROUNDS.indexOf(settings.bg) >= 3 ? SHUFFLE.hero(n) : SHUFFLE.heroOwnBg(n);
+    $('shuffleHint').textContent = settings.mask ? SHUFFLE.mask : L.VENUES.includes(settings.bg) ? 'Venue locked. Lights follow the music.' : L.BACKGROUNDS.indexOf(settings.bg) >= 3 ? SHUFFLE.hero(n) : SHUFFLE.heroOwnBg(n);
     const snd = st.srv && st.srv.mask ? st.srv.mask.sound : null;
     // (the number is shown to the nearest 2 and only changes when the beat moved by 3: it must not flicker)
     if (!now.bpm) st.bpmShown = 0; else if (!st.bpmShown || Math.abs(now.bpm - st.bpmShown) >= 3) st.bpmShown = Math.round(now.bpm / 2) * 2;
@@ -1145,10 +1702,11 @@
   const stage = $('stage'), sctx = stage.getContext('2d'), tiles = {};
   // where the face is in the 9:16 picture at home (parts of the picture): its middle and its height; measured on the renders
   const FACE_AT = { ryo: { cx: 0.5, cy: 0.36, h: 0.40 }, melanie: { cx: 0.5, cy: 0.36, h: 0.40 }, mask: { cx: 0.5, cy: 0.45, h: 0.56 } };
+  FACE_AT.cat07={cx:.5,cy:.35,h:.38}; FACE_AT.hatter15={cx:.5,cy:.39,h:.35};
   function tile(id) { if (!tiles[id]) { const im = new Image(); im.src = id === 'mask' ? 'assets/ui/mask.svg' : 'assets/ui/' + id + '.jpg'; tiles[id] = im; } return tiles[id].complete && tiles[id].naturalWidth ? tiles[id] : null; }
   function drawStage() {
     requestAnimationFrame(drawStage);
-    if (KILL.place || document.visibilityState !== 'visible') return;
+    if (KILL.place || document.visibilityState !== 'visible' || (fitting && !stageVisible)) return;
     const Wp = stage.width, Hp = stage.height, id = who(), p = placeNow(), f = FACE_AT[id], fresh = performance.now() - (st.pvAt || -1e9) < 1500, real = live.on && st.pvImg && st.pvWho === id && (fresh || performance.now() - st.pvAt < 600000);
     sctx.fillStyle = '#0a0706'; sctx.fillRect(0, 0, Wp, Hp);
     const cx = (f.cx + p.x) * Wp, cy = (f.cy - p.y) * Hp, r = f.h * p.zoom * Hp / 2;
@@ -1235,7 +1793,7 @@
     chatOn: 'Chat can play with it too, and only like this: a gift flashes it (1,000 coins or more is a supernova, 5,000 a bigger one), likes make it sparkle, and a viewer can type !boom (a supernova) or !red / !gold / !white (its colour), once every 30 seconds each. Never while you are holding it, and never out of your black hole.', chatOff: 'Only you play with it.',
     fxOn: 'On: glowing particles gather between your hands. Pinch to catch them, fling to throw them, open your hands wide to push them out. While your galaxy is out it takes their place.',
     fxOff: 'Off: nothing is drawn between your hands (your galaxy key still works).',
-    fxPowers: 'On: hand powers. Each hand move fires its own power (the Hands card below): fist = charge then shockwave, palm push = fireball, twist = whip, point = laser, clap = drop.',
+    fxPowers: 'Your hands are read. Draw a sign from the Spellbook, or press Fire or Space. Choose Off to stop.',
     form: { galaxy: 'The galaxy is out', blackhole: 'A black hole', supernova: 'Supernova!' },
   };
   const GXL = { galaxy: 'Galaxy (call it up / send it away)', blackhole: 'Galaxy: black hole', supernova: 'Galaxy: supernova' };
@@ -1244,9 +1802,150 @@
   /** his galaxy key or a button on the card: sent as his key (the avatar page asks the galaxy with src 'key') */
   function galaxyTap(a) { if (!settings.mask || !settings.galaxy.on || !live.on || !L.GALAXY_ACTIONS.includes(a)) return; v8Cmd({ action: 'tap', name: a, from: 'key' }); }
   /** V9 HANDS IN THE SHOW: the deck's Hand effect switch and the one on the Galaxy card: Particle Play between his hands */
-  function handFxSet(on) { if (!L.v9Shows('handfx')) return; claim(); settings.handFx = !!on; save(); sendAvatar(); renderGalaxy(); }
+  // LEAD (perf2 review F1): with Magic Auto on, start in FIRE (gestures armed) as before; otherwise Flow on the 3.1 desk.
+  let handMode = show31 && settings.handFx ? (window.RVMagicAuto?.on === true ? 'fire' : 'flow') : 'off', customHands = false;
+  // SHOW 3.1 MAGIC AUTO (js/v9/magic-auto.js): with the master on, the hands start in FIRE (gestures armed) in every stage
+  // mode instead of Off, on every launch. Off / Flow / Fire still switch them by hand; Off stays off until he picks again
+  // or presses the master again.
+  const MAGIC = { faceMovesOff: false };
+  function magicArm(byHand) {
+    if (byHand && !automaticHands()) return;
+    if (window.RVMagicAuto?.on !== true || !L.v9Shows('handfx')) return;
+    if (handMode === 'off' || !settings.handFx) { settings.handFxKind = 'powers'; settings.handFx = true; customHands = false; handMode = 'fire'; }
+    if (byHand) { save(); sendAvatar(); render(); }
+  }
+  let magicWas = window.RVMagicAuto?.on === true;
+  window.addEventListener('rv-magic-auto', (e) => { if (e.detail?.source !== 'desk') return; if (e.detail.on && !magicWas) magicArm(true); magicWas = !!e.detail.on; sendAvatar(); });
+  magicArm(false);
+  // SHOW 3.1 (sweep B1, Dec 19): setup, calibration and the desk opening only PAUSE the hand powers. handsHold(true) keeps
+  // what he had and switches them off; handsHold(false) gives it back (Fire / Flow / Custom, or Off if he had picked Off).
+  // His own pick (chooseHandMode / the Hand effect switch) always wins and drops a held one.
+
+  // Opening the desk before the phone is ready is not a manual Off.
+  // Keep automatic effects suspended until the same host has a running
+  // portrait and two advancing captures from a usable camera.
+  function deferHands() {
+    // What he had when setup began, or what is already waiting to come back. A
+    // hand-picked effect counts just as much as an automatic one.
+    const waiting=deferredHands&&sameOwner(deferredHands.owner)?deferredHands.mode:'';
+    const mode=handHeld!==null?resumeHands()==='off'&&waiting?waiting:resumeHands():waiting||(settings.handFx?handMode:'off');
+    if (!show31 || !['fire','flow','space'].includes(mode)) {
+      chooseHandMode('off');
+      return;
+    }
+    deferredHands={owner:handOwner(),mode,count:0,frame:null,source:'',at:0};
+    handHeld='off';
+    if(!handsSetupOpen())handsHold(false);
+  }
+  function tryResumeHands() {
+    const pending=deferredHands;
+    if(!pending)return;
+    if(!sameOwner(pending.owner)||settings.handFx||!L.v9Shows('handfx')) {
+      deferredHands=null;
+      handManual=true;
+      return;
+    }
+    const v=window.__vt;
+    const reset=()=>{pending.count=0;pending.frame=null;pending.at=0;};
+    if(handHeld!==null||handsSetupOpen()||!v?.live?.on||!v.st?.relay||window.RVHostCheck?.canAnimate?.()!==true){reset();return;}
+    const stats=v.tracker?.()?.stats;
+    const phone=stats?.phone?.live===true;
+    const source=phone?'phone':'camera';
+    const frame=phone?stats.phone.faces:stats?.frames?.face;
+    if(!Number.isSafeInteger(frame)||frame<1){reset();return;}
+    const now=Date.now();
+    if(pending.source!==source||frame<pending.frame||now<pending.at||now-pending.at>1200)reset();
+    pending.source=source;
+    if(frame===pending.frame)return;
+    if(pending.frame!==null)pending.count++;
+    pending.frame=frame;pending.at=now;
+    if(pending.count<2)return;
+    const mode=pending.mode==='fire'&&window.RVMagicAuto?.on===false?'flow':pending.mode;
+    deferredHands=null;
+    chooseHandMode(mode,true);
+  }
+  function handsHold(on) {
+    if (!L.v9Shows('handfx')) return;
+    if (on) {
+      if (handHeld === null) {
+        heldHost = handOwner();
+        handHeld = settings.handFx ? (customHands ? 'custom' : handMode) : 'off';
+        handHeldAt = Date.now();
+        handFxSet(false, true);
+      }
+      return;
+    }
+    if (handHeld === null || handsSetupOpen()) return;
+    const back = sameOwner(heldHost) ? handHeld : 'off';
+    if (back !== handHeld) handManual = true;
+    handHeld = null;
+    if (back !== 'off' && !settings.handFx) chooseHandMode(back, true);
+    else sendAvatar(); // pickup resumes independently even when the user chose Off
+  }
+  function handOwner() {
+    return JSON.stringify([window.__vt?.st?.srv?.lookScope || '', window.VTShowTab?.hostSlot?.() || 1]);
+  }
+  // The site's answer may arrive in the middle of setup. No name yet and a name
+  // are the same host. Two different names are not.
+  function sameOwner(was) {
+    const now = handOwner();
+    if (was === now) return true;
+    try { const [a, m] = JSON.parse(was), [b, n] = JSON.parse(now); return m === n && (!a || !b); } catch { return false; }
+  }
+  function resumeHands() {
+    return handHeld !== null && sameOwner(heldHost) ? handHeld : 'off';
+  }
+  // Why nothing can be drawn now, and the one key that fixes it. null: it can.
+  function drawingOff() {
+    const on = () => chooseHandMode('flow');
+    if (!window.__vt?.live?.on) return { why: 'Drawing starts with your portrait. Turn it on first.', key: '', fix() {} };
+    if (handsSetupOpen()) return { why: 'Drawing waits until calibration is closed.', key: '', fix() {} };
+    if (deferredHands) return { why: 'Drawing waits for a steady face and turns on by itself.', key: 'Turn on now', fix() { chooseHandMode(deferredHands?.mode || 'flow'); } };
+    if (handHeld !== null) return { why: 'Drawing is still held by setup.', key: 'Turn on now', fix() { chooseHandMode(['flow', 'fire', 'space'].includes(handHeld) ? handHeld : 'flow'); } };
+    if (!settings.handFx || !['flow', 'fire', 'space'].includes(handMode)) return { why: 'Drawing is off.', key: 'Turn on drawing', fix: on };
+    if (settings.handFxKind !== undefined && settings.handFxKind !== 'powers' || customHands) return { why: 'Another hand effect is on, so drawing is off.', key: 'Turn on drawing', fix: on };
+    return null;
+  }
+  function handsSetupOpen() { try { const T = window.VTShowTab, H = window.RVHostCheck; return !!(T && ((T.calibrating && T.calibrating()) || (T.fitting && T.fitting())) || (H && H.active && H.active())); } catch (e) { return true; } }
+  function automaticHands() { return !handManual && !deferredHands && handHeld === null && !handsSetupOpen(); }
+  function followHands(mode) {
+    if (!automaticHands() || !L.v9Shows('handfx') || !['fire','flow','off'].includes(mode)) return false;
+    if (mode !== handMode) chooseHandMode(mode, true);
+    return true;
+  }
+  setInterval(() => {
+    if (deferredHands) tryResumeHands();
+    if (handHeld === null) return;
+    if (handsSetupOpen()) { handHeldAt = Date.now(); return; }
+    if (Date.now() - handHeldAt > 120000) {
+      if (window.RVHostCheck?.canAnimate?.() === false) deferHands();
+      else handsHold(false);
+    }
+  }, 320);
+  function chooseHandMode(mode, automatic = false) {
+    if (!L.v9Shows('handfx') || (mode !== 'off' && handsSetupOpen())) return;
+    if (!automatic) { handManual = true; if (mode === 'off') globalThis.RVSpellDesk?.end?.(); }      // off also ends the running spell; the pads end it for any other effect
+    deferredHands=null;
+    handHeld = null;
+    settings.handFxKind = 'powers';
+    customHands = mode === 'custom' && !show31;      // one magic system: an old saved Custom opens the drawn spells
+    if (mode === 'custom') mode = 'fire';
+    handMode = ['flow','fire','space'].includes(mode) ? mode : 'off';
+    HANDS.test = null;
+    handFxSet(handMode !== 'off', automatic);
+  }
+  function handFxSet(on, automatic = false) {
+    if (!L.v9Shows('handfx') || (on && handsSetupOpen())) return;
+    if (!automatic) { deferredHands=null; handHeld = null; handManual = true; }
+    if (!automatic) claim();
+    settings.handFx = !!on;
+    if (!on) { handMode = 'off'; customHands = false; HANDS.test = null; }
+    else if (handMode === 'off') handMode = 'flow';
+    if (handHeld === null) save();
+    sendAvatar(); renderGalaxy();
+  }
   function wireGalaxy() {
-    $('handFx').addEventListener('click', () => { handFxSet(!settings.handFx); $('handFx').blur(); });
+    $('handFx').addEventListener('click', () => { handHeld = null; handFxSet(!settings.handFx); $('handFx').blur(); });
     for (const b of $('handFxKind').children) b.addEventListener('click', () => { claim(); settings.handFxKind = b.dataset.kind === 'particle' ? 'particle' : 'powers'; save(); sendAvatar(); renderGalaxy(); b.blur(); });      // DEC 9 HANDS v2
     if (window.VTHandsCard && $('handsCard')) { let ready = false; HANDS.card = window.VTHandsCard.mount($('handsCard'), { send: (msg) => { if (typeof msg.test === 'string') HANDS.test = { action: msg.test, n: ++HANDS.testN }; if (ready) { claim(); sendAvatar(); } } }); ready = true; }      // DEC 9 HANDS v2: the Hands card
     $('gxOn').addEventListener('click', () => { galaxySet({ on: !settings.galaxy.on }); $('gxOn').blur(); });
@@ -1270,7 +1969,7 @@
     $('handFx').classList.toggle('sel', settings.handFx); $('handFx').hidden = $('handFxHint').hidden = !L.v9Shows('handfx');
     $('handFxHint').textContent = settings.handFx ? (settings.handFxKind === 'particle' ? GXT.fxOn : GXT.fxPowers) : GXT.fxOff;
     for (const b of $('handFxKind').children) b.classList.toggle('sel', b.dataset.kind === settings.handFxKind);      // DEC 9 HANDS v2
-    $('handFxKind').hidden = !L.v9Shows('handfx'); if ($('handsCard')) $('handsCard').hidden = !L.v9Shows('handfx') || settings.handFxKind === 'particle';
+    $('handFxKind').hidden = show31 || !L.v9Shows('handfx'); if ($('handsCard')) $('handsCard').hidden = !L.v9Shows('handfx') || settings.handFxKind === 'particle';
     const g = settings.galaxy, k = gxAck(), kl = (a) => L.keyLabel(settings.v8Keys[a]), out = !!(k && k.form && k.form !== 'none');
     $('gxOn').classList.toggle('sel', g.on);
     $('gxHint').textContent = (g.on ? GXT.hint.split('{key}').join(kl('galaxy') || 'its key') : GXT.keyOff) + (settings.camMode ? ' ' + GXT.cam : '');
@@ -1288,7 +1987,10 @@
   const V8M = window.VTShow ? window.VTShow.MOVES : [], V8L = window.VTShow ? window.VTShow.MOVE_LABEL : {};
   const HANDM = window.VTShow && window.VTShow.HAND_MOVES ? window.VTShow.HAND_MOVES : [], HANDL = window.VTShow && window.VTShow.HAND_LABEL ? window.VTShow.HAND_LABEL : {};      // V9: his hands in a fight
   const v8 = { held: {}, keyWait: '', note: '', noteAt: -1e9, barsAt: -1e9 };
-  const v8Ack = () => { const k = st.maskAck && st.maskAck.v8; return k && performance.now() - st.maskAckAt < 3500 ? k : null; };
+  const v8Ack = () => {
+    if (!settings.mask) { const h = st.heroAck && st.heroAck.v8; return h && performance.now() - st.heroAckAt < 3500 ? h : null; }      // HOST BOSS: a host's fight reports in the host's own ack
+    const k = st.maskAck && st.maskAck.v8; return k && performance.now() - st.maskAckAt < 3500 ? k : null;
+  };
   const v8Cmd = (o) => { claim(); send({ t: 'v8-cmd', ...o }); };
   // V9 ROLL CALL: a request to LIVE Link (the parent). The VTuber app passes on only the names on its list
   // (one-click.js HOST_REQUESTS); LIVE Link answers with the board's events, which reach the avatar page.
@@ -1303,38 +2005,61 @@
     if (sn.move && sn.move.vote && sn.move.vote !== snSent.vote) { snSent.vote = sn.move.vote; hostReq('songnext-move', { vote: sn.move.vote, song: sn.move.song }); }
   }
   /** the avatar page's word on the roll call board (null while none is up, or its answer is old) */
-  const rollcallAck = () => { const k = st.maskAck && st.maskAck.rollcall; return k && performance.now() - st.maskAckAt < 3500 ? k : null; };
+  const rollcallAck = () => {
+    const page = settings.mask ? st.maskAck : st.heroAck;
+    const stamp = settings.mask ? st.maskAckAt : st.heroAckAt;
+    return page?.rollcall && performance.now() - stamp < 3500 ? page.rollcall : null;
+  };
   // V9 COLOURS (js/v9/theme.js): the deck's colour theme, strobe switch and intensity, to the avatar page (the relay keeps the newest)
   const themeCmd = (o) => { claim(); send({ t: 'v9-theme', theme: String((o && o.theme) || 'crimson'), strobe: !!(o && o.strobe === true), intensity: Math.max(0, Math.min(100, Math.round(Number(o && o.intensity) || 0))), ...(o && o.own === true ? { own: o.own === true } : null), ...(o && o.cbeat === true ? { cbeat: true } : null), ...(o && o.gshift === true ? { gshift: true } : null) }); };      // (DEC 9: own = his colour over the theme; cbeat / gshift = the beat colour modes; each sent only when on)
   // ------------------------------------------------------------------ V9 SHOW OPENING (V9-SHOW-OPEN.md)
   // Two buttons. The avatar page does the work (js/v9-show-page.js) and reports back in its answers (`show`).
-  const showAck = () => { const k = st.maskAck && st.maskAck.show; return k && performance.now() - st.maskAckAt < 3500 ? k : null; };
+  // Dec 18: the countdown runs over EVERY host (js/v9-show-any.js on the avatar page, `showAny` in either page's answer); the
+  // Mask's own opening (`show`) when the Mask runs it. Whichever has a countdown up is the one the buttons read.
+  const showAck = () => {
+    const fresh = (at) => performance.now() - at < 3500;
+    const k = st.maskAck && fresh(st.maskAckAt) ? st.maskAck.show || null : null;
+    const any = settings.mask ? (st.maskAck && fresh(st.maskAckAt) ? st.maskAck.showAny || null : null) : (st.heroAck && fresh(st.heroAckAt) ? st.heroAck.showAny || null : null);
+    if (any && any.state !== 'off') return any;
+    if (k && settings.mask && (k.state !== 'off' || k.running)) return k;
+    return (settings.mask && k) || any || null;
+  };
   const showCmd = (o) => { if (!L.v9Shows('countdown')) return; claim(); send({ t: 'show-cmd', ...o }); };
   function wireShow() {
     const start = $('showStart'), fireB = $('showFire'); if (!start || !fireB) return;
-    start.addEventListener('click', () => { const k = showAck(); if (k && k.state === 'card') showCmd({ do: 'stop' }); else showCmd({ do: 'countdown', seconds: Math.round(60 * Math.min(60, Math.max(0.5, Number($('showMin').value) || 10))), music: musicNow() }); start.blur(); });
+    if (show31 && fitting && $('showMin')?.value === '10') $('showMin').value = '1';
+    start.addEventListener('click', () => {
+      if (show31 && fitting && !live.on) { renderShow(); return; }
+      const k = showAck(); if (k && k.state === 'card') showCmd({ do: 'stop' }); else showCmd({ do: 'countdown', seconds: Math.round(60 * Math.min(60, Math.max(0.5, Number($('showMin').value) || (show31 && fitting ? 1 : 10)))), music: musicNow(), host: String(window.RVShowHost || '').slice(0, 80) }); start.blur(); });
     fireB.addEventListener('click', () => { showCmd({ do: 'transform' }); fireB.blur(); });
-    // COUNTDOWN MUSIC: on / off and the volume are saved and go to the Mask at once (mid-run too); the fade is 3 s
-    const mus = $('showMusic'), vol = $('showVol'), fadeB = $('showMusicFade');
-    if (mus && vol && fadeB) {
-      let volAt = 0;
-      mus.addEventListener('click', () => { settings.cdMusic = !settings.cdMusic; save(); showCmd({ do: 'music', ...musicNow() }); renderShow(); mus.blur(); });
-      vol.addEventListener('input', () => { settings.cdVol = Math.min(1, Math.max(0, Number(vol.value) || 0)); save(); renderShow(); const now = performance.now(); if (now - volAt > 120) { volAt = now; showCmd({ do: 'music', ...musicNow() }); } });
-      vol.addEventListener('change', () => { showCmd({ do: 'music', ...musicNow() }); vol.blur(); });
-      fadeB.addEventListener('click', () => { showCmd({ do: 'musicFade' }); fadeB.blur(); });
+    // Portrait stays visual-only. Eligible owners opt in through the desk's separate verified output.
+    for(const id of ['showMusic','showVol','showMusicFade']){
+      const b=$(id);
+      if(b){b.disabled=true;b.title='Visual countdown only here. Eligible owners can play music from Audience cards.';}
     }
+    renderShow();
     setInterval(renderShow, 500);
   }
-  const musicNow = () => ({ on: settings.cdMusic === true, vol: Math.round(settings.cdVol * 100) / 100 });      // COUNTDOWN MUSIC
+  const musicNow = () => ({ on: false, vol: 0 });      // COUNTDOWN MUSIC
   function renderShow() {
     const card = $('showCard'); if (!card) return;
-    card.hidden = !settings.mask || !L.v9Shows('countdown'); if (card.hidden) return;
-    // V9 INTEGRATION: the show opening needs the Mask's own picture; Camera mode draws none (the avatar page ignores a show command then)
-    if (settings.camMode) { $('showStart').disabled = $('showFire').disabled = true; $('showHint').textContent = 'Camera mode is on. The countdown and the transform need the Mask: switch Camera mode off first.'; $('showFireHint').textContent = ''; return; }
-    $('showStart').disabled = false;
-    const k = showAck(), up = !!(k && k.state === 'card');
+    // Dec 18: the countdown works over EVERY host (3D, classic, the Masks, Face Cam): js/v9-show-any.js on the avatar page.
+    // Only the Transform button (his real face <-> the Mask) stays the Mask's, outside camera mode.
+    card.hidden = !L.v9Shows('countdown'); if (card.hidden) return;
+    $('showStart').disabled = show31 && fitting && !live.on;
+    if($('showStart').disabled){
+      $('showStart').textContent='Start countdown';
+      $('showHint').textContent='Start the portrait first. Pausing it cancels the opening.';
+      $('showFire').disabled=true;
+      return;
+    }
+    const k = showAck(), up = !!(k && k.state === 'card'), tfMask = settings.mask && !settings.camMode;
     renderMusic(k);
     $('showStart').textContent = up ? 'Stop the countdown' : 'Start countdown';
+    if (!tfMask) { $('showFire').disabled = true; $('showFire').textContent = 'BACK TO MY REAL FACE'; $('showFireHint').textContent = settings.mask ? 'Camera mode is on: the Transform is the Mask\'s, switch Camera mode off for it. The countdown works here.' : 'The Transform is the Mask\'s: pick MASK at the top for it. The countdown works with this host.';
+      $('showHint').textContent = up ? Math.floor(k.left / 60) + ':' + String(k.left % 60).padStart(2, '0') + ' left. Ignition ' + Math.round(k.meter * 100) + ' % (' + k.taps + ' taps, ' + k.gifts + ' gifts). The time does not change.'
+        : 'Minutes until you start (0.5 = 30 seconds). Your host sleeps behind the countdown card on the glowing wires; taps, gifts and new viewers wake it. At zero the card burns away on the beat and your host is live. Taps and gifts never change the time.';
+      return; }
     $('showFire').disabled = !live.on || (up && k.left > 0);
     $('showFire').textContent = k && k.queued ? 'QUEUED (press again to cancel)' : k && k.running ? 'TRANSFORMING... (press to go straight back)' : k && k.state === 'real' ? 'TRANSFORM INTO THE MASK' : 'BACK TO MY REAL FACE';
     if (up) $('showHint').textContent = Math.floor(k.left / 60) + ':' + String(k.left % 60).padStart(2, '0') + ' left. Ignition ' + Math.round(k.meter * 100) + ' % (' + k.taps + ' taps, ' + k.gifts + ' gifts). The time does not change.';
@@ -1344,37 +2069,34 @@
   /** COUNTDOWN MUSIC: the switch, the volume, the fade button, and one plain sentence on what the music is doing */
   function renderMusic(k) {
     const mus = $('showMusic'), vol = $('showVol'), fadeB = $('showMusicFade'), hint = $('showMusicHint'); if (!mus || !vol || !fadeB || !hint) return;
-    const m = k && k.music ? k.music : null, playing = !!(m && m.on && (m.state === 'playing' || m.state === 'fading'));
-    mus.classList.toggle('sel', settings.cdMusic);
-    if (document.activeElement !== vol) vol.value = settings.cdVol;
-    $('showVolVal').textContent = Math.round(settings.cdVol * 100) + '%';
-    fadeB.disabled = !playing || m.state === 'fading';
-    hint.textContent = !settings.cdMusic ? 'Music off: the countdown runs silent, as before.'
-      : m && m.state === 'missing' ? 'The countdown song could not be loaded, so the countdown runs silent.'
-      : m && m.state === 'loading' ? 'Loading the countdown song...'
-      : m && m.state === 'fading' ? 'Fading the music out...'
-      : playing ? 'Your countdown song is playing. Its drop hits at zero, when the Mask wakes. Fade it out whenever you like.'
-      : 'Your countdown song plays under the countdown. Its drop hits exactly at zero, when the Mask wakes.';
+    mus.classList.toggle('sel', false);
+    vol.value = 0;
+    $('showVolVal').textContent = 'Off';
+    hint.textContent = 'Visual countdown only. Play artist submissions from the review desk.';
   }
   wireShow();
   // ------------------------------------------------------------------ V9 GIFT MISSILES (the Mask only; js/v9/missile-scene.js on the avatar page)
   // One switch and one volume, saved here and sent to the avatar page as v8-cmd actions (the relay keeps no v8-cmd, so a
   // page that loads again starts ON at 0.8): the page tells back what it has (`missiles` in its answers) and both are sent
   // again whenever they differ, at most every 2 s. Off = gifts set off the Mask's own gift effects, as before.
-  const mslAck = () => { const k = st.maskAck && st.maskAck.missiles; return k && performance.now() - st.maskAckAt < 3500 ? k : null; };
+  // FIX-F (19 Dec): the turret also runs on the 3D hosts (their answers carry `missiles` too), so the switch is read from
+  // whichever page answers now, and is sent and reconciled with or without a Mask. The lit state = the page's real state.
+  const mslAckRaw = () => settings.mask ? [st.maskAck && st.maskAck.missiles, st.maskAckAt] : [st.heroAck && st.heroAck.missiles, st.heroAckAt];
+  const mslAck = () => { const [k, at] = mslAckRaw(); return k && performance.now() - at < 3500 ? k : null; };
+  const mslLit = () => { const k = live.on && performance.now() - mslSentAt > 2000 ? mslAck() : null; return k && typeof k.on === 'boolean' ? k.on : settings.msl !== false; };
   const mslNow = () => ({ action: 'missiles', on: settings.msl !== false, vol: Math.round(settings.mslVol * 100) / 100 });
   let mslSentAt = -1e9;
-  function mslSend() { if (!settings.mask) return; mslSentAt = performance.now(); v8Cmd(mslNow()); }
+  function mslSend() { mslSentAt = performance.now(); v8Cmd(mslNow()); }
   function mslReconcile() {
-    const k = st.maskAck && st.maskAck.missiles; if (!k || !settings.mask || !panel.active) return;
+    const k = mslAckRaw()[0]; if (!k || !panel.active) return;
     const w = mslNow();
     if ((k.on !== w.on || Math.abs((Number(k.vol) || 0) - w.vol) > 0.005) && performance.now() - mslSentAt > 2000) { mslSentAt = performance.now(); send({ t: 'v8-cmd', ...w }); }
   }
   function renderMsl() {
     const card = $('mslCard'); if (!card) return;
+    $('mslOn').classList.toggle('sel', mslLit());      // FIX-F: the desk tile mirrors this, Mask or not
     card.hidden = !settings.mask; if (card.hidden) return;
     const k = live.on ? mslAck() : null, vol = $('mslVol');
-    $('mslOn').classList.toggle('sel', settings.msl !== false);
     if (document.activeElement !== vol) vol.value = settings.mslVol;
     $('mslVolVal').textContent = Math.round(settings.mslVol * 100) + '%';
     $('mslHint').textContent = settings.msl === false ? "Off: gifts set off the Mask's own gift effects, as before."
@@ -1385,7 +2107,7 @@
   { const b = $('mslOn'), v = $('mslVol');
     if (b && v) {
       let volAt = 0;
-      b.addEventListener('click', () => { settings.msl = settings.msl === false; save(); mslSend(); renderMsl(); b.blur(); });
+      b.addEventListener('click', () => { settings.msl = !mslLit(); save(); mslSend(); renderMsl(); b.blur(); });
       v.addEventListener('input', () => { settings.mslVol = Math.min(1, Math.max(0, Number(v.value) || 0)); save(); renderMsl(); const now = performance.now(); if (now - volAt > 120) { volAt = now; mslSend(); } });
       v.addEventListener('change', () => { mslSend(); v.blur(); });
     }
@@ -1401,11 +2123,12 @@
   }
   function v8Up(name) { if (!v8.held[name]) return; v8.held[name] = false; if (name === 'goo' || name === 'fire') v8Cmd({ action: 'up', name }); renderV8(); }
   function v8Fight() {
-    if (KILL.v8 || !settings.mask || !settings.v8.on) return;
+    if (KILL.v8 || !settings.v8.on) return;      // HOST BOSS: with a 3D or classic host on stage too (js/host28/host-boss.js)
     if (!live.on) { v8Say(V8T.off); return; }
     const k = v8Ack();
     if (k && k.fight) { if (k.fight.phase === 'intro' || k.fight.phase === 'fight') v8Cmd({ action: 'stop' }); return; }
     if (k && k.song && !settings.v8.fightSong) { v8Say(k.songSrc === 'ear' ? V8T.fightEar : V8T.fightSong); return; }      // (V9: only when "Fights during music" is off)
+    hostReq('show-refresh');
     v8Cmd({ action: 'fight' });
   }
   /** RELEASE A, EAT IT: the Mask eats the song now. The Mask must be picked and the avatar on; the Puppet show switch is not asked. */
@@ -1461,7 +2184,7 @@
       $('v8Moves').appendChild(b);
     }
     const sel = $('v8VoteWhich');
-    for (const [id, text] of [['random', 'Surprise me (a random one)'], ...(VPOOL ? VPOOL.TYPES.filter((t) => t !== 'random').map((t) => [t, VOTE_TITLES[t] || t]) : []), ...window.VTShow.VOTES.map((v) => [v.id, v.title]), ['own', 'My own question ...']]) { const o = document.createElement('option'); o.value = id; o.textContent = text; sel.appendChild(o); }
+    for (const [id, text] of [['random', 'Pick one for me'], ...(VPOOL ? VPOOL.TYPES.filter((t) => t !== 'random').map((t) => [t, VOTE_TITLES[t] || t]) : []), ...window.VTShow.VOTES.map((v) => [v.id, v.title]), ['own', 'My own question ...']]) { const o = document.createElement('option'); o.value = id; o.textContent = text; sel.appendChild(o); }
     sel.value = [...sel.options].some((o) => o.value === settings.v8Vote) ? settings.v8Vote : 'random';
     sel.addEventListener('change', () => { settings.v8Vote = sel.value; save(); renderV8(); });
     for (const [id, text] of [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']]) { const b = document.createElement('button'); b.className = 'opt'; b.dataset.bars = id; b.textContent = text; b.addEventListener('click', () => { v8.barsAt = performance.now(); v8Set({ bars: L.V8_BARS[id] }); b.blur(); }); $('v8Bars').appendChild(b); }
@@ -1498,7 +2221,8 @@
         if (!next) { v8Say(V8T.keyBad); return; }
         settings.v8Keys = next; v8.keyWait = ''; save(); renderV8(); return;
       }
-      if (e.ctrlKey || e.altKey || e.metaKey || typing(e) || !settings.mask || !settings.v8.on) return;
+      if (e.ctrlKey || e.altKey || e.metaKey || typing(e) || !settings.v8.on) return;
+      if (!settings.mask && !['fight', 'mouth', 'hyper', ...HANDM].includes(L.keyAction(settings.v8Keys, e.code))) return;      // HOST BOSS: with a host on stage, the fight's keys only (the puppet moves are the Mask's)
       const a = L.keyAction(settings.v8Keys, e.code); if (!a || L.GALAXY_ACTIONS.includes(a)) return;      // (V9 GALAXY: its keys are the Galaxy card's, wireGalaxy)
       e.preventDefault();
       if (e.repeat) return;
@@ -1560,6 +2284,39 @@
   // ------------------------------------------------------------------ wiring
   build();
   buildV8();
+  cast?.subscribe((files,lost) => {
+    const fallback = applyCastSettings();
+    // 3.1 CAST PAUSED: the website grants the wanted look again -> it is put back here, once, without a click.
+    const restored = !fallback && restoreCastSettings();
+    if (restored) {
+      st.castFallback = false;
+      st.ackAt = st.heroAckAt = st.maskAckAt = -1e9;
+      st.heroAck = st.maskAck = null;
+      if (settings.mask) live.mode = 'face';
+      save();
+      if (adopted && panel.active) sendAvatar();
+    }
+    if (lost.length) {
+      // Reject old thumbnail decodes, including one for a temporary Mask.
+      st.pvDecoded = st.pvCount || 0;
+      st.pvImg = st.pvWho = null;
+      st.pvAt = st.ackAt = st.heroAckAt = st.maskAckAt = -1e9;
+      st.heroAck = st.maskAck = null;
+      window.RVMonitor?.mask?.close();
+    }
+    if (fallback) {
+      st.castFallback = true;
+      live.mode = 'face';
+      live.face = 'auto';
+      save();
+      if (adopted && panel.active) sendAvatar();
+    }
+    castPauseSignal();
+    buildCast();
+    stylesShown = false;
+    $('maskStyles')?.replaceChildren();
+    render();
+  });
   wireGalaxy();
   // V9 DECK: the deck's Galaxy pad (#dkGalaxy) and Hand effect switch (#dkHandFx) call these (js/v9-deck.js reads window.VTDeckHooks).
   // The pad is his click: it switches the galaxy key back on if it was off, then calls the galaxy up (again: sends it away).
@@ -1580,7 +2337,7 @@
   $('giftSave').addEventListener('click', () => { saveGifts(false); $('giftSave').blur(); });
   $('giftReset').addEventListener('click', () => { st.giftsDirty = false; saveGifts(true); $('giftReset').blur(); });
   frame.addEventListener('load', hookTracker);
-  $('eyes').addEventListener('click', () => { claim(); settings.eyes = !settings.eyes; save(); sendAvatar(); render(); $('eyes').blur(); });
+  $('eyes').addEventListener('click', () => { claim(); settings.eyes = !settings.eyes; settings.eyeChoice=true; save(); sendAvatar(); render(); $('eyes').blur(); });
   // V9 SMART CAMERA: the switch, and K while this window is in front (never while he types, nor while a puppet-show key is
   // being changed; a puppet-show key set to K wins while the show is on: smartCamKeyTaken, and the hint says so)
   /** the puppet-show action that has K right now ('' = K is the camera's), and its name on the card */
@@ -1594,7 +2351,12 @@
     if (smartCamKeyTaken()) return;
     e.preventDefault(); setSmartCam(!settings.maskCam);
   });
-  $('mirror').addEventListener('click', () => { claim(); settings.mirror = !settings.mirror; save(); sendAvatar(); render(); $('mirror').blur(); });
+  function setMirror(value){
+    claim(); settings.mirror=!!value;
+    if(fitting)settings.directionPicked=true;
+    save(); sendAvatar(); render();
+  }
+  $('mirror').addEventListener('click', () => { setMirror(!settings.mirror); $('mirror').blur(); });
   $('hands').addEventListener('click', () => { claim(); settings.handsLine = !settings.handsLine; save(); sendHands(); render(); $('hands').blur(); });
   $('zoom').addEventListener('input', (e) => { drag.touchedAt = performance.now(); setPlace({ zoom: Number(e.target.value) }); });
   $('offx').addEventListener('input', (e) => { drag.touchedAt = performance.now(); setPlace({ x: Number(e.target.value) }); });
@@ -1607,6 +2369,9 @@
 
   $('micDevice').addEventListener('change', (e) => { settings.deviceId = e.target.value; save(); startMic(); });
   $('more').addEventListener('toggle', renderCams);
+  if (fitting) document.addEventListener('toggle', e => {
+    if (e.target.id === 'rvPrePicker' && e.target.open) renderCams();
+  }, true);
   $('more').addEventListener('toggle', () => { if ($('more').open) loadGifts(); });
   $('pwgo').addEventListener('click', async () => { const el = $('pw'); if (!el.value) return; await post('password', { password: el.value }); el.value = ''; });
   $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pwgo').click(); });
@@ -1622,30 +2387,37 @@
   });
   // Space = ON / OFF while this window is in front
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    if (e.code !== 'Space' || e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.target?.closest?.('#rvStreamTimer,#rvColors')) return;
     const tag = e.target && e.target.tagName;
     if (tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type !== 'range')) return;
     e.preventDefault();
     setOn(!live.on);
     if (document.activeElement && document.activeElement.blur && tag !== 'BODY') document.activeElement.blur();
   });
-  window.addEventListener('keyup', (e) => { if (e.code === 'Space' && !(e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range')) e.preventDefault(); });
+  window.addEventListener('keyup', (e) => { if (e.code === 'Space' && !e.target?.closest?.('#rvStreamTimer,#rvColors') && !(e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range')) e.preventDefault(); });
   // closing the window: the avatar goes off at once (the server also notices by itself within 3 s)
-  window.addEventListener('pagehide', () => { if (st.reloading) return; try { navigator.sendBeacon('/api/vt/bye', new Blob(['{}'], { type: 'text/plain' })); } catch (e) { /* the server notices anyway */ } });
-  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', listMics);
+  window.addEventListener('pagehide', () => { if (st.reloading || !panel.active) return; try { navigator.sendBeacon('/api/vt/bye', new Blob(['{}'], { type: 'text/plain' })); } catch (e) { /* the server notices anyway */ } });
+  if (fitting) {
+    for (const el of [$('remove'), $('removeHint'), $('micDevice'), $('micDevice')?.previousElementSibling]) {
+      if (el) el.hidden = true;
+    }
+    $('stage')?.setAttribute('aria-label', 'Private picture. Drag the character to move it.');
+  }
+  if (!fitting && navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', listMics);
   // an AudioContext made before any click may wait for one
   window.addEventListener('pointerdown', () => { if (mic.ctx && mic.ctx.state === 'suspended') mic.ctx.resume().catch(() => {}); }, true);
 
   render();
   connect();
-  startMic();
+  if (!fitting) startMic();
   poll();
   // the pulse: a worker's tick (keeps going while the window is minimised); the page's own timer if no worker starts
   let ticks = 0;
   const tick = () => {
     ticks++;
+    window.RVTimerDesk?.pulse();
     if (ticks % 2 === 0) poll();                                            // ~0.7 s: the server's news + this page's pulse
-    else lookAtPicture();                                                   // ~0.7 s: is the picture black or frozen?
+    else if (!fitting || settings.mask) lookAtPicture();                     // private portraits watch tracker status directly
     if (ticks % 3 === 0 && adopted && panel.active) { announce(); sendAvatar(); sendHands(); }   // ~1 s
   };
   try { const w = new Worker('js/vt-tick.js'); w.onmessage = tick; w.onerror = () => { w.terminate(); setInterval(tick, 350); }; }
@@ -1656,7 +2428,8 @@
   requestAnimationFrame(drawStage);
   setInterval(() => { if (shuffleOn() && live.on) render(); }, 1000);   // while shuffle runs the buttons follow what shows
   loadGifts();
-  window.__vt = { v8, v8Down, v8Up, v8Fight, v8Vote, v8Set, v8Ack, settings, live, st, panel, SAY, NOTE, FACE, REMOVE, SOUND, MODE, MASK, setMode, setMaskBg, setMaskViz, setGiftSounds, tryEffect, saveGifts, giftRows, onMaskRest, setOn, setCharacter, setBg, readFace, setPlace, resetPlace, setMaskColour, setColourMusic, setShuffle, shown, placeNow, who, atCard, touchCard, KILL, PLACE, COLOUR, SHUFFLE, sentence: () => sentence()[1], cls: () => sentence()[0], notes, tracker: tstate,
+  window.__vt = { setHostWorld, setLeanAssist, setMirror, cueDance, cancelGuided:()=>T()?.cancelGuided?.(), automaticHands, followHands, resumeHands, deferHands, drawingOff, handsPending:()=>!!deferredHands, chooseHandMode, handsHold, handMode: () => settings.handFx ? (customHands ? "custom" : handMode) : "off", v8, v8Down, v8Up, v8Fight, v8Vote, v8Set, v8Ack, settings, live, st, panel, SAY, NOTE, FACE, REMOVE, SOUND, MODE, MASK, setMode, setMaskBg, setMaskViz, setGiftSounds, tryEffect, saveGifts, giftRows, onMaskRest, setOn, setCharacter, setBg, readFace, setPlace, resetPlace, setMaskColour, setColourMusic, setShuffle, shown, placeNow, who, atCard, touchCard, KILL, PLACE, COLOUR, SHUFFLE, sentence: () => sentence()[1], cls: () => sentence()[0], notes, tracker: tstate,
     // V9 CONTROL DECK (js/v9-deck.js): the window's own functions, so the deck sends exactly what this window sends
+    bindHypeBar, deskTracking, handsShown, handDrops,
     v8Eat, v8Cmd, hostReq, rollcallAck, themeCmd, showAck, showCmd, setMaskStyle, setHypeStyle, setCamMode, camAlignDo, setSmartCam, smartCamKeyTaken, claim, sendAvatar, save, render, renderV8, startMic, stopMic };
 })();

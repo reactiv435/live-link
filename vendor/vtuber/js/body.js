@@ -99,6 +99,52 @@
   /** A small repeatable random source (so captures are the same every run). */
   const rng = (seed) => { let s = seed >>> 0 || 1; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; };
 
+  // ------------------------------------------------------------------ BODY2 "Natural body" switch (stage side)
+  // The tracker window's switch rides on every perf message (perf.nat). The stage remembers the last value it was told
+  // (localStorage 'rv.naturalBody'), so Off is the old body from the first frame: before the tracker connects, with
+  // body tracking off, before a first hand, after a reload. Shared with js/mochi/live.js (pinch reach) as
+  // globalThis.RVNaturalBody.on. Fresh stage follows the tracker default: Off.
+  // Near the pole axis, a tiny wrist change can reverse the elbow. Carry
+  // the previous bend into the new plane and limit only abrupt rotations.
+  // Collision correction remains authoritative and the wrist target is unchanged.
+  function steadyBend(state, dir, desired, dt) {
+    if (state.elbowPlane) {
+      const old = state.elbowPlane;
+      const inPlane = sub(old, mul(dir, dot(old, dir)));
+      if (len(inPlane) > .1) {
+        const from = norm(inPlane);
+        const angle = Math.atan2(dot(dir, cross(from, desired)), dot(from, desired));
+        const limit = 720 * RAD * Math.min(dt, .05);
+        if (Math.abs(angle) > limit) desired = qrot(qaxis(dir, Math.sign(angle) * limit), from);
+      }
+    }
+    return state.elbowPlane = desired;
+  }
+
+  const NB_KEY = 'rv.naturalBody';
+  const NB = global.RVNaturalBody || (global.RVNaturalBody = (() => {
+    let remembered = null, on = false;
+    try {
+      remembered = global.localStorage?.getItem(NB_KEY);
+      on = remembered === 'on';
+      // The embedded tracker may have changed after the last stage
+      // frame. Its explicit choice takes priority over a stale cache.
+      const value = JSON.parse(global.localStorage?.getItem('vt3_tracker_settings') || '{}')?.naturalBody;
+      if (value === 'on' || value === 'off') on = value === 'on';
+    } catch (e) { /* keep cache or fresh default */ }
+    return {
+      get on() { return on; },
+      set(v) {
+        if (typeof v !== 'boolean') return;
+        on = v;
+        const value = v ? 'on' : 'off';
+        if (remembered === value) return;
+        remembered = value;
+        try { global.localStorage?.setItem(NB_KEY, value); } catch (e) { /* this session only */ }
+      },
+    };
+  })());
+
   // ------------------------------------------------------------------ tuning (all in one place; body.params is live)
   const DEFAULTS = {
     // --- timing
@@ -121,6 +167,8 @@
     //     its true height, so some of the forward reach counts as height (judged on frames of his footage).
     raise: [-0.05, 0.3],  // the middle of his hand, in shoulder widths over his shoulder line: no effect below, full above
     raiseGain: 1.0, raiseFromDepth: 0.4, raiseMax: 1.45,
+    // BODY2 (Dec 19 playtest: reaching for a Mochi lifted the arm): with a measured palm or Natural Body guard, a push counts this much as height.
+    raiseFromDepthGuarded: 0.1,
     // --- B1 (fix round): talk gestures. While he speaks and no hand of his is in the picture, the arms make small, varied
     //     moves in front of the body (never a loop: every phrase is drawn afresh). Real hands take over the moment they
     //     are seen, through the same spring; gestures come back gestAfterHandMs after they leave. gestures:false = off.
@@ -133,6 +181,10 @@
     // round 5 (calmer): after every gesture the arms REST for gestRest seconds, and the next one waits for an emphasis in
     // his voice (gestCue over its own running level; at most gestCueWaitS), so a move lands on a word instead of a timer
     gestRest: [1.8, 4.2], gestCue: 0.10, gestCueWaitS: 1.6,
+    // RESTING HANDS (Dec 25, the Scientist: hands "floating there trying to keep themselves in place"). true = with no
+    // hand in the picture the arms hang; talk only stirs them a little from where they hang, never up to a held pose,
+    // and a lost hand is let down softly, so one that flickers hardly moves. Shares of the arm's reach: out, up, forward.
+    restHands: false, restMove: [0.02, 0.07, 0.10], restBeat: 0.06, restHold: [0.7, 1.5], restFadeInMs: 700, restLetDownMs: 1200,
     gestBeat: 0.075, gestDrift: 0.025,     // shares of the arm's reach: the bob on a syllable, the slow wander
     gestPointEvery: 6000,                 // an emphasis may bring a point at most this often (ms)
     fadeInMs: 140,        // a returning arm eases in over this long (up to 2.5 times longer when the hand has far to travel)
@@ -185,6 +237,14 @@
     breathPeriod: 3.9, breathPitch: 1.0, breathLift: 0.014, breathArm: 1.3,
     settleShift: 0.022, settleRoll: 0.9, settleEvery: [6, 12],
     talkLean: 1.2, bounce: 0.045, bounceOmega: 20, bounceZeta: 0.38, bounceAt: 0.5,
+    // BODY2: the seated rest with the guard on (directions in the body frame: [out, down = -1, forward]) for the upper
+    // arm, the forearm and the hand.
+    restBlendS: 0.4,      // a flip of the Natural body switch blends the resting arms over this long
+    // BODY2 PASS 2 ("it has to look like a performance"), Natural body On + native hosts only: deeper breathing (deg of
+    // chest pitch, share of a shoulder width of shoulder lift), a slow weight sway (deg roll) and turn (deg yaw), and a
+    // small natural move of a resting arm every aliveEvery seconds; a spoken emphasis gives a resting forearm a beat.
+    aliveBreath: 1.0, aliveBreathLift: 0.012, aliveSway: 1.4, aliveTurn: 1.8, aliveEvery: [6, 13], aliveBeat: 7, aliveMoveK: [1, 1, 1],
+    restSeat: { elbow: [0.16, -1, -0.10], fore: [-0.18, -1, 1.30], hand: [-0.12, -1, 1.20] },
     armSway: 1.6,         // idle arms: degrees of slow drift
     armHang: 0.6, armHangMax: 12,   // a resting arm keeps hanging when the chest rolls (a lean, a tilt): it turns back by this share of the
                           // roll, up to this many degrees, instead of swinging out with the shoulders like a coat hanger...
@@ -221,14 +281,34 @@
   }
 
   // ------------------------------------------------------------------ the module
+  // Share capture time between physical arms and the guest bridge. OBS
+  // uses epoch stamps. A remote monotonic clock only supplies relative age.
+  function captureTime(packet, stamp, arrived) {
+    if (!fin(stamp) || !fin(arrived)) return -Infinity;
+    const sent = fin(packet?.sent) ? packet.sent : stamp;
+    if (stamp > sent + 1) return -Infinity;
+    const latest = arrived - Math.max(0, sent - stamp);
+    if (stamp < 1e12) return latest;
+    const origin = global.performance?.timeOrigin;
+    const local = fin(origin) ? stamp - origin : -Infinity;
+    // The current worker sends performance epoch stamps. Never re-age these against the wall clock.
+    if (packet?.captureClock === 'performance') return local > arrived + 2 ? -Infinity : Math.min(latest, local);
+    const wall = nowMs() - (Date.now() - stamp);
+    const t = Math.abs(arrived - local) <= Math.abs(arrived - wall) + 1 ? local : wall;
+    return t > arrived + 2 ? -Infinity : Math.min(latest, t);
+  }
   function create(scene, hero, opts) {
     if (!hero || !hero.root) throw new Error('VTBody.create: hero.root is missing');
     const P = Object.assign({}, DEFAULTS, opts || {});
+    const native = !!hero.spec?.faceit && (hero.id === 'cat07' || hero.id === 'hatter15');
+    // TRACK GUARD (tracking/lib/track-guard.js): the shared loss / reacquire rules. ?smooth=0 = the arms exactly as before.
+    const TG = native && global.RVTrackGuard && (!global.RVSmooth || global.RVSmooth.on) ? global.RVTrackGuard : null;
     try {
       if (typeof location !== 'undefined' && location && new URLSearchParams(location.search || '').get('v7arms') === '0') { P.edgeArms = false; P.torsoCue = false; P.shrugLiftArm = 0; }
     } catch (e) { /* no page: the defaults */ }
     const rig = findRig(hero);
     const random = rng(hero.id === 'melanie' ? 7411 : 2903);
+    const randomAlive = rng(hero.id === 'hatter15' ? 5171 : 3319);   // BODY2 PASS 2: its own stream (the old idle life draws exactly as before)
 
     // ---- node table, parents first. model space = the space of hero.root's children.
     const N = [];           // { node, par, lp, lq, ls, bp, bq, mp, mq, ms, wq, wp }
@@ -281,6 +361,19 @@
       const dist = (i, j) => len(sub(N[i].mp, N[j].mp));
       for (const s of ['l', 'r']) {
         const a = sides[s];
+        // The 07/15 exports have +Y-oriented upper arms.
+        // Other skeletons can have their own resting and swing conventions.
+        a.longY = native && norm(N[a.fore].lp)[1] > .99;
+        // These A-pose exports have no idle track to restore the arms. A
+        // smoothed or danced rotation differs from our last write and is
+        // output, never the next frame's bind pose. A mood turns the
+        // clavicle after this pass. Reusing that turn as a fresh base each
+        // time a tracked shrug also moves the shoulder winds the arm up.
+        if (a.longY && !hero.idle) {
+          for (const i of [a.shoulder, a.arm, a.fore, a.hand]) {
+            if (i >= 0) N[i].armBase = N[i].lq.slice();
+          }
+        }
         a.L1 = dist(a.arm, a.fore); a.L2 = dist(a.fore, a.hand); a.reach = a.L1 + a.L2;
         a.fLocal = norm(qrot(qconj(N[a.hand].mq), norm(sub(N[a.hand].mp, N[a.fore].mp))));   // fallback: fingers continue the forearm
         a.nLocal = null; a.handLen = a.L2 * 0.6; a.squashAxis = 0;
@@ -366,9 +459,68 @@
       out.ok = true;
       return finish(out);
     }
+    // Native 07/15 hands start open, palms facing us in an A pose. Derive
+    // their axes from their own knuckles once at bind. Work entirely below
+    // Babylon's glTF __root__, since its handedness reflection would reverse
+    // a world-space cross product. The wrist itself is also free to roll.
+    function nativePalm(a) {
+      const hand = N[a.hand], wrist = hand.node;
+      function point(name) {
+        let n = hero.node(name), p = [0, 0, 0];
+        for (let i = 0; n && n !== wrist && i < 8; i++, n = n.parent) {
+          const t = n.position, r = n.rotationQuaternion, s = n.scaling;
+          if (!t || !r || !s || !(s.x > 0 && s.y > 0 && s.z > 0)) return null;
+          p = add([t.x, t.y, t.z], qrot([r.x, r.y, r.z, r.w], [p[0]*s.x, p[1]*s.y, p[2]*s.z]));
+        }
+        return n === wrist && vec3ok(p) ? p : null;
+      }
+      const i = point(wrist.name + 'Index1'), m = point(wrist.name + 'Middle1'), p = point(wrist.name + 'Pinky1');
+      if (!i || !m || !p || len(m) < 1e-6 || len(sub(i, p)) < 1e-6) return;
+      const dir = norm(m), across = norm(sub(i, p));
+      const left = wrist.name === 'LeftHand';
+      const palm = mul(cross(dir, across), left ? 1 : -1);
+      if (len(palm) < 0.35) return;
+      a.fLocal = dir;
+      a.nLocal = norm(palm);
+      // Most of the fingers are skinned to their own bones. The old wrist
+      // vertex envelope ends near the knuckles, short of a real fingertip.
+      const tip = point('RV_IndexTip.' + (left ? 'L' : 'R'));
+      const reach = tip ? dot(tip, dir) * hand.ms : 0;
+      if (reach > len(m) * hand.ms && reach < a.L2 * 1.25) a.handLen = reach;
+      // Cache a softer silhouette for these A-pose exports. The idle target
+      // leaves clearance for the skirt and cuffs. Tracked arms retain the full
+      // original reach and coordinate system, including the wrist.
+      if (hero.idle || !(a.L1>0 && a.L2>0)) return;
+      const cat=hero.id==='cat07', side=a.out, arm=N[a.arm], fore=N[a.fore];
+      // BODY2 (Dec 19 playtest: "when tracking stops ... it still needs to look good"): with the guard on, a SEATED
+      // rest as well (a.relaxedSeat): the upper arm hangs a little back by the side, the forearm reaches forward and in,
+      // so the hands rest over the thighs with the elbows bent, not hanging straight beside the seat. The old rest stays
+      // in a.relaxed: ?smooth=0, or "Natural body: Off" in the tracker window (perf.body.nat === false), uses it.
+      const make=R2=>{
+        const elbow=R2 ? norm([side*R2.elbow[0],-1,R2.elbow[2]]) : norm([side*(cat ? .30 : .26),-1,side>0 ? .015 : -.026]);
+        const down=R2 ? norm([side*R2.fore[0],-1,R2.fore[2]]) : norm([side*(cat ? .26 : .19),-1,(cat ? .43 : .32)+(side>0 ? .04 : 0)]);
+        const lift=qfromto(norm(sub(fore.mp,arm.mp)),elbow);
+        const bend=qfromto(qrot(lift,norm(sub(hand.mp,fore.mp))),down);
+        const qA=qmul(lift,arm.mq);
+        // Share palm roll with the forearm, leaving a relaxed wrist.
+        const qD=qmul(qaxis(down,side*.44),qmul(bend,lift));
+        const qF=qmul(qD,fore.mq),qH=qmul(qD,hand.mq);
+        const aim=R2 ? norm([side*R2.hand[0],-1,R2.hand[2]]) : norm([side*(cat ? .19 : .12),-1,cat ? .25 : .19]);
+        const settle=qfromto(qrot(qH,dir),aim);
+        const tucked=qmul(qaxis(aim,side*.57),qmul(settle,qH));
+        return {
+          arm:qnorm(qmul(qconj(N[arm.par].mq),qA)),
+          fore:qnorm(qmul(qconj(qA),qF)),
+          hand:qnorm(qmul(qconj(qF),tucked))
+        };
+      };
+      a.relaxed=make(null);
+      a.relaxedSeat=TG ? make(P.restSeat) : null;
+    }
     function finish(out) {
       for (const s of ['l', 'r']) {
         const a = sides[s];
+        if (native && typeof hero.node === 'function') nativePalm(a);
         if (!a.nLocal) {     // no bind data: any direction square to the fingers
           let t = cross(a.fLocal, [0, 0, 1]); if (len(t) < 0.2) t = cross(a.fLocal, [0, 1, 0]);
           a.nLocal = norm(t);
@@ -392,7 +544,7 @@
     let S;
     function resetState() {
       S = {
-        buf: { s0: null, s1: null, t0: 0, t1: 0, offset: null, interval: 40, gap: 33, lastKey: null, lastAt: -1e9, lastArrive: -1e9 },
+        buf: { s0: null, s1: null, t0: 0, t1: 0, offset: null, interval: 40, gap: 33, lastKey: null, lastAt: -1e9, lastArrive: -1e9, lag: 0, captures: { l: {}, r: {} } },
         arm: { l: armState(), r: armState() },
         torso: { w: 0, tilt: { x: 0, v: 0 }, twist: { x: 0, v: 0 }, lx: { x: 0, v: 0 }, lz: { x: 0, v: 0 }, shrug: { l: { x: 0, v: 0 }, r: { x: 0, v: 0 } } },
         life: { settle: { x: 0, v: 0 }, settleGoal: 0, settleNext: 0, bounce: { x: 0, v: 0 }, talkFast: 0, talkSlow: 0, bounceAt: -1e9, t0: null },
@@ -408,10 +560,15 @@
     const debug = { costMs: 0, costMax: 0, costAvg: 0, arms: { l: null, r: null }, torso: null, interval: 0, offset: 0, pushes: 0, sig: null, measured: M.ok };
 
     // ---- perf -> a flat sample
-    function readArm(a) {
+    function readArm(a, side) {
       if (!a || !vec3ok(a.wrist)) return null;
       if (a.src === 'edge' && !P.edgeArms) return null;
-      return { w: [a.wrist[0], a.wrist[1], a.wrist[2]], e: vec3ok(a.elbow) ? [a.elbow[0], a.elbow[1], a.elbow[2]] : null, edge: a.src === 'edge' };
+      const arm = { w: [a.wrist[0], a.wrist[1], a.wrist[2]], e: vec3ok(a.elbow) ? [a.elbow[0], a.elbow[1], a.elbow[2]] : null, edge: a.src === 'edge' };
+      const s = a.shoulder;
+      if (native && Array.isArray(s) && fin(s[0]) && fin(s[1]) &&
+          side*s[0] >= .279 && side*s[0] <= .501 && Math.abs(s[1]) <= .231)
+        arm.shoulder = [s[0], s[1]];
+      return arm;
     }
     function readHand(h) {
       if (!h || !vec3ok(h.palm) || !vec3ok(h.dir)) return null;
@@ -419,7 +576,8 @@
       let four = 0;
       if (c && c.length >= 5) four = (c[1] + c[2] + c[3] + c[4]) / 4;
       else if (h.pose === 'fist') four = 1;
-      return { palm: norm(h.palm), dir: norm(h.dir), curl: fin(four) ? clamp(four, 0, 1) : 0, pose: h.pose || null };
+      return { weakRoll: native && h.weakRoll === true && h.whole === false,
+        palm: norm(h.palm), dir: norm(h.dir), curl: fin(four) ? clamp(four, 0, 1) : 0, pose: h.pose || null };
     }
     function extract(perf) {
       const b = perf.body || null, h = perf.hands || null;
@@ -429,40 +587,107 @@
         if (Array.isArray(b.lean)) { out.lx = fin(b.lean[0]) ? b.lean[0] : 0; out.lz = fin(b.lean[1]) ? b.lean[1] : 0; }
         if (Array.isArray(b.shrug)) out.shrug = [fin(b.shrug[0]) ? b.shrug[0] : 0, fin(b.shrug[1]) ? b.shrug[1] : 0];
         if (Array.isArray(b.head) && fin(b.head[0]) && fin(b.head[1]) && b.head[2] > 0.05) out.head = [b.head[0], b.head[1], b.head[2]];
-        if (b.arms) { out.arm.l = readArm(b.arms.l); out.arm.r = readArm(b.arms.r); }
+        // Only the arm solver gets this neutral aiming reference. It is
+        // the same shoulder-to-eye ratio used for a level phone mesh.
+        else if (native && b.fittedArms === true) out.head = [0, .55, 1 / 2.32];
+        if (b.arms) { out.arm.l = readArm(b.arms.l, -1); out.arm.r = readArm(b.arms.r, 1); }
       }
       if (h) { out.hand.l = readHand(h.l); out.hand.r = readHand(h.r); }
       return out;
     }
+    // Sparse phone hands can move most of an arm length in a single
+    // bad exposure. A repeat inside a face or body packet is not a vote.
+    // Ease into a new direction, then follow a confirmed reach in full.
+    function sparseReach(c,arm,h,stamp,gap,face) {
+      if(!TG||face?.viewKind!=='phone'||!arm||arm.edge||arm.disputed||
+          c.source!=='hand'||!h||h.at!==stamp||c.stamp!==stamp||!(h.conf>=.65&&h.conf<=1)){
+        c.motion=null;return;
+      }
+      const p=c.motion?.run===face.viewRun&&c.motion?.mirror===face.mirror?c.motion:null;
+      if(p?.at===stamp){arm.w=p.w;return;}
+      const elapsed=p?stamp-p.at:gap;
+      const sparse=elapsed>=110&&elapsed<=300;
+      let d=null;
+      if(p&&sparse) {
+        d=sub(arm.w,p.w);
+        const move=len(d),prev=p.d?len(p.d):0;
+        // Distances use shoulder widths. A real lift starts on this
+        // exposure. A follow-through on the next one gets full travel.
+        const continuing=prev>Math.max(.08,.24*move)&&dot(d,p.d)>.45*move*prev;
+        if(move>.27&&!continuing)arm.w=add(p.w,mul(d,.27/move));
+      }
+      c.motion={w:arm.w,d,at:stamp,sparse,run:face.viewRun,mirror:face.mirror,elbow:!!arm.e,paired:!!p?.elbow&&elapsed<300};
+    }
     function ingest(perf, tMs) {
       const b = S.buf;
       if (!perf || typeof perf !== 'object') return;
+      if (typeof perf.nat === 'boolean') NB.set(perf.nat);   // BODY2: before any early return (an idle perf carries it too)
       // The tracker sends one perf per FACE frame and repeats its newest body result under each, with that result's
       // own capture time in body.at / hands.at. A body sample is new when that time changes, and that time (not the
       // face frame's) places it on the clock. Without it (the lab, older senders) every message is one sample at perf.at.
       const pb = perf.body, ph = perf.hands;
+      if (typeof perf.nat !== 'boolean' && pb && pb.nat === false) NB.set(false);   // BODY2: an older tracker marks only the body
       const own = pb && fin(pb.at) ? pb.at : (ph && fin(ph.at) ? ph.at : null);
+      if (native && own == null && !pb && !ph?.l && !ph?.r) return;
       const key = own != null ? 'b' + own : (perf.seq != null ? perf.seq : '') + '|' + perf.at;
-      if (key === b.lastKey) { if (own != null) b.lastArrive = tMs; return; }      // the same sample again: the tracker is alive, nothing new
-      b.lastKey = key;
+      // A repeated native capture can be rendered any number of times but
+      // never renews an arm's age. Legacy clips retain their old heartbeat.
+      if (key === b.lastKey) { if (!native && own != null) b.lastArrive = tMs; return; }
       const at = own != null ? own : (fin(perf.at) ? perf.at : tMs);
-      if (at <= b.lastAt && at > b.lastAt - 2000) return;       // older than the newest one already in hand
+      if (at <= b.lastAt && (native ? tMs - b.lastArrive < 620 : at > b.lastAt - 2000)) return;
+      const observed = native ? captureTime(perf, at, tMs) : tMs;
+      if (native && (tMs - observed > P.staleMs || observed < b.lastArrive)) return;
+      if (native && at < b.lastAt) {
+        b.offset = null; b.captures = { l: {}, r: {} };
+      }
+      b.lastKey = key;
       const lat = tMs - at;
       if (b.offset == null || lat < b.offset || Math.abs(lat - b.offset) > 1500) b.offset = lat; else b.offset += (lat - b.offset) * 0.01;
       const gap = at - b.lastAt;
       if (gap > 0 && gap < 1000) b.gap += (clamp(gap, 8, 600) - b.gap) * 0.3;       // the real time between body samples (not capped like `interval`)
       b.s0 = gap > 0 && gap < 250 ? b.s1 : null; b.t0 = b.t1;
-      b.s1 = extract(perf); b.t1 = at + b.offset; b.lastAt = at; b.lastArrive = tMs;
+      b.s1 = extract(perf); b.t1 = at + b.offset; b.lastAt = at; b.lastArrive = observed;
+      if (native && TG) {
+        // TRACK GUARD: a wrist that teleports is held back one sample unless the next sample confirms it
+        b.gate = b.gate || { l: new TG.OutlierGate(TG.TUNE.wrist), r: new TG.OutlierGate(TG.TUNE.wrist) };
+        for (const s of ['l', 'r']) { const arm = b.s1.arm[s]; if (arm) { const w = b.gate[s].push(arm.w, at); if (w !== arm.w) { arm.w = w.slice(); arm.e = null; } } }
+      }
+      if (native) {
+        b.lag = clamp(tMs - observed, 0, 120);
+        for (const s of ['l', 'r']) {
+          const c = b.captures[s], raw = ph?.[s];
+          c.source = pb?.arms?.[s]?.src;
+          // Keep a visible crossed wrist on its measured path. It may
+          // complete a clap, but supplies no evidence for extra speed.
+          if (b.s1.arm[s]) b.s1.arm[s].disputed=raw?.ambiguous===true;
+          const stamp = raw?.at ?? ph?.at ?? at;
+          if (raw && stamp !== c.stamp) {
+            const captured = captureTime(perf, stamp, tMs);
+            if (captured > (c.hand ?? -Infinity) && (stamp > (c.stamp ?? -Infinity) || tMs - c.hand > 620)) {
+              c.stamp = stamp; c.hand = captured;
+            }
+          }
+          if (raw && c.stamp !== stamp) b.s1.hand[s] = null;
+          if(sides[s].longY)sparseReach(c,b.s1.arm[s],raw,stamp,gap,perf.face);
+          c.arm = c.source === 'hand' ? (raw && c.stamp === stamp ? c.hand : -Infinity) : observed;
+        }
+      }
       if (b.s0) b.interval += (clamp(b.t1 - b.t0, 8, 150) - b.interval) * 0.15;
     }
     const mixArm = (a, b, u) => {
       if (!b) return null; if (!a) return b;
-      return { w: lerp3(a.w, b.w, u), e: b.e ? (a.e ? lerp3(a.e, b.e, u) : b.e) : null, edge: b.edge };
+      const arm = { w: lerp3(a.w, b.w, u), e: b.e ? (a.e ? lerp3(a.e, b.e, u) : b.e) : null, edge: b.edge };
+      if (b.shoulder) {
+        // Match wrist interpolation but never predict past a measured tilt.
+        const s = a.shoulder, d = b.shoulder, k = Math.min(1, u);
+        arm.shoulder = s ? [lerp(s[0], d[0], k), lerp(s[1], d[1], k)] : d;
+      }
+      return arm;
     };
     const mixHand = (a, b, u) => {
       if (!b) return null; if (!a) return b;
       const uc = clamp(u, 0, 1.25);
-      return { palm: norm(lerp3(a.palm, b.palm, uc), b.palm), dir: norm(lerp3(a.dir, b.dir, uc), b.dir), curl: clamp(lerp(a.curl, b.curl, uc), 0, 1), pose: b.pose };
+      return { weakRoll: b.weakRoll, palm: a.weakRoll ? b.palm : norm(lerp3(a.palm, b.palm, uc), b.palm), dir: norm(lerp3(a.dir, b.dir, uc), b.dir), curl: clamp(lerp(a.curl, b.curl, uc), 0, 1), pose: b.pose };
     };
     function sampleAt(tMs) {
       const b = S.buf;
@@ -471,7 +696,20 @@
       const lag = b.interval * (1 - clamp(P.lead, 0, 0.6));
       const u = clamp((tMs - lag - b.t0) / (b.t1 - b.t0), 0, 1 + clamp(P.lead, 0, 0.6) + 0.1);
       const a = b.s0, c = b.s1, ub = clamp(u, 0, 1.15);
-      const out = { body: c.body, tilt: c.tilt, twist: c.twist, lx: c.lx, lz: c.lz, shrug: c.shrug, head: c.head, arm: { l: mixArm(a.arm.l, c.arm.l, u), r: mixArm(a.arm.r, c.arm.r, u) }, hand: { l: mixHand(a.hand.l, c.hand.l, u), r: mixHand(a.hand.r, c.hand.r, u) } };
+      // A brief lead keeps a quick reach responsive. Settle back to the
+      // measured wrist if the next packet is late. Never keep extrapolating a
+      // crossed arm, a clipped wrist or a palm normal through tracking loss.
+      const extra = native ? Math.min(Math.max(0, u - 1), .42, 18 / (b.t1 - b.t0)) *
+        (1 - smooth((tMs - b.t1 - 44) / 66)) : 0;
+      const armAt = s => {
+        const old = a.arm[s], arm = c.arm[s];
+        if (!native || !old || !arm || u <= 1) return mixArm(old, arm, u);
+        const move = len(sub(arm.w, old.w));
+        const ahead = old.edge || arm.edge || old.disputed || arm.disputed || move > .52 ? 0 : Math.min(extra, .097 / Math.max(.001, move));
+        return mixArm(old, arm, 1 + ahead);
+      };
+      const uh = native ? Math.min(u, 1) : u;
+      const out = { body: c.body, tilt: c.tilt, twist: c.twist, lx: c.lx, lz: c.lz, shrug: c.shrug, head: c.head, arm: { l: armAt('l'), r: armAt('r') }, hand: { l: mixHand(a.hand.l, c.hand.l, uh), r: mixHand(a.hand.r, c.hand.r, uh) } };
       if (a.body && c.body) {
         out.tilt = lerp(a.tilt, c.tilt, ub); out.twist = lerp(a.twist, c.twist, ub); out.lx = lerp(a.lx, c.lx, ub); out.lz = lerp(a.lz, c.lz, ub);
         out.shrug = [lerp(a.shrug[0], c.shrug[0], ub), lerp(a.shrug[1], c.shrug[1], ub)];
@@ -509,9 +747,18 @@
       return add(center, qrot(q, outLoc));
     }
     /** The body pushes a hand straight FORWARD (the hand keeps its height and side), never up toward the face. */
-    function forward(center, q, r, p) {
+    function forward(center, q, r, p, soften) {
       const loc = qrot(qconj(q), sub(p, center));
       const k = 1 - (loc[0] / r[0]) * (loc[0] / r[0]) - (loc[1] / r[1]) * (loc[1] / r[1]);
+      // A wrist crossing the opposite shoulder can be behind the torso.
+      // Taper the forward correction outside the silhouette instead of
+      // jumping from behind it to the front edge in one frame.
+      if (soften && k < .09) {
+        if (k <= -.4) return null;
+        const rim = r[2] * .3 * Math.exp((k-.09)/.18);
+        if (loc[2] >= rim) return null;
+        return add(center, qrot(q, [loc[0], loc[1], lerp(loc[2],rim,smooth(1+k/.4))]));
+      }
       if (k <= 0) return null;
       const z = r[2] * Math.sqrt(k);
       if (loc[2] >= z) return null;
@@ -524,11 +771,24 @@
       const neck = N[I.neck].mp;
       if (M.headBind) { hc = add(hn.mp, mul(qrot(hn.mq, M.headBind.local), hn.ms)); hr = M.headBind.r; }
       else { hc = add(M.head.c, sub(hn.mp, M.headP0)); hr = M.head.r; }
+      // The photograph's ear midpoint sits just below the eye line. A
+      // hairstyle, hat or wrist clearance cannot set the size of a cheek.
+      // Transform the measured face plane in model space, like the skull.
+      let aim = null;
+      if (native && hero.anchor?.measured && hero.faceLocal && hero.mouthLocal) {
+        const size = hero.anchor.crown - hero.anchor.chin;
+        const mark = p => add(hn.mp, mul(qrot(hn.mq, [p.x,p.y,p.z]), hn.ms));
+        const eyes = mark(hero.faceLocal), lips = mark(hero.mouthLocal);
+        if (size > .08 && size < .65 && vec3ok(eyes) && vec3ok(lips)) {
+          aim={c:lerp3(eyes,lips,.28), r:[.39*size,.405*size,.26*size]};
+        }
+      }
       const h = ctx && ctx.head;
       if (h) {
         const yaw = fin(h.yaw) ? h.yaw : fin(h[0]) ? h[0] : 0, pitch = fin(h.pitch) ? h.pitch : fin(h[1]) ? h[1] : 0, roll = fin(h.roll) ? h.roll : fin(h[2]) ? h[2] : 0;
         const d = qmul(qaxis([0, 0, 1], -roll * RAD), qmul(qaxis([0, 1, 0], yaw * RAD), qaxis([1, 0, 0], -pitch * RAD)));
         hc = add(neck, qrot(d, sub(hc, neck))); hq = qmul(d, hq);
+        if (aim) aim.c=add(neck,qrot(d,sub(aim.c,neck)));
       }
       const hand = (sides.l.L2 + sides.r.L2) / 2 * P.handRadius;
       const tn = N[I.hips];
@@ -536,6 +796,7 @@
       if (M.torsoBind) { tc = add(tn.mp, mul(qrot(tn.mq, M.torsoBind.local), tn.ms)); tr = M.torsoBind.r; tq = qmul(tn.mq, qconj(M.torsoBindQ0)); }
       else { tc = M.torso.c; tr = M.torso.r; tq = QI; }
       return {
+        aim,
         head: { c: hc, q: hq, r: [hr[0] * P.headMargin + hand, hr[1] * P.headMargin + hand, hr[2] * P.headMargin + hand] },
         torso: { c: tc, q: tq, r: [tr[0] * P.torsoMargin + hand, tr[1] * P.torsoMargin + hand, tr[2] * P.torsoMargin + hand] },
       };
@@ -544,26 +805,71 @@
     if (M.torsoBind) M.torsoBindQ0 = M.torsoBind.q;
     M.headP0 = N[I.head].mp.slice();
 
+    function headClearance(col,p,arm) {
+      const h=col.head;
+      if (!col.aim && !arm.longY) return ellipsoid(h.c,h.q,h.r,p,P.faceFront);
+      // Native: keep the hand on the face landmark chosen in the picture.
+      // The dressed volume (including hat and hand radius) still sets its
+      // clearance. Intersect a camera-depth ray, preserving x and y even
+      // when the host looks sideways. Near the silhouette the extra depth
+      // tends to zero. A lifted hand can still pass outside the brim.
+      const inv=qconj(h.q);
+      const x=qrot(inv,sub(p,h.c)),dz=qrot(inv,[0,0,1]);
+      let a=0,b=0,c=-1;
+      for (let i=0;i<3;i++){
+        const s=1/h.r[i],u=x[i]*s,v=dz[i]*s;
+        a+=v*v;b+=v*u;c+=u*u;
+      }
+      if(!(a>1e-7)) return null;
+      // A seen palm is in front even when a noisy wrist estimate puts it
+      // behind the back surface. The old inside-only check could jump the
+      // full diameter in one frame. Ease in before the silhouette, with a
+      // matched slope at the rim to avoid a square-root velocity spike.
+      const chord=b*b/a-c;
+      if(chord<=-.25)return null;
+      const half=chord>=.04?Math.sqrt(chord):.20*Math.exp(12.5*(chord-.04));
+      const d=(-b/a+half/Math.sqrt(a))*smooth(1+chord*4);
+      return d>1e-7?[p[0],p[1],p[2]+d]:null;
+    }
+
     function constrain(a, shoulder, p, col, st, fdir) {
       // reach, then the colliders, then reach again (the colliders win near the body; the reach wins far away)
       const reachMax = a.reach * P.maxReach, reachMin = a.reach * P.minReach;
       const fit = (q) => {
         const d = sub(q, shoulder), l = len(d);
         if (l > reachMax) return add(shoulder, mul(d, reachMax / l));
-        if (l < reachMin) return add(shoulder, mul(l > 1e-6 ? mul(d, 1 / l) : norm([a.out * 0.3, -0.8, 0.5]), reachMin));
+        if (a.longY) {
+          // A wrist moving across its own shoulder may briefly have zero
+          // depth, including when the phone falls back from hand to pose.
+          // Radially expanding that near-zero vector flips the elbow. Keep
+          // the measured X/Y and solve the minimum reach in front instead.
+          // Continue along a tangent near the rim: no square-root spike or
+          // front/back jump, and leave distant depth estimates untouched.
+          const r = Math.hypot(d[0],d[1]) / reachMin;
+          const z = reachMin * (r < .8 ? Math.sqrt(1-r*r) : (1-.8*r)/.6);
+          return d[2] < z ? [q[0],q[1],shoulder[2]+z] : q;
+        }
+        if (l < reachMin) {
+          // A cupped palm is close to the shoulder in projection. Preserve
+          // its measured X/Y and leave room for the elbow in front. Radial
+          // expansion here pushed two distinct hands through each other.
+          if (native && fdir && d[2] >= 0)
+            return [q[0], q[1], shoulder[2] + Math.sqrt(Math.max(0, reachMin * reachMin - d[0]*d[0] - d[1]*d[1]))];
+          return add(shoulder, mul(l > 1e-6 ? mul(d, 1 / l) : norm([a.out * 0.3, -0.8, 0.5]), reachMin));
+        }
         return q;
       };
       let q = fit(p), moved = 0;
       for (let k = 0; k < 2; k++) {
-        const h = ellipsoid(col.head.c, col.head.q, col.head.r, q, P.faceFront);
+        const h = headClearance(col,q,a);
         if (h) { moved += len(sub(h, q)); q = h; }
-        const t = forward(col.torso.c, col.torso.q, col.torso.r, q);
+        const t = forward(col.torso.c, col.torso.q, col.torso.r, q, a.longY);
         if (t) { moved += len(sub(t, q)); q = t; }
         if (fdir) {     // the middle of the hand as well (fingers that point into the body or the head)
           const off = mul(fdir, a.handLen * 0.5), m = add(q, off);
-          const hm = ellipsoid(col.head.c, col.head.q, col.head.r, m, P.faceFront);
+          const hm = headClearance(col,m,a);
           if (hm) { moved += len(sub(hm, m)); q = sub(hm, off); }
-          const m2 = add(q, off), tm = forward(col.torso.c, col.torso.q, col.torso.r, m2);
+          const m2 = add(q, off), tm = forward(col.torso.c, col.torso.q, col.torso.r, m2, a.longY);
           if (tm) { moved += len(sub(tm, m2)); q = sub(tm, off); }
         }
         q = fit(q);
@@ -582,7 +888,8 @@
         const sameQ = n.wq && q.x === n.wq[0] && q.y === n.wq[1] && q.z === n.wq[2] && q.w === n.wq[3];
         const sameP = !n.wp || (p.x === n.wp[0] && p.y === n.wp[1] && p.z === n.wp[2]);
         readLocal(n);
-        if (sameQ) n.lq = n.bq.slice(); else n.bq = n.lq.slice();
+        if (n.armBase && !hero.idle) n.lq = n.armBase.slice();
+        else if (sameQ) n.lq = n.bq.slice(); else n.bq = n.lq.slice();
         if (n.wp && sameP) n.lp = n.bp.slice(); else n.bp = n.lp.slice();
         n.hs = null;
       }
@@ -603,6 +910,20 @@
       if (talk > P.bounceAt && L.talkFast - L.talkSlow > 0.18 && tMs - L.bounceAt > 380) { L.bounce.v += P.bounceOmega * (0.6 + 0.8 * (talk - P.bounceAt)); L.bounceAt = tMs; }
       const bounce = spring(L.bounce, 0, P.bounceOmega, P.bounceZeta, dt);
       const unit = M.sw;       // the avatar's shoulder width: the unit for every offset
+      // BODY2 PASS 2: the living idle (Natural body On, native hosts). lk eases 0..1 with the switch; 0 = the old body.
+      const LV = S.alive || (S.alive = { k: null, next: 0, m: null, beatAt: -1e9, beatSide: 1, free: 1 });
+      { const goal = TG && NB.on ? 1 : 0, from = fin(LV.k) ? LV.k : goal, kk = dt / Math.max(1e-3, P.restBlendS); LV.k = from < goal ? Math.min(goal, from + kk) : Math.max(goal, from - kk); }
+      const lk = LV.k; debug.alive = LV;
+      let aliveRoll = 0, aliveYaw = 0, alivePitch = 0;
+      if (lk > 0) {
+        alivePitch = lk * P.aliveBreath * breath;
+        // a tracked torso is his own: the invented sway / turn ease out over restBlendS while it is seen
+        const fg = sig && sig.body ? 0 : 1, fs = fin(LV.free) ? LV.free : 1, fk = dt / Math.max(1e-3, P.restBlendS);
+        LV.free = fs < fg ? Math.min(fg, fs + fk) : Math.max(fg, fs - fk);
+        aliveRoll = lk * LV.free * P.aliveSway * (0.6 * Math.sin(TAU * sec / 13.7 + 0.4) + 0.4 * Math.sin(TAU * sec / 8.3 + 2.0));
+        aliveYaw = lk * LV.free * P.aliveTurn * Math.sin(TAU * sec / 17.9 + 1.1);
+        aliveStep(sec, talk, L);
+      }
 
       // 3. torso
       const T = S.torso, bodySeen = !!(sig && sig.body);
@@ -622,9 +943,10 @@
         const cap = P.plantMax * RAD * M.spineLen;      // a chibi's head is huge for its spine: limit the bend, let the rest slide
         plantX = soft(P.plant * shf.x, cap); plantZ = soft(-P.plant * shf.z, cap);
       }
-      const rollAll = -(tilt + lx * P.leanRoll) - settle * P.settleRoll * 0.6 + plantX / M.spineLen / RAD;   // about +z; clockwise on screen = negative
-      const pitchAll = lz * P.leanPitch + breath * P.breathPitch + L.talkFast * P.talkLean - plantZ / M.spineLen / RAD; // about +x; forward = positive
-      const yawAll = twist;
+      let rollAll = -(tilt + lx * P.leanRoll) - settle * P.settleRoll * 0.6 + plantX / M.spineLen / RAD;   // about +z; clockwise on screen = negative
+      let pitchAll = lz * P.leanPitch + breath * P.breathPitch + L.talkFast * P.talkLean - plantZ / M.spineLen / RAD; // about +x; forward = positive
+      let yawAll = twist;
+      if (lk > 0) { rollAll += aliveRoll; pitchAll += alivePitch; yawAll += aliveYaw; }   // BODY2 PASS 2
       S.roll = rollAll;
       let total = QI;
       for (let k = 0; k < ns; k++) {
@@ -649,7 +971,8 @@
         const want = bodySeen ? clamp(sig.shrug[s === 'l' ? 0 : 1], 0, 1) : 0;
         const sh = spring(T.shrug[s], want, P.shrugOmega, 0.75, dt);
         a.shrugNow = sh;
-        const lift = sh * P.shrugLift + (0.5 + 0.5 * breath2) * P.breathLift;
+        let lift = sh * P.shrugLift + (0.5 + 0.5 * breath2) * P.breathLift;
+        if (lk > 0) lift += lk * (0.5 + 0.5 * breath2) * P.aliveBreathLift;   // BODY2 PASS 2: a breath you can see
         turn(a.shoulder, qaxis([0, 0, 1], a.out * sh * P.shrugAngle * RAD));     // screen-left shoulder: clockwise lifts its tip
         shift(a.shoulder, [0, lift * unit, 0]);
       }
@@ -699,23 +1022,53 @@
      * are part of it). A new one is drawn every 1.3 - 3.8 s from a small vocabulary, with its own offsets and phases, so
      * the same move never comes round on a beat; the voice's own rise and fall bobs the hand on each syllable.
      */
+    /** BODY2 PASS 2: pick the next small move of a resting arm, and mark a spoken emphasis (a beat). */
+    function aliveStep(sec, talk, L) {
+      const A = S.alive;
+      if (!A.next) A.next = sec + lerp(3, 6, randomAlive());
+      if (!A.m && sec >= A.next) {
+        const r = randomAlive(), side = randomAlive() < 0.5 ? 'l' : 'r';
+        A.m = { type: r < 0.4 ? 'shift' : r < 0.72 ? 'tap' : 'meet', side, t0: sec, dur: lerp(1.8, 3.4, randomAlive()) };
+      }
+      if (A.m && sec - A.m.t0 > A.m.dur) { A.m = null; A.next = sec + lerp(P.aliveEvery[0], P.aliveEvery[1], randomAlive()); }
+      if (talk > 0.2 && L.talkFast - L.talkSlow > 0.16 && sec - A.beatAt > 0.5) { A.beatAt = sec; A.beatSide = -A.beatSide; }
+    }
+    /** BODY2 PASS 2: degrees [forward swing of the upper arm, outward swing, forearm lift] a resting arm adds now */
+    function alivePose(s, sec) {
+      const A = S.alive; let pitch = 0, out = 0, bend = 0;
+      if (A.m) {
+        const u = (sec - A.m.t0) / A.m.dur, e = smooth(u / 0.25) * smooth((1 - u) / 0.3);
+        if (A.m.type === 'meet') { out -= 4 * e; pitch += 4 * e; bend += 5 * e; }                    // the hands come together on the lap
+        else if (A.m.side === s && A.m.type === 'shift') { pitch += 6 * e; out -= 1.5 * e; bend += 3 * e; }   // one hand slides along the thigh
+        else if (A.m.side === s) bend += e * (2 + 5 * Math.abs(Math.sin(TAU * 1.9 * (sec - A.m.t0))));   // fingers tap a little
+      }
+      const bt = sec - A.beatAt;
+      if ((A.beatSide > 0 ? 'r' : 'l') === s && bt >= 0 && bt < 1.5) bend += P.aliveBeat * Math.min(1, bt / 0.09) * Math.exp(-bt / 0.32);
+      return [pitch * A.k * P.aliveMoveK[0], out * A.k * P.aliveMoveK[1], bend * A.k * P.aliveMoveK[2]];
+    }
     function gestures(ctx, sig, talk, tMs, dt, sec) {
       const G = S.gest, L = S.life;
       const v = ctx && ctx.voice && ctx.voice.on ? ctx.voice : null;
       const speaking = v ? !!v.talking : talk > 0.16;
       if (speaking) { G.speakT += dt * 1000; G.quietT = 0; } else { G.quietT += dt * 1000; if (G.quietT > 250) G.speakT = 0; }
       const realSeen = !!(sig && (sig.arm.l || sig.arm.r || sig.hand.l || sig.hand.r));
-      if (realSeen) G.handAt = tMs;
-      const allowed = P.gestures !== false && !(ctx && ctx.tracked === false) && tMs - G.handAt > P.gestAfterHandMs;
+      if (realSeen) G.handAt = native ? S.buf.lastArrive : tMs;
+      // A stale feed that last showed a real arm means tracking stopped.
+      // Let the arms rest until a fresh capture says they are out of view.
+      // Otherwise a speech gesture can replace the wrist just before it
+      // reconnects and bypass the normal rest-to-hand transition.
+      const interrupted = native && !sig && (S.buf.s1?.arm.l || S.buf.s1?.arm.r);
+      const allowed = !interrupted && P.gestures !== false && !(ctx && ctx.tracked === false) && tMs - G.handAt > P.gestAfterHandMs;
       const was = G.on;
       G.on = allowed && (G.on ? G.quietT < P.gestOffMs : G.speakT >= P.gestOnMs);
       if (G.on && !was) { G.nextAt = sec + 0.25; G.armed = true; G.resting = true; }
       if (!G.on) { G.arm.l.want = G.arm.r.want = false; gesture.on = false; return; }
       gesture.on = true;
       const pick = (g, name, hold) => {
+        if (P.restHands && name) name = 'rise';          // relaxed fingers, no pointing or open palms
         g.want = !!name; g.name = name; g.until = sec + hold;
         if (!name) return;
-        g.last = name; g.p = GEST[name].p;
+        g.last = name; g.p = P.restHands ? P.restMove : GEST[name].p;
         g.jit = [(random() - 0.5) * 0.14, (random() - 0.5) * 0.14, (random() - 0.5) * 0.10];
         g.ph = [random() * TAU, random() * TAU, random() * TAU];
       };
@@ -732,7 +1085,7 @@
       const torso = P.torsoCue && S.move.cue;
       if (torso && G.resting && !G.armed && sec >= G.nextAt - Math.max(0, P.gestRest[0] - P.torsoCueRestS)) { G.armed = true; G.nextAt = Math.min(G.nextAt, sec); }
       if (G.armed && sec >= G.nextAt && (jump > P.gestCue || torso || sec - G.nextAt > P.gestCueWaitS)) {
-        const hold = lerp(P.gestPhrase[0], P.gestPhrase[1], random()), r0 = random();
+        const phrase = P.restHands ? P.restHold : P.gestPhrase, hold = lerp(phrase[0], phrase[1], random()), r0 = random();
         const r = P.torsoCue && Math.abs(S.move.side) > 0.25 ? (S.move.side < 0 ? 0.2 : 0.6) : r0;      // the side he leans or turns to (fix round: on every gesture; it adds none)
         const names = ['rise', 'rise', 'open', 'beat', 'beat'];
         const one = (g) => { let n = names[Math.floor(random() * names.length)]; if (n === g.last) n = names[Math.floor(random() * names.length)]; return n; };
@@ -749,9 +1102,13 @@
       G.beat = clamp(jump, -0.25, 0.5);
     }
     /** B1: where the gesturing wrist of arm `s` aims right now (model space), or null */
-    function gestureGoal(s, shoulder, sec) {
+    function gestureGoal(s, shoulder, sec, hanging) {
       const g = S.gest.arm[s], a = sides[s];
       if (!S.gest.on || !g.want) return null;
+      if (P.restHands) {                                  // a small stir from where the hand hangs right now
+        const k = 1 + 2 * g.jit[1], b = Math.max(0, S.gest.beat || 0) * P.restBeat;
+        return add(hanging, [g.p[0] * k * a.out * a.reach, (g.p[1] * k + b) * a.reach, (g.p[2] * k + 0.5 * b) * a.reach]);
+      }
       const d = P.gestDrift, b = (S.gest.beat || 0) * P.gestBeat;
       const x = g.p[0] + g.jit[0] + d * Math.sin(TAU * sec / 5.3 + g.ph[0]);
       const y = g.p[1] + g.jit[1] + d * Math.sin(TAU * sec / 3.7 + g.ph[1]) + b;
@@ -760,18 +1117,36 @@
     }
 
     /** Two-bone IK: turn the upper arm and forearm (from their present pose) so the wrist sits at p. Returns the elbow. */
-    function ikTo(a, p, pole, col) {
+    function ikTo(a, p, pole, col, bend, dt) {
       const nA = N[a.arm], nF = N[a.fore], nH = N[a.hand], shoulder = nA.mp;
       const d = sub(p, shoulder), dl = Math.max(len(d), 1e-6), dir = mul(d, 1 / dl);
       const a1 = clamp((a.L1 * a.L1 - a.L2 * a.L2 + dl * dl) / (2 * dl), -a.L1, a.L1), h = Math.sqrt(Math.max(0, a.L1 * a.L1 - a1 * a1));
+      if (bend && a.longY) {
+        // Across the chest the rear-facing pole can drive the elbow
+        // inside the torso. Bias it toward the visible side before the
+        // bend limiter, keeping part of the measured elbow direction.
+        const across = smooth((-dir[0]*a.out-.14)/.6);
+        pole = lerp3(pole,[a.out*.9,-.82,.86],.8*across);
+      }
       let perp = sub(pole, mul(dir, dot(pole, dir)));
       if (len(perp) < 1e-3) perp = sub([a.out, 0, 0], mul(dir, dir[0] * a.out));
       perp = norm(perp, [0, -1, 0]);
+      if (bend) perp = steadyBend(bend, dir, perp, dt);
       let elbow = add(shoulder, add(mul(dir, a1), mul(perp, h)));
       // the elbow may not sit inside the chest: swing it outward
       const te = ellipsoid(col.torso.c, col.torso.q, [col.torso.r[0] * 0.8, col.torso.r[1], col.torso.r[2] * 0.8], elbow, 1);
       if (te) { let p2 = sub(te, shoulder); p2 = sub(p2, mul(dir, dot(p2, dir))); if (len(p2) > 1e-4) elbow = add(shoulder, add(mul(dir, a1), mul(norm(p2), h))); }
-      turn(a.arm, qfromto(norm(sub(nF.mp, nA.mp)), norm(sub(elbow, shoulder)))); fkFrom(a.arm);
+      const from=norm(sub(nF.mp,nA.mp)), to=norm(sub(elbow,shoulder));
+      if(bend && a.longY){
+        // The two A-pose hosts point down and out at bind. For a raised
+        // arm the shortest rotation can flip around its antipode. Route
+        // through the outer-front quadrant so that singularity is behind
+        // the torso. Both rotations compose in this frame, with no lag.
+        const via=norm([a.out,0,.65]);
+        const swing=qmul(qfromto(via,to),qfromto(from,via));
+        turn(a.arm,swing);
+      } else turn(a.arm,qfromto(from,to));
+      fkFrom(a.arm);
       turn(a.fore, qfromto(norm(sub(nH.mp, nF.mp)), norm(sub(p, nF.mp)))); fkFrom(a.fore);
       return elbow;
     }
@@ -786,9 +1161,23 @@
       const hang = (clamp(-(S.roll || 0) * P.armHang, -P.armHangMax, P.armHangMax) - a.out * (a.shrugNow || 0) * P.shrugAngle * P.armHangShrug) * RAD;
       // V7: a shrug of both shoulders swings the resting arms forward a little (the "what can I say" of a shrug)
       const lift = Math.min(sides.l.shrugNow || 0, sides.r.shrugNow || 0) * P.shrugLiftArm * RAD;
-      const idleA = qnorm(qmul(qconj(N[nA.par].mq), qmul(qmul(qaxis([1, 0, 0], -lift), qaxis([0, 0, 1], a.out * swayAng + hang)), qmul(N[nA.par].mq, baseA))));
-      const shoulder = nA.mp;
-      const sa = sig ? sig.arm[s] : null, sh = sig ? sig.hand[s] : null;
+      // BODY2: the seated rest, unless Natural body is Off. A flip blends over restBlendS (no pop of the idle arms).
+      const seatW = st.seatW = a.relaxedSeat ? (() => { const goal = NB.on ? 1 : 0, from = fin(st.seatW) ? st.seatW : goal, k = dt / Math.max(1e-3, P.restBlendS); return from < goal ? Math.min(goal, from + k) : Math.max(goal, from - k); })() : 0;
+      const rest = !a.relaxed ? null : seatW >= 1 ? a.relaxedSeat : seatW <= 0 ? a.relaxed :
+        ((e) => ({ arm: qslerp(a.relaxed.arm, a.relaxedSeat.arm, e), fore: qslerp(a.relaxed.fore, a.relaxedSeat.fore, e), hand: qslerp(a.relaxed.hand, a.relaxedSeat.hand, e) }))(seatW * seatW * (3 - 2 * seatW));
+      const mp = S.alive && S.alive.k > 0 ? alivePose(s, sec) : null;   // BODY2 PASS 2: a resting arm's small natural move
+      const idleA = mp
+        ? qnorm(qmul(qconj(N[nA.par].mq), qmul(qmul(qaxis([1, 0, 0], -lift - mp[0] * RAD), qaxis([0, 0, 1], a.out * (swayAng + mp[1] * RAD) + hang)), qmul(N[nA.par].mq, rest?.arm || baseA))))
+        : qnorm(qmul(qconj(N[nA.par].mq), qmul(qmul(qaxis([1, 0, 0], -lift), qaxis([0, 0, 1], a.out * swayAng + hang)), qmul(N[nA.par].mq, rest?.arm || baseA))));
+      const restF = mp && mp[2] ? qnorm(qmul(qconj(N[a.arm].mq), qmul(qaxis([1, 0, 0], -mp[2] * RAD), qmul(N[a.arm].mq, rest?.fore || baseF)))) : (rest?.fore || baseF);
+      let shoulder = nA.mp;
+      const capture = S.buf.captures[s];
+      const holdFor = edge => Math.max(edge ? P.edgeHoldMs : P.holdMs, Math.min(P.holdMaxMs, P.holdChecks * S.buf.gap));
+      // Count the grace period once from the distinct capture. Budget for
+      // normal transit, with a hard limit on stale arms even on busy hosts.
+      const grace = edge => Math.min(P.staleMs, holdFor(edge) + S.buf.lag);
+      const sa = sig && (!native || tMs - capture.arm <= grace(sig.arm[s]?.edge)) ? sig.arm[s] : null;
+      const sh = sig && (!native || tMs - capture.hand <= grace(false)) ? sig.hand[s] : null;
       if (sa) {
         // --- where his hand is. Sideways: in shoulder widths (hands at his midline meet at the avatar's midline, a hand
         //     outside his shoulder goes the same share of a shoulder width outside the avatar's). Up / down and toward the
@@ -797,18 +1186,25 @@
         let off = [sa.w[0] * M.sw * P.armGain[0], sa.w[1] * k * P.armGain[1] + P.armLift * a.reach, sa.w[2] * k * P.armGain[2]];
         const ol = len(off), full = a.reach * P.maxReach;
         if (ol > 0.8 * full) off = mul(off, (0.8 * full + soft(ol - 0.8 * full, 0.2 * full)) / ol);
-        let goal = add(shoulder, off);
+        let goal = add(shoulder, off), facialWeight = 0;
         // --- near his head: the same place around the AVATAR's head, in head sizes. Measured at the middle of his hand
         //     (a wrist can be far from the face while the fingers touch the chin), and aimed with the middle of the
         //     avatar's hand.
+        // Only the head reference changes. Arm reach and elbow direction
+        // already use the correct shoulder-local wrist. Older sources have
+        // a level shoulder line, one half-width either side of the origin.
+        const shoulderX = sa.shoulder?.[0] ?? a.out * .5;
+        const shoulderY = sa.shoulder?.[1] ?? 0;
         if (sig.head) {
           const hw = sig.head[2], fd = sh ? sh.dir : null;
           const px = sa.w[0] + (fd ? fd[0] * P.palmLen : 0), py = sa.w[1] + (fd ? fd[1] * P.palmLen : 0);
-          const rel = [(px + a.out * 0.5 - sig.head[0]) / hw, (py - sig.head[1]) / hw];
+          const rel = [(px + shoulderX - sig.head[0]) / hw, (py + shoulderY - sig.head[1]) / hw];
           const d = Math.hypot(rel[0], rel[1]);
           const wz = 1 - smooth((d - P.headZone[0]) / (P.headZone[1] - P.headZone[0]));
           if (wz > 0) {
-            const hc = col.head.c, hr = col.head.r;
+            const aim=col.aim || col.head;
+            const hc = aim.c, hr = aim.r;
+            if (col.aim) facialWeight=wz;
             const g2 = [hc[0] + rel[0] * 2 * hr[0] * P.headGain[0], hc[1] + rel[1] * 2 * hr[1] * P.headGain[1], Math.max(goal[2], hc[2] + hr[2] * 0.2)];
             if (fd) { g2[0] -= fd[0] * a.handLen * 0.5; g2[1] -= fd[1] * a.handLen * 0.5; }
             goal = lerp3(goal, g2, wz);
@@ -817,46 +1213,85 @@
         // --- B4: a raised hand, by its height against his head (see `raise` in the tuning)
         if (sig.head && sig.head[1] > 0.2 && P.raiseGain > 0) {
           const fd = sh ? sh.dir : null;
-          const py = sa.w[1] + (fd ? fd[1] * P.palmLen : 0.7 * P.palmLen) + P.raiseFromDepth * Math.max(0, sa.w[2]);
-          const wr = smooth((py - P.raise[0]) / (P.raise[1] - P.raise[0]));
+          // Keep depth compensation continuous when the pose wrist survives a lost hand.
+          // Preserve old unlabelled motion playback; live wrist sources carry hand/pose/edge.
+          const py = sa.w[1] + (fd ? fd[1] * P.palmLen : 0.7 * P.palmLen) + (native && (fd || capture.source || (TG && NB.on)) ? P.raiseFromDepthGuarded : P.raiseFromDepth) * Math.max(0, sa.w[2]);   // BODY2: a push toward the lens reads as reach, not a lift
+          const wr = (1-facialWeight)*smooth((py - P.raise[0]) / (P.raise[1] - P.raise[0]));
           if (wr > 0) {
-            const u = clamp(py / sig.head[1], 0, P.raiseMax);
-            const y = shoulder[1] + u * (col.head.c[1] - shoulder[1]) * P.raiseGain - (fd ? fd[1] : 0.7) * a.handLen * 0.5;   // the avatar's wrist
+            // Height above THIS shoulder. Ease away the correction on a
+            // foreshortened neck instead of dividing by a tiny distance.
+            const height = sig.head[1] - shoulderY * smooth((sig.head[1] - .2) / .25);
+            const u = clamp(py / Math.max(.2, .68 * sig.head[1], height), 0, P.raiseMax);
+            const y = shoulder[1] + u * ((col.aim||col.head).c[1] - shoulder[1]) * P.raiseGain - (fd ? fd[1] : 0.7) * a.handLen * 0.5;   // the avatar's wrist
             if (y > goal[1]) goal[1] = lerp(goal[1], y, wr);
             debug.raise = debug.raise || {}; debug.raise[s] = { py, u, wr };
           }
         }
         goal = constrain(a, shoulder, goal, col, null, sh ? sh.dir : null);
+        if (native && (st.src !== 'real' || st.edge !== !!sa.edge || tMs - st.seenAt > grace(st.edge))) {
+          st.prevGoal = null; st.gv = [0, 0, 0];
+        }
         st.edge = !!sa.edge;
+        st.sparse=!!capture.motion?.sparse;
         if (!st.have || st.lin <= 0) {
           st.mix = sa.edge ? P.edgeMix : 1;              // a fresh tracked arm: the quick spring at once (an edge arm: the softer one)
           // a fresh arm: start the spring at the goal; the blend from the idle pose is the motion. The farther the
           // hand has to travel from where it hangs, the longer the blend (an arm cannot teleport overhead).
           st.pos = newSpring3(goal); st.pole = null; st.prevGoal = null; st.gv = [0, 0, 0];
           st.fadeIn = P.fadeInMs * (1 + Math.min(1.5, len(sub(goal, nH.mp)) / a.reach));
+          // TRACK GUARD: a returning arm is carried in at a human pace (0.28-0.52 s by distance), never whipped in
+          // The arm table holds node indices. Match the rig chain itself, independent of screen mirroring.
+          if (native && TG) { st.fadeIn = TG.reacquireMs(len(sub(goal, nH.mp)) / (1.4 * a.reach), TG.TUNE.arm.fadeInMs); global.RVSmooth?.calm?.(a === A.Left ? 'Left' : 'Right', tMs, TG.TUNE.arm.calmMs); }
+          // The phone has already confirmed entry on separate hand
+          // checks. At five checks/s a full slow fade adds another
+          // half-second after that initial wait.
+          // Keep time for portrait framing on a high entry. Latch the
+          // path through the blend even if the next sample is faster.
+          st.phoneEntry=st.sparse;
+          if(st.sparse){
+            const raised=smooth((goal[1]-shoulder[1]-.10)/.14);
+            // Only a recently dropped arm needs the longer trip back.
+            const returning=st.resting&&tMs>=st.resting.start&&tMs-st.resting.start<1000;
+            st.fadeIn=Math.max(290,st.fadeIn*lerp(returning ? .84 : .69,.90,raised));
+          }
         }
-        st.goal = goal; st.have = true; st.seenAt = tMs; st.src = 'real';
+        st.coast = null;
+        st.goal = goal; st.have = true; st.seenAt = native ? capture.arm : tMs; st.src = 'real';
         // elbow direction
         let pole = [P.poleDefault[0] * a.out, P.poleDefault[1], P.poleDefault[2]];
         if (sa.e) {
           const ww = dot(sa.w, sa.w);
           const off = ww > 1e-6 ? sub(sa.e, mul(sa.w, dot(sa.e, sa.w) / ww)) : sa.e;
-          if (len(off) > 0.12) pole = lerp3(norm(pole), norm(off), P.poleFromElbow);
+          // Brief shoulder visibility can introduce an elbow for one
+          // frame. Let two distinct observations establish its bend.
+          const weight=st.sparse&&!capture.motion.paired ? .18 : 1;
+          if (len(off) > 0.12) pole = lerp3(norm(pole), norm(off), P.poleFromElbow*weight);
         }
         pole = norm(pole);
-        st.pole = st.pole ? norm(lerp3(st.pole, pole, 1 - Math.exp(-dt * 14))) : pole;
+        st.pole = st.pole ? norm(lerp3(st.pole, pole, 1 - Math.exp(-dt * (st.sparse?8:14)))) : pole;
       }
       // how long a lost arm is held: 200 ms, or a little over one body check when those come slowly
-      const holdMs = Math.max(st.edge ? P.edgeHoldMs : P.holdMs, Math.min(P.holdMaxMs, P.holdChecks * S.buf.gap));
+      const holdMs = native ? grace(st.edge) : holdFor(st.edge);
       const held = st.have && st.src === 'real' && tMs - st.seenAt < holdMs;
+      if (native && TG && !sa && held && st.goal && st.gv) {
+        // TRACK GUARD: a lost hand is not frozen where it was last seen: it coasts on along its last motion, slowing to a stop
+        if (!st.coast) st.coast = { g: st.goal, v: st.gv.slice(), at: tMs };
+        const v = st.coast.v, far = len(v) * TG.TUNE.coastTau, cap = 0.22 * a.reach;
+        st.goal = constrain(a, shoulder, add(st.coast.g, mul(v, TG.coastTravel(tMs - st.coast.at) * (far > cap ? cap / far : 1))), col, null, null);
+      }
       // --- B1: no hand of his for this arm: a talk gesture, if one is wanted. The same spring carries the hand, so a
       //     tracked hand takes over (and hands back) without a jump.
       if (!sa && !held) {
-        let goal = gestureGoal(s, shoulder, sec);
+        let hanging = null;
+        if (P.restHands && S.gest.on && S.gest.arm[s].want) {      // where the idle arm hangs this frame (the joints still hold the last drawn one)
+          nA.lq = idleA; nF.lq = restF; fkFrom(a.arm); hanging = nH.mp.slice();
+          nA.lq = baseA; nF.lq = baseF; fkFrom(a.arm);
+        }
+        let goal = gestureGoal(s, shoulder, sec, hanging);
         if (goal) {
           goal = constrain(a, shoulder, goal, col, null, null);
           if (!st.have || st.lin <= 0) {                 // from rest: the hand starts where it hangs and is carried up
-            st.pos = newSpring3(nH.mp); st.pole = null; st.prevGoal = null; st.gv = [0, 0, 0]; st.fadeIn = P.gestFadeInMs; st.mix = 0;
+            st.pos = newSpring3(hanging || nH.mp); st.pole = null; st.prevGoal = null; st.gv = [0, 0, 0]; st.fadeIn = P.restHands ? P.restFadeInMs : P.gestFadeInMs; st.mix = 0;
           }
           st.goal = goal; st.have = true; st.gestAt = tMs; st.src = 'gest';
           const pole = norm([P.poleDefault[0] * a.out, P.poleDefault[1], P.poleDefault[2]]);
@@ -866,59 +1301,151 @@
       const gesturing = st.src === 'gest' && tMs - st.gestAt < 120;
       const tracked = !!sa || held || gesturing;
       {     // 1 = a tracked hand's quick spring, 0 = a gesture's soft one; an edge arm sits between (V7)
-        const top = st.edge ? P.edgeMix : 1;
-        st.mix = sa || held ? (st.mix > top ? Math.max(top, st.mix - dt / 0.35) : Math.min(top, st.mix + dt / 0.35)) : clamp(st.mix - dt / 0.4, 0, 1);
+        // TRACK GUARD: a hand that comes back while a talk gesture or the fade holds the arm takes the quick spring gradually
+        if (TG && sa && st.mix < 0.05) st.backAt = tMs;
+        const top = st.edge ? P.edgeMix : 1, rise = native && sa && !sa.edge ? (TG && tMs - (st.backAt ?? -1e9) < 600 ? .5 : .112) : .35;
+        st.mix = sa || held ? (st.mix > top ? Math.max(top, st.mix - dt / 0.35) : Math.min(top, st.mix + dt / rise)) : clamp(st.mix - dt / 0.4, 0, 1);
       }
-      st.lin = clamp(st.lin + (tracked ? dt * 1000 / (st.fadeIn || P.fadeInMs) : -dt * 1000 / (st.src === 'gest' ? P.gestFadeOutMs : P.fadeOutMs)), 0, 1);
+      // Reshape only the draw blend. An isolated missed check nudges
+      // the sleeve instead of dropping the elbow. No sample age, live
+      // flag or interaction window is extended.
+      const fadeOut=st.src==='gest'?P.gestFadeOutMs:P.restHands?P.restLetDownMs:TG?TG.TUNE.arm.fadeOutMs:P.fadeOutMs;
+      const fadeRate=(last,ms)=>st.sparse&&st.src==='real'?
+        .24+1.52*clamp((tMs-last-holdMs-dt*500)/ms,0,1):1;
+      // The arm can fade while its portrait is parked. Count only
+      // the part of the skipped interval after its hold expired.
+      const fadeMs=native&&st.src==='real'?
+        Math.max(dt*1000,Math.min(tMs-(st.lastDraw??tMs),tMs-st.seenAt-holdMs)):dt*1000;
+      st.lastDraw=tMs;
+      if(!tracked&&st.sparse&&st.src==='real'){
+        // A slow start followed by an accelerating fade used to drop the
+        // whole sleeve in the last few frames. Allow one brief miss, then
+        // spread the trip to rest evenly through the final smoothstep.
+        const fade=st.resting||(st.resting={start:tMs-fadeMs,from:st.lin});
+        const u=clamp(((tMs-fade.start)/(fadeOut+30)-.2)/.8,0,1);
+        st.lin=fade.from*(1-u-.5*(u-smooth(u)));
+      }else{
+        st.resting=null;
+        st.lin=clamp(st.lin+(tracked?dt*1000/(st.fadeIn||P.fadeInMs):-fadeMs/fadeOut),0,1);
+      }
       const g3 = gesture[s]; g3.w = gesturing ? smooth(st.lin) * (1 - st.mix) : 0; g3.name = gesturing ? S.gest.arm[s].name : null; g3.pose = gesturing && g3.name ? GEST[g3.name].pose : null;
       if (st.lin <= 0) st.have = false;
       const w = st.w = smooth(st.lin);
+      if(w>=.999||w<=0)st.phoneEntry=false;
       let ikA = idleA, ikF = baseF, ikH = baseH, hs = null;
       if (w > 0 && st.goal) {
         // the spring chases a point a little AHEAD of the goal along the goal's own motion, so a moving hand is not
         // trailed by the spring's lag; a still hand has no motion, so nothing is added at rest
         let aim = st.goal;
-        if (dt > 0 && st.prevGoal && sa) {
+        const reliable=!native || !(st.sparse||S.buf.s0?.arm[s]?.disputed||S.buf.s1?.arm[s]?.disputed);
+        if (!reliable) st.gv=[0,0,0];
+        if (dt > 0 && st.prevGoal && sa && reliable) {
           const k = 1 - Math.exp(-dt * 60);
           st.gv = lerp3(st.gv || [0, 0, 0], mul(sub(st.goal, st.prevGoal), 1 / dt), k);
-          let ahead = mul(st.gv, P.armAheadMs / 1000);
-          const al = len(ahead), cap = 0.22 * a.reach;
+          const lead = native ? 1 - smooth((tMs - S.buf.t1 - 42) / 62) : 1;
+          let ahead = mul(st.gv, lead * P.armAheadMs / 1000);
+          const al = len(ahead), cap = (native ? .14 : .22) * a.reach;
           if (al > cap) ahead = mul(ahead, cap / al);
           aim = add(st.goal, ahead);
         } else st.gv = st.gv ? mul(st.gv, Math.exp(-dt * 25)) : [0, 0, 0];
         st.prevGoal = st.goal;
         const km = smooth(st.mix);
-        let p = spring3(st.pos, aim, lerp(P.gestOmega, P.armOmega, km), lerp(P.gestZeta, P.armZeta, km), dt).slice();
+        const follow=st.sparse&&st.src==='real';
+        let p = spring3(st.pos, aim, lerp(P.gestOmega, follow?29:P.armOmega, km), lerp(P.gestZeta, follow?1:P.armZeta, km), dt).slice();
         p = constrain(a, shoulder, p, col, st, sh ? sh.dir : null);
         if (st.pushed > 1e-5) debug.pushes++;
         // --- two-bone IK from the idle pose
+        const natural = S.alive ? S.alive.k || 0 : 0;      // Natural body Off keeps the old body
+        if (native && natural > 0 && a.shoulder >= 0) {
+          // THE SHOULDER HELPS (Dec 24 evening: "shoulders and armpits bend wrongly"). One joint alone used to swing the
+          // sleeve up to 90 degrees, which folds the armpit in on itself. The collar bone now rises and comes forward
+          // with the arm, as a person's does. The wrist keeps its place: the arm is solved after it.
+          const v = norm(sub(p, shoulder), [0, -1, 0]), k = 1 - Math.exp(-dt * 16), c = st.clav || (st.clav = [0, 0]);
+          c[0] += (8 * smooth((v[1] + .55) / 1.35) - c[0]) * k;
+          c[1] += (6 * smooth((v[2] - .10) / .85) - c[1]) * k;
+          turn(a.shoulder, qmul(qaxis([0, 1, 0], -a.out * c[1] * w * natural * RAD), qaxis([0, 0, 1], a.out * c[0] * w * natural * RAD)));
+          fkFrom(a.shoulder); shoulder = nA.mp;
+        }
         nA.lq = baseA; fkFrom(a.arm);
-        const elbow = ikTo(a, p, st.pole, col);
+        const elbow = ikTo(a, p, st.pole, col, native ? st : null, dt);
         ikA = nA.lq; ikF = nF.lq;
         // --- hand: his finger direction and palm, limited at the wrist
         const fore = norm(sub(nH.mp, nF.mp));
-        if (sh) st.handSeenAt = tMs;
+        if (sh) st.handSeenAt = native ? capture.hand : tMs;
         const handTracked = !!sh || tMs - st.handSeenAt < holdMs;
-        st.handLin = clamp(st.handLin + (handTracked ? dt * 1000 / P.fadeInMs : -dt * 1000 / 320), 0, 1);
+        st.handLin = clamp(st.handLin + (handTracked ? dt * 1000 / P.fadeInMs : -dt * 1000 * fadeRate(st.handSeenAt,320) / 320), 0, 1);
         const hwt = smooth(st.handLin);
         if (sh) {
-          let f = sh.dir;
-          const ang = Math.acos(clamp(dot(f, fore), -1, 1)), lim = P.wristMax * RAD;
-          if (ang > lim) f = qrot(qaxis(norm(cross(fore, f), [0, 0, 1]), lim), fore);
-          let nrm = sub(sh.palm, mul(f, dot(sh.palm, f)));
-          nrm = norm(nrm, norm(cross(f, [0, 0, 1])));
+          let f=sh.dir,normal=sh.palm;
+          const ang = Math.acos(clamp(dot(f,fore),-1,1)),lim=P.wristMax*RAD;
+          if(ang>lim){
+            let hinge=cross(fore,f);
+            if(native){
+              // When a wrist reaches its swing limit, transport the palm
+              // along the same arc. Projecting the old palm straight onto
+              // the shortened direction can flip a turning hand edge-on.
+              if(len(hinge)<.04){
+                const prior=st.hinge||normal;
+                hinge=sub(prior,mul(fore,dot(fore,prior)));
+                if(len(hinge)<.001)hinge=cross(fore,Math.abs(fore[0])<.8?[1,0,0]:[0,1,0]);
+              }
+              const axis=st.hinge=norm(hinge);
+              const limit=qaxis(axis,lim-ang);
+              f=qrot(limit,f);normal=qrot(limit,normal);
+            }else f=qrot(qaxis(norm(hinge,[0,0,1]),lim),fore);
+          }else if(native)st.hinge=null;
+          let nrm = sub(normal, mul(f, dot(normal, f)));
+          // Follow the measured finger direction. When sparse image
+          // geometry cannot determine roll, transport the last visible
+          // palm on that direction just as for a singular wrist basis.
+          if(native&&(sh.weakRoll||len(nrm)<.12)&&st.handQ){
+            const prior=qrot(st.handQ,a.nLocal);
+            nrm=sub(prior,mul(f,dot(prior,f)));
+          }
+          nrm=norm(nrm,norm(cross(f,Math.abs(f[2])<.98?[0,0,1]:[1,0,0])));
           const third = cross(f, nrm);
           const lf = a.fLocal, ln = norm(sub(a.nLocal, mul(lf, dot(a.nLocal, lf)))), lt = cross(lf, ln);
           // rotation that takes (lf, ln, lt) to (f, nrm, third)
           const qt = qmul(qbasis(f, nrm, third), qconj(qbasis(lf, ln, lt)));
-          st.handQ = st.handQ && st.handLin > 0.02 ? qslerp(st.handQ, qt, 1 - Math.exp(-dt * P.handOmega)) : qt;
+          let follow = 1 - Math.exp(-dt * P.handOmega);
+          // A real roll may have crossed the edge-on interval. Ease only
+          // that catch-up, then return immediately to the normal response.
+          if (sh.weakRoll) st.rollUntil = tMs + 420;
+          else if (st.handQ && st.rollUntil > tMs) {
+            const delta = qmul(qt, qconj(st.handQ));
+            const angle = 2 * Math.atan2(len(delta), Math.abs(delta[3]));
+            if (angle * follow > dt * 480 * RAD) follow = dt * 480 * RAD / angle;
+            else st.rollUntil = 0;
+          }
+          st.handQ = st.handQ && st.handLin > 0.02 ? qslerp(st.handQ, qt, follow) : qt;
           spring(st.curl, sh.curl, P.curlOmega, 0.9, dt);
         } else spring(st.curl, 0.25, 8, 1, dt);
-        if (st.handQ && hwt > 0) {
-          const natural = nH.lq;
-          orient(a.hand, st.handQ);
-          nH.lq = qslerp(natural, nH.lq, hwt);
-        }
+        if(st.handQ&&hwt>0){
+          if(native){
+            // Share the measured palm turn across the lower sleeve and
+            // wrist. Twist about the solved elbow-to-wrist line cannot
+            // move the wrist. Re-solve the hand in the new parent space
+            // so the pads and any held guest retain the same world goal.
+            const goal=qslerp(nH.mq,st.handQ,hwt);
+            const d=qmul(st.handQ,qconj(nH.mq)),sine=dot(d,fore);
+            if(d[3]*d[3]+sine*sine>.035){
+              const axisAngle=2*Math.atan2(sine,d[3]);
+              const prior=st.rollAngle||0;
+              const delta=axisAngle-prior;
+              const adjusted=prior+Math.atan2(Math.sin(delta),Math.cos(delta));
+              st.rollAngle=clamp(adjusted,-Math.PI*1.15,Math.PI*1.15);
+            }
+            const desired=clamp((st.rollAngle||0)*.56,-64*RAD,64*RAD);
+            st.roll=lerp(st.roll||0,desired,1-Math.exp(-dt*29));
+            turn(a.fore,qaxis(fore,st.roll*hwt));fkFrom(a.fore);
+            ikF=nF.lq;
+            orient(a.hand,goal);
+          }else{
+            const natural=nH.lq;
+            orient(a.hand,st.handQ);
+            nH.lq=qslerp(natural,nH.lq,hwt);
+          }
+        }else if(native){st.hinge=null;st.roll=st.rollAngle=0;}
         ikH = nH.lq;
         // a fist is shorter and thicker, an open hand a touch longer (the models have no finger joints)
         const c = clamp(st.curl.x, 0, 1), amt = hwt * w;
@@ -927,21 +1454,49 @@
         if (!nH.hsBase) { const sc = nH.node.scaling; nH.hsBase = [sc.x, sc.y, sc.z]; }
         hs = nH.hsBase.map((v, k) => v * (k === a.squashAxis ? kLen : kWide));
         st.target = p; st.elbow = elbow;
-      } else { st.handLin = 0; st.handQ = null; st.target = null; }
+      } else { st.elbowPlane = null; st.handLin = 0; st.handQ = null; st.target = null; st.hinge=null;st.roll=st.rollAngle=0; }
       // blend with the idle pose
-      nA.lq = qslerp(idleA, ikA, w); nF.lq = qslerp(baseF, ikF, w); nH.lq = qslerp(baseH, ikH, w);
+      nA.lq = qslerp(idleA, ikA, w);
+      nF.lq = qslerp(restF, ikF, w);
+      nH.lq = qslerp(rest?.hand || baseH, ikH, w);
       nH.hs = hs;
       fkFrom(a.arm);
       // half way between the idle pose and the tracked pose the hand can cut through the body: push that out too
       if (w > 0.001 && w < 0.999 && st.pole) {
         let q = nH.mp, moved = false;
-        const hb = ellipsoid(col.head.c, col.head.q, col.head.r, q, P.faceFront);
+        if(st.phoneEntry && st.src==='real' && a.relaxed && st.target){
+          // Independent shoulder and elbow blends can swing the wrist
+          // wider than either endpoint. Steer the whole chain back toward
+          // its actual rest-to-wrist line before the usual clearance pass.
+          const restQ=qmul(N[nA.par].mq,idleA);
+          const upper=qrot(restQ,mul(nF.lp,nA.ms));
+          const lower=qrot(qmul(restQ,restF),mul(nH.lp,nF.ms));
+          const x=lerp(shoulder[0]+upper[0]+lower[0],st.target[0],w);
+          if((q[0]-x)*a.out>.003){
+            const from=sub(q,shoulder), to=[x-shoulder[0],from[1],from[2]];
+            if(len(to)>.12*a.reach && dot(from,to)>0){
+              turn(a.arm,qfromto(norm(from),norm(to)));
+              fkFrom(a.arm);q=nH.mp;
+            }
+          }
+        }
+        const hb = headClearance(col,q,a);
         if (hb) { q = hb; moved = true; }
-        const tb = forward(col.torso.c, col.torso.q, col.torso.r, q);
+        const tb = forward(col.torso.c, col.torso.q, col.torso.r, q, a.longY);
         if (tb) { q = tb; moved = true; }
-        if (moved) { ikTo(a, q, st.pole, col); debug.pushes++; }
+        if (moved) {
+          // Preserve the blended elbow plane during a small clearance
+          // correction, especially when still almost entirely seated.
+          ikTo(a, q, native && a.longY ? norm(sub(nF.mp,nA.mp)) : st.pole, col);
+          debug.pushes++;
+        }
       }
       debug.arms[s] = { edge: !!(st.have && st.src === 'real' && st.edge), src: st.have ? st.src : null, mix: st.mix, w, hand: st.handLin, goal: st.goal, target: st.target, wrist: nH.mp.slice(), elbow: nF.mp.slice(), shoulder: shoulder.slice(), pushed: st.pushed, curl: st.curl.x };
+      if (native) {
+        debug.arms[s].sample = sa ? S.buf.lastAt : null;
+        debug.arms[s].handLive = !!(sa && sh && st.have && st.src === 'real');
+        debug.arms[s].handSample = sa && sh && capture.source === 'hand' ? capture.stamp : null;
+      }
     }
 
     function tails(tMs, dt, twist) {
@@ -998,7 +1553,7 @@
     };
   }
 
-  const api = { create, DEFAULTS, _math: { qmul, qrot, qconj, qfromto, qslerp, qbasis, qaxis, spring, norm, cross, dot } };
+  const api = { create, captureTime, DEFAULTS, _math: { qmul, qrot, qconj, qfromto, qslerp, qbasis, qaxis, spring, norm, cross, dot } };
   if (typeof module === 'object' && module.exports) module.exports = api;
   global.VTBody = api;
 })(typeof window !== 'undefined' ? window : globalThis);

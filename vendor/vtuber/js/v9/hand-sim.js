@@ -155,7 +155,7 @@
     seconds: 30,
     labels: [
       [1.0, 3.6, 'OPEN HANDS MOVING', 'LIGHT TRAILS', 'move'], [3.6, 7.4, 'WRIST CIRCLES', 'POI', 'spin'], [7.4, 10.0, 'PALM UP', 'FIRE BENDING', 'palmup'],
-      [10.0, 11.5, 'PALM PUSH', 'FIREBALL', 'push'], [11.5, 13.1, 'TWIST', 'FLAME WHIP', 'twist'], [13.1, 16.2, 'FIST, THEN OPEN', 'CHARGE + SHOCKWAVE', 'fist'],
+      [10.0, 11.5, 'PALM PUSH', 'FIREBALL', 'push'], [11.5, 13.1, 'TWIST', 'FREE TURN', 'twist'], [13.1, 16.2, 'FIST, THEN OPEN', 'CHARGE + SHOCKWAVE', 'fist'],
       [16.2, 17.5, 'PALM PULL', 'MAGNET', 'pull'], [17.5, 19.3, 'POINT', 'FINGERTIP LASER', 'point'], [19.3, 20.9, 'PINCH', 'GRAB THE ORB', 'pinch'],
       [20.9, 22.6, 'HANDS APART', 'SUMMON THE GALAXY', 'apart'], [22.6, 24.3, 'CLAP', 'THE DROP', 'clap'], [24.3, 25.9, 'PEACE SIGN', 'CONFETTI', 'peace'],
       [25.9, 27.5, 'THUMBS UP', 'HYPE BURST', 'thumb'], [27.5, 29.6, 'ROCK HORNS', 'FLAME PILLARS', 'horns'],
@@ -171,7 +171,7 @@
         K(7.75, OPEN, { pitch: -1.2, u: -0.70, v: 1.55, roll: 0.0 }), K(8.5, OPEN, { roll: 0.45, u: -0.55, v: 1.45 }), K(9.2, OPEN, { roll: -0.35, u: -0.85, v: 1.5 }), K(9.8, OPEN, { roll: 0.1, pitch: -1.2, u: -0.75, v: 1.5 }),
         // push: the fireball
         K(10.15, OPEN, { pitch: 0, u: -0.78, v: 1.2, roll: 0.15, s: 0.54 }), K(10.95, OPEN, { s: 0.54 }), K(11.2, OPEN, { s: 0.86, u: -0.80, v: 1.12 }), K(11.6, OPEN, { s: 0.56, u: -0.80, v: 1.22, yaw: 0 }),
-        // twist: the whip
+        // Twist remains available for custom bindings.
         K(12.1, OPEN, { yaw: 0 }), K(12.45, OPEN, { yaw: 3.0 }), K(12.85, OPEN, { yaw: 3.0 }), K(13.15, OPEN, { yaw: 0 }),
         // fist: charge, then open
         K(13.5, FIST, { u: -0.55, v: 1.25, roll: 0.3 }), K(15.5, FIST, { u: -0.50, v: 1.2 }), K(15.8, OPEN, { u: -0.75, v: 1.1, roll: 0.2, s: 0.56 }),

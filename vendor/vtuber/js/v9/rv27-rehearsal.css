@@ -1,0 +1,26 @@
+#rvTake{margin:auto;width:min(820px,95vw);max-width:none;max-height:94dvh;padding:0;border:1px solid #564442;border-radius:16px;background:linear-gradient(127deg,#211c1b,#141313 72%);box-shadow:0 24px 100px #000b;color:#fff8f4;font:16px/1.45 'Segoe UI',sans-serif;overflow:auto}
+#rvTake::backdrop{background:#0d0909ea;backdrop-filter:blur(6px)}
+#rvTake [hidden]{display:none!important}
+#rvTake header,#rvTake .runStrip,#rvTakeStatus,#rvTake .runActions{display:flex;align-items:center;gap:20px;flex-wrap:wrap;justify-content:space-between}
+#rvTake header{height:65px;padding:0 32px;justify-content:flex-start;background:linear-gradient(110deg,#3e1217,#1c1917 68%);border-bottom:1px solid #ffffff18}
+#rvTake header b{font:700 20px RVHeading,'Segoe UI',sans-serif;letter-spacing:-.6px}
+#rvTake header span{color:#ff4d69}
+#rvTake header i,#rvTakePhase{font:700 12px RVHeading,'Segoe UI',sans-serif;color:#e9dcd4;letter-spacing:1.6px}
+#rvTake header i{padding-left:20px;border-left:1px solid #704a48}
+#rvTake #rvTakeX{margin-left:auto}
+#rvTake .runBody{display:block;max-width:none;width:auto;padding:22px 34px 28px;margin:0}
+#rvTakeClock{font:700 28px/1.15 RVHeading,'Segoe UI',sans-serif;letter-spacing:.5px;font-variant-numeric:tabular-nums}
+#rvTakePhase{color:#ffc785;font-size:15px}
+#rvTakeProgress{appearance:none;display:block;width:100%;height:7px;margin:8px 0 28px}
+#rvTakeProgress::-webkit-progress-bar{border-radius:3px;background:#453a37;overflow:hidden}
+#rvTakeProgress::-webkit-progress-value{background:linear-gradient(100deg,#ff2045,#ffca75)}
+#rvTake h2{margin:0 0 8px;color:#fffaf8;letter-spacing:-1.5px;font:700 clamp(28px,4vw,42px)/1.1 RVHeading,'Segoe UI',sans-serif;text-transform:none}
+#rvTake p{margin:0 0 15px;font:400 17px/1.45 'Segoe UI',sans-serif;color:#ddd4ce;max-width:62ch}
+#rvTake #rvTakeNotice{color:#ffcf85;font-weight:600}
+#rvTakeStatus{color:#e8e2dd;border-block:1px solid #ffffff20;padding:13px 0;font-size:14px;margin-bottom:21px}
+#rvTake button{font:600 15px/1.3 'Segoe UI',sans-serif;color:#efe3db;cursor:pointer;border:0;background:none;padding:9px 0;text-transform:none;letter-spacing:0}
+#rvTake button:disabled{cursor:default;opacity:.54}
+#rvTake button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#rvTake #rvTakeMain{background:linear-gradient(#df1737,#c20d2d);border:1px solid #fd4865;color:white;padding:13px 20px;border-radius:7px}
+#rvTake .runData{margin:17px 0 0;max-width:none;color:#bab2ae;font-size:13px}
+@media(max-width:650px){#rvTake .runBody,#rvTake header{padding-inline:18px}#rvTake header i{display:none}#rvTakeStatus{gap:6px 17px}}

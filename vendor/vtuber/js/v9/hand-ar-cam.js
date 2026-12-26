@@ -31,9 +31,16 @@
     const st = { cam: null, ar: AR.create(o.params), g: G.create(), gl: null, glTried: false, s: null, sAt: -9, used: true, last: null, lastT: null, kickAt: null, ms: 0, engineMs: 0, events: [], map: null, W: 0, H: 0, err: null };
     const call = (f) => { try { return typeof f === 'function' ? f() : null; } catch (e) { return null; } };
     const any = () => KEYS.some((k) => on[k]);
+    const paused=()=>!!call(o.quiet)||!!root.RVStageHands?.owns?.()||
+      !!root.RVStageHands?.blocked?.()||root.RVRealCamera?.tracking?.()===false;
+    function clearInteraction(){
+      st.g.reset();st.ar.reset();st.gl?.reset?.();
+      st.s=st.last=st.lastT=null;st.used=true;st.sAt=st.fillAt=-9;
+      if(sharing)share({hole:{on:false}},st.W,st.H);
+    }
 
     function hands(list, aspect, t) {
-      if (!any() && !(st.last && busy(st.last))) return;
+      if ((!any() && !(st.last && busy(st.last)))||paused()||!st.map) return;
       const an = st.map, W = st.W || 1080, H = st.H || 1920, out = [];
       for (const h of Array.isArray(list) ? list.slice(0, 2) : []) {
         if (!h || !h.lm || h.lm.length < 63) continue;
@@ -41,22 +48,36 @@
         for (let i = 0; i < 21; i++) {
           let u = h.lm[i * 3], v = h.lm[i * 3 + 1];
           if (an) { const p = an(u, v); u = p[0] / W; v = p[1] / H; }
-          lm[i * 3] = u; lm[i * 3 + 1] = v; lm[i * 3 + 2] = h.lm[i * 3 + 2];
+          lm[i * 3] = u; lm[i * 3 + 1] = v; lm[i * 3 + 2] = h.lm[i * 3 + 2]*Math.abs(st.span);
         }
-        out.push({ handed: h.handed, score: h.score, lm });
+        // A horizontal reflection reverses the palm normal as well.
+        const handed=st.span<0?(h.handed==='Left'?'Right':h.handed==='Right'?'Left':h.handed):h.handed;
+        out.push({ handed, score: h.score, lm });
       }
       try { st.s = st.g.step(t, out, { aspect: W / H }); st.sAt = t; st.used = false; } catch (e) { st.err = String(e && e.message || e).slice(0, 200); }
     }
     const busy = (r) => r.album.on || r.viz.on || r.hole.on || !!r.hole.blast || r.fire.flames.length > 0 || r.fire.balls.length > 0 || r.fire.bursts.length > 0;
 
     function hook(ctx, A, t, k) {
-      if (!A || k <= 0.01) return;
-      st.map = A.to || null; st.W = A.W || ctx.canvas.width; st.H = A.H || ctx.canvas.height;
-      const quiet = !!call(o.quiet);
+      if (!A?.to || k <= 0.01 || paused()) {
+        if(st.s||st.last)clearInteraction();
+        st.map=null;return;
+      }
       if (!any() && !(st.last && busy(st.last)) && !(st.gl && st.gl.active)) { st.lastT = t; return; }
+      const w=A.W||ctx.canvas.width,h=A.H||ctx.canvas.height,p=A.to(0,0),q=A.to(1,1);
+      const span=(q[0]-p[0])/w,scale=(q[1]-p[1])/h,x=p[0]/w,y=p[1]/h;
+      if(!Number.isFinite(x+y+span+scale)||!span||!(scale>0)){
+        if(st.s||st.last)clearInteraction();
+        st.map=null;return;
+      }
+      if(st.map&&(Math.abs(span-st.span)>.004||Math.abs(scale-st.scale)>.004||
+        Math.abs(x-st.x)>.002||Math.abs(y-st.y)>.002))clearInteraction();
+      st.map=A.to;st.W=w;st.H=h;st.span=span;st.scale=scale;st.x=x;st.y=y;
       const t0 = root.performance ? root.performance.now() : 0, dt = st.lastT === null ? 1 / 60 : Math.min(0.1, Math.max(0, t - st.lastT)); st.lastT = t;
       // the tracker went silent (hands off, the stream ended): his hands are gone, not frozen in the air
-      if (t - st.sAt > 0.45) { try { st.s = st.g.step(t, [], { aspect: st.W / st.H }); st.sAt = t; st.used = false; } catch (e) { /* the next frame */ } }
+      if(st.s&&t-st.sAt>.22&&t-(st.fillAt??-9)>.03) {
+        try { st.s=st.g.step(t,[],{aspect:st.W/st.H,fill:true});st.fillAt=t;st.used=false; } catch(e){ /* the next sample */ }
+      }
       let s = st.s; if (!s) return;
       if (st.used) s = Object.assign({}, s, { events: [] });      // a gesture event is heard once, however many frames show that result
       st.used = true;
@@ -65,13 +86,16 @@
         const lk = au.lastKick, fresh = lk && lk[0] !== st.kickAt && t - lk[0] < 0.25; if (lk) st.kickAt = lk[0];
         audio = { level: au.level || 0, bass: au.bass || 0, mid: au.mid || 0, high: au.high || 0, beat: au.beat || 0, kick: fresh ? lk[1] : (au.kick || 0), hit: fresh ? (lk[2] || 0) : (au.hit || 0) };
       }
-      const sw = quiet ? { album: false, viz: false, hole: false, trails: false, fire: false } : on;
+      const sw = on;
       let r;
-      try { r = st.ar.step(t, dt, s, { face: { x: A.x / st.W, y: A.y / st.H, rx: A.rx / st.W, ry: A.ry / st.H }, song: call(o.song), audio, on: sw }); }
+      try { r = st.ar.step(t, dt, s, { face: { x: A.x / st.W, y: A.y / st.H, rx: A.rx / st.W, ry: A.ry / st.H }, mouth:root.RVRealCamera?.mouth?.(A), bite:root.RVRealCamera?.bite,song: call(o.song), audio, on: sw }); }
       catch (e) { st.err = String(e && e.message || e).slice(0, 200); return; }
       st.last = r; st.engineMs += ((root.performance ? root.performance.now() : 0) - t0 - st.engineMs) * 0.1;
       if (r.events.length) { for (const e of r.events) if (e.type !== 'kick') st.events.push(e.type); if (st.events.length > 40) st.events.splice(0, st.events.length - 40); }
       share(r, st.W, st.H);
+      // The graphics card dropped it: made again after 2 s, then 4, 8, 16 (four times at most).
+      if (st.gl && st.gl.stats?.().lost) { st.gl = null; st.lost = (st.lost || 0) + 1; st.againAt = t + 2 ** st.lost; }
+      if (!st.gl && st.lost && st.lost < 5 && t >= st.againAt) { st.glTried = false; st.againAt = Infinity; }
       if (!st.gl && !st.glTried && GLR) { st.glTried = true; try { st.gl = GLR.create({ width: st.W, height: st.H }); } catch (e) { st.gl = null; st.err = String(e && e.message || e).slice(0, 200); } }
       if (!st.gl) return;
       const pic = call(o.picture);
@@ -96,8 +120,16 @@
     }
     const hc = {
       attach(cam) { if (!cam || !Array.isArray(cam.hooks)) return false; if (st.cam && st.cam !== cam) hc.detach(); if (!cam.hooks.includes(hook)) cam.hooks.push(hook); st.cam = cam; return true; },
-      detach() { if (st.cam) { const i = st.cam.hooks.indexOf(hook); if (i >= 0) st.cam.hooks.splice(i, 1); } st.cam = null; },
-      set(v) { const q = v || {}; for (const k of KEYS) on[k] = q[k] === true; return Object.assign({}, on); },
+      detach() {
+        if (st.cam) { const i = st.cam.hooks.indexOf(hook); if (i >= 0) st.cam.hooks.splice(i, 1); }
+        clearInteraction();chan?.close?.();chan=null;st.cam=st.map=null;
+      },
+      set(v) {
+        const q=v||{};
+        if(KEYS.some(k=>on[k]!== (q[k]===true)))clearInteraction();
+        for(const k of KEYS)on[k]=q[k]===true;
+        return Object.assign({},on);
+      },
       hands, hook, wants: any,
       state: () => st.last,
       stats: () => ({ ms: st.ms, engineMs: st.engineMs, on: Object.assign({}, on), events: st.events.slice(-12), gl: st.gl ? st.gl.stats() : null, err: st.err }),

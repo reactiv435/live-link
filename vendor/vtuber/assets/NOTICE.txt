@@ -26,10 +26,9 @@ Finding them in a public source repository or in an installed copy of LIVE
 Link gives no licence to them.
 
 The countdown song, music/countdown-music.mp3 ("Reactiv Awakening
-(Countdown)"), is the owner's own song. It is all rights reserved as well,
-and it is NOT licensed for any other host's stream: it is not one of the
-files above that hosts may use. LIVE Link's countdown music switch is OFF by
-default for every host; it plays only where the owner turns it on for his
-own stream.
+(Countdown)"), is the owner's own song, all rights reserved. Since version
+3.1 (December 26, 2026) hosts may play it on their own streams, only as LIVE
+Link's countdown music. It is on by default; each host can switch it off or
+choose a song of their own.
 
 The full notes: docs/licenses/VTUBER.md in the LIVE Link repository.

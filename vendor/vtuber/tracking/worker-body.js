@@ -11,7 +11,8 @@
 'use strict';
 importScripts('./lib/worker-common.js', './lib/scheduler.js', './lib/raw-pack.js');
 const { packPose, packHands } = self.VTRaw;
-const { epoch, loadVision, glRenderer, makeTask, warmUp } = self.VTW;
+const { epoch, gate, loadVision, glRenderer, makeTask, warmUp } = self.VTW;
+let first = false;      // it has not been prepared yet: a changed setting is only kept
 
 const POSE = { full: './vendor/models/pose_landmarker_full.task', lite: './vendor/models/pose_landmarker_lite.task' };
 const POSE_OPTS = { numPoses: 1, outputSegmentationMasks: false, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 };
@@ -42,6 +43,7 @@ async function build(why, what = 'all') {
       if (pose) { try { pose.close(); } catch (e) { /* ignore */ } pose = null; }
       const model = wantModel;
       const r = await makeTask('PoseLandmarker', POSE[model], POSE_OPTS, cfg.delegate, lost);
+      await gate?.turn();
       lastTs = warmUp(r.task, lastTs);
       pose = r.task; st.poseDelegate = r.delegate; st.poseModel = model;
       if (r.fellBack) warn.push('Body tracking fell back to the PROCESSOR (slow): ' + (r.error || ''));
@@ -49,8 +51,10 @@ async function build(why, what = 'all') {
       if (why !== 'slow') driftPose.reset(epoch());
     }
     if (doHands() && (what !== 'pose' || !hands)) {
+      await gate?.turn();
       if (hands) { try { hands.close(); } catch (e) { /* ignore */ } hands = null; }
       const r = await makeTask('HandLandmarker', HAND, HAND_OPTS, cfg.delegate, lost);
+      await gate?.turn();
       lastTs = warmUp(r.task, lastTs);
       hands = r.task; st.handsDelegate = r.delegate;
       if (r.fellBack) warn.push('Hand tracking fell back to the PROCESSOR (slow): ' + (r.error || ''));
@@ -124,7 +128,9 @@ function onHub(ev) {
 
 self.onmessage = async (ev) => {
   const m = ev.data;
+  if (gate?.take(m)) return;
   if (m.t === 'init') {
+    first = true; if (m.hold) gate?.hold();
     who = m.who || 'P';
     cfg = { ...cfg, delegate: m.delegate === 'CPU' ? 'CPU' : 'GPU', mp: m.mp || '0.10.21', tasks: ['both', 'pose', 'hands'].includes(m.tasks) ? m.tasks : 'both' };
     st.tasks = cfg.tasks;
@@ -133,6 +139,7 @@ self.onmessage = async (ev) => {
     hub = m.port; hub.onmessage = onHub;
     st.renderer = glRenderer();
     try { await loadVision(cfg.mp); } catch (e) { st.error = 'Could not load MediaPipe: ' + (e && e.message ? e.message : e); info(); return; }
-    await build('');
-  } else if (m.t === 'delegate') { cfg.delegate = m.delegate === 'CPU' ? 'CPU' : 'GPU'; st.rebuilds = 0; forcedCpu = false; build(''); }
+    await gate?.turn(); first = false;
+    await build(''); gate?.done();
+  } else if (m.t === 'delegate') { cfg.delegate = m.delegate === 'CPU' ? 'CPU' : 'GPU'; st.rebuilds = 0; forcedCpu = false; if (!first) build(''); }
 };

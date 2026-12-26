@@ -1,0 +1,79 @@
+/* The long-running stream timer is separate from the opening countdown. */
+#rvStreamTimer{
+  --hot:var(--rv-accent,#ff636b);--edge:var(--rv-edge,#ffb757);--paper:var(--rv-bright,#ffe1c6);
+  --line:var(--rv-line,#723c41);--deck:var(--rv-raised,#2b191c);--bed:var(--rv-surface,#160e11);
+  --dull:color-mix(in srgb,var(--paper) 76%,var(--bed));--rim:color-mix(in srgb,var(--line) 80%,var(--bed));
+  color-scheme:dark;container:stream-clock / inline-size;isolation:isolate;flex:none;
+  color:#fff;font:500 13px/1.35 'DK Chakra Petch',Bahnschrift,'Segoe UI',sans-serif;text-align:left;
+}
+#rvStreamTimer *{box-sizing:border-box}
+#rvStreamTimer [hidden]{display:none!important}
+#rvStreamTimer .rvt-wrap{margin:0;background:var(--bed);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#rvStreamTimer summary{cursor:pointer;list-style:none;display:flex;align-items:center;min-height:40px;padding:5px 16px 5px 12px;gap:11px;user-select:none;background:linear-gradient(108deg,var(--deck),var(--bed) 84%)}
+#rvStreamTimer summary::-webkit-details-marker{display:none}
+#rvStreamTimer summary svg{width:18px;height:18px;color:var(--hot)}
+#rvStreamTimer summary b{font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:13px}
+#rvStreamTimer summary i{margin-left:auto;display:block;width:8px;height:8px;border-right:2px solid var(--edge);border-bottom:2px solid var(--edge);transform:rotate(45deg);margin-top:-3px}
+#rvStreamTimer details[open] summary i{transform:rotate(225deg);margin-top:4px}
+#rvStreamTimer .rvt-badge{color:var(--dull);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-inline:1px solid var(--line);padding:0 11px}
+#rvStreamTimer .rvt-badge[data-kind=running],#rvStreamTimer .rvt-badge[data-kind=finished]{color:#87eaba}
+#rvStreamTimer .rvt-badge[data-kind=paused]{color:#ffcf79}
+#rvStreamTimer .rvt-num{font:700 16px/1.1 RVNumber,'DK Oxanium',Bahnschrift,monospace;letter-spacing:.035em;font-variant-numeric:tabular-nums;display:block}
+#rvStreamTimer [data-live]{font-size:12px;color:var(--dull)}
+#rvStreamTimer .rvt-inner{padding:13px 16px;border-top:1px solid var(--rim)}
+#rvStreamTimer .rvt-rail{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.86fr);gap:16px 28px;align-items:start}
+#rvStreamTimer .rvt-label,#rvStreamTimer .rvt-pair,#rvStreamTimer .rvt-foot,#rvStreamTimer .rvt-command{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#rvStreamTimer .rvt-label{justify-content:space-between;min-height:23px;font-size:12px;color:var(--dull);margin-bottom:9px}
+#rvStreamTimer .rvt-label strong{color:white;font-size:15px;font-weight:650}
+#rvStreamTimer .rvt-running{line-height:64px;font-size:clamp(33px,6cqw,49px);color:var(--paper)}
+#rvStreamTimer .rvt-set{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#rvStreamTimer .rvt-entry{display:flex;align-items:center;gap:5px;font-size:24px;color:var(--hot);padding-right:1px}
+#rvStreamTimer .rvt-entry label{display:flex;flex-direction:column;text-align:center;font-size:11px;font-weight:700;color:var(--paper);letter-spacing:.1em;gap:2px}
+#rvStreamTimer .rvt-entry b{margin-top:14px}
+#rvStreamTimer .rvt-entry input{appearance:none;font:700 27px/1.12 RVNumber,'DK Oxanium',Bahnschrift,monospace;background:linear-gradient(175deg,var(--deck),#09090e);color:white;border:1px solid var(--line);border-radius:5px;padding:7px 0 5px;text-align:center;margin:0;width:59px}
+#rvStreamTimer .rvt-presets{display:grid;grid-template-columns:repeat(2,minmax(45px,1fr));gap:4px;max-width:225px;flex:1}
+#rvStreamTimer :is(button,select){
+  min-height:31px;margin:0;border:1px solid var(--line);border-radius:5px;background:var(--deck);
+  color:var(--paper);font:600 12px/1.25 Bahnschrift,'Segoe UI',sans-serif;
+  letter-spacing:0;padding:6px 12px;text-transform:none;transform:none;box-shadow:none;cursor:pointer;filter:none
+}
+#rvStreamTimer select{max-width:100%;min-width:0;flex:1;color:white}
+#rvStreamTimer .rvt-presets button{padding:5px 6px;min-height:29px}
+#rvStreamTimer .rvt-presets [aria-pressed=true]{border-color:var(--hot);color:white;background:var(--rv-selected,#882637)}
+#rvStreamTimer .rvt-command{margin-top:12px;gap:6px}
+#rvStreamTimer .rvt-command button{min-height:35px}
+#rvStreamTimer .rvt-command .rvt-go{padding:8px 22px;background:var(--hot);color:var(--rv-ink,#240812);border-color:var(--hot);font-weight:750;font-size:14px}
+#rvStreamTimer .rvt-command .is-confirm{color:#ffce96;border-color:#fe8d59}
+#rvStreamTimer .rvt-pair{display:grid;grid-template-columns:63px 1fr;gap:7px;margin:7px 0;font-size:12px;color:var(--paper)}
+#rvStreamTimer input[type=checkbox]{appearance:auto;accent-color:var(--hot);width:16px;height:16px;cursor:pointer;vertical-align:middle;margin:0}
+#rvStreamTimer label:has(input[type=checkbox]){display:inline-flex;align-items:center;gap:7px;color:var(--paper);cursor:pointer;font-size:12px}
+#rvStreamTimer small{font:500 12px/1.35 Bahnschrift,'Segoe UI',sans-serif;color:var(--dull);display:block;margin-top:8px}
+#rvStreamTimer .rvt-foot{color:var(--dull);font-size:12px;border-top:1px solid var(--rim);margin-top:13px;padding-top:10px;justify-content:space-between}
+#rvStreamTimer .rvt-place{border-top:1px solid var(--rim);grid-column:1/-1;display:flex;flex-wrap:wrap;gap:16px;padding-top:12px;align-items:center;justify-content:center}
+#rvStreamTimer .rvt-place canvas{display:block;width:min(100%,180px);height:auto;aspect-ratio:9/16;cursor:move;touch-action:none;border:1px solid var(--line);border-radius:6px}
+#rvStreamTimer .rvt-place div{flex:1;min-width:min(100%,165px);max-width:275px}
+#rvStreamTimer .rvt-place p{font-size:12px;color:var(--dull);margin:7px 0 12px}
+#rvStreamTimer [data-risk][data-warn=true],#rvStreamTimer [data-warning]{color:#ffd28c}
+#rvStreamTimer :is(button,select):enabled:hover{border-color:var(--edge);color:white;background:var(--rv-selected,#882637)}
+#rvStreamTimer :is(input,select,button,canvas,summary):focus-visible{outline:2px solid white;outline-offset:2px}
+#rvStreamTimer summary:focus-visible{outline-offset:-3px}
+#rvStreamTimer :is(button,input,select):disabled{opacity:.66;cursor:default}
+@container stream-clock (max-width:714px){
+  #rvStreamTimer .rvt-rail{grid-template-columns:minmax(0,1fr)}
+  #rvStreamTimer .rvt-finish{padding-top:11px;border-top:1px solid var(--rim)}
+}
+@container stream-clock (max-width:468px){
+  #rvStreamTimer .rvt-inner{padding:11px}
+  #rvStreamTimer summary{gap:7px;padding-left:9px}
+  #rvStreamTimer summary b{font-size:12px;letter-spacing:.055em}
+  #rvStreamTimer summary .rvt-num{font-size:14px}
+  #rvStreamTimer .rvt-badge{padding-inline:6px;font-size:10px}
+  #rvStreamTimer [data-live]{display:none}
+  #rvStreamTimer .rvt-entry input{width:54px}
+}
+@container stream-clock (max-width:339px){
+  #rvStreamTimer summary svg{display:none}
+  #rvStreamTimer .rvt-presets{grid-template-columns:repeat(4,minmax(41px,1fr));max-width:none}
+  #rvStreamTimer .rvt-label span{font-size:11px}
+}
+@media(forced-colors:active){#rvStreamTimer .rvt-presets [aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
