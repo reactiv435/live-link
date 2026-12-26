@@ -26,9 +26,9 @@ const say = (ok, name, v) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + ' '
     for(let i=0;i<70&&!m.some(x=>/"t":"ready"|exit/.test(x));i++)await new Promise(r=>setTimeout(r,500));
     await new Promise(r=>setTimeout(r,500));return JSON.stringify({m:m.slice(-6),o:o.slice(0,900)})`);
   say(/"t\\?":\\?"ready/.test(started), 'the show server starts', started.replaceAll(K.board, '-').replaceAll(K.run, '-'));
-  const ck = await fetch('http://127.0.0.1:8797/vtuber.html?private29=' + K.board).then(r => (r.headers.get('set-cookie') || '').split(';')[0]).catch(() => '');
+  // Each page is opened as the app opens it: the picture page never carries the desk's cookie (the server refuses that on purpose).
   for (const f of ['/vtuber.html?private29=' + K.board, '/avatar.html?oneclick=1&run=' + K.run]) {
-    const r = await fetch('http://127.0.0.1:8797' + f, { headers: ck ? { cookie: ck } : {} }).then(async r => [r.status, (await r.arrayBuffer()).byteLength]).catch(e => [0, String(e.cause || e)]);
+    const r = await fetch('http://127.0.0.1:8797' + f).then(async r => [r.status, (await r.arrayBuffer()).byteLength]).catch(e => [0, String(e.cause || e)]);
     say(r[0] === 200, f.split('?')[0], r.join(' '));
   }
   const id = await ev(`const {BrowserWindow}=require('electron'),path=require('path');const b=new BrowserWindow({show:true,width:300,height:400});const M=require(path.join(process.resourcesPath,'vtuber','obs-mac.js'));const s=b.getMediaSourceId();const n=M.windowId(s);b.destroy();return n;`);
