@@ -15,6 +15,7 @@ const api={
   play(name,{gain=1,rate=1,len=0}={}){const g=num(gain,1,0,1.5);return g>0&&send({op:'play',name,gain:g,rate:num(rate,1,.5,2),len:num(len,0,0,4)})},
   stop:name=>send({op:'stop',name}),
   win:()=>send({op:'win'}),
+  boost:(on,from=0)=>send({op:'boost',on:!!on,from:num(from,0,0,61)}),        // the sound of the host's own boost video
   music(want){
     want=!!want;const t=root.performance.now();
     if(want===on&&(!want||t-told<900))return;

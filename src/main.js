@@ -34,6 +34,7 @@ const SITE = require('./site-config.json');
 
 // The bundled ffmpeg (records the LIVE, cuts the review clips) and the clip font. Packaged: resources/ffmpeg/<os>-<cpu>/
 // and resources/fonts/. Development: the ffmpeg-static package, or FFMPEG=<path>.
+let hostBoost = null;             // the connected host's own boost video (vendor/vtuber/host-boost-video.js)
 function ffmpegPath() {
   const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
   if (app.isPackaged) return path.join(process.resourcesPath, 'ffmpeg', `${process.platform}-${process.arch}`, exe);
@@ -1348,6 +1349,7 @@ function privateServices(showMode) {
     context:privateReviewContext, output:()=>win, directory:vtHost.dir, picture:()=>portrait,
     pictureURL:()=>previewKeys ? 'http://127.0.0.1:' + PREVIEW_PORT + '/avatar.html?oneclick=1&run=' + previewKeys.run : '',
     MessageChannelMain:require('electron').MessageChannelMain,
+    boostSound:()=>{const r=hostBoost?.info(),file=hostBoost?.soundFile();return r&&file?{key:r.key,secs:r.secs,file}:null;},
     duck:(level,ms)=>privateReview?.duck?.(level,ms), mochiVoices:()=>!!privateMochiAudio?.session?.(),
   });
   ipcMain.handle('private-picture-audio',privatePictureAudio.request);
@@ -2265,6 +2267,13 @@ app.whenReady().then(async () => {
     // The native hosts also use the Show board before TikTok connects.
     mask: () => !vtHost?.running || ['mask','cat07','hatter15'].includes(vtHost.vt?.character),
     onPlausible: () => syncPuppetKeys() });
+  // The host's own boost video from the website: a ready copy on this computer, looked for once a host is connected.
+  if (restBase && vtHost?.dataDir) try {
+    hostBoost = require(path.join(vtuberDir(), 'host-boost-video.js')).createHostBoostVideo({ dir: path.join(vtHost.dataDir, 'boost'), ffmpeg: ffmpegPath,
+      get: q => showFeed._get(q), hostId: () => ctl?.cfg?.host_id || null, siteHost: () => coverHosts(SITE.apiBase)[0] || '', log });
+    setInterval(() => { if (vtHost?.running) hostBoost.poke(); }, 5000).unref();
+    app.once('will-quit', () => hostBoost.stop());
+  } catch { log('warn', 'Your boost video could not be prepared.'); }
   // The name on an artist's clip: the same safe lookup as the cards, never the account name.
   if (show) show.jobs.artistName = async (song) => (await showFeed.names.look({ songs: [song] })).song(song)?.artist || '';
   // V8: the puppet keys. A test run never takes a real key from this computer.

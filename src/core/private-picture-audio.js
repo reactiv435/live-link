@@ -61,6 +61,7 @@ function readCue(m) {
     return PLAY.has(name)&&between(gain,0,1.5)&&between(rate,.5,2)&&between(len,0,4)?{op:'play',name,gain,rate,len}:null;
   }
   if(m.op==='win')return {op:'win'};
+  if(m.op==='boost')return typeof m.on==='boolean'&&between(m.from??0,0,61)?{op:'boost',on:m.on,from:m.from??0}:null;
   if(m.op!=='fx'||!Array.isArray(m.cues)||!m.cues.length||m.cues.length>24||!between(m.gain,0,1))return null;
   const cues=[];
   for(const c of m.cues){
@@ -73,7 +74,7 @@ function readCue(m) {
   return {op:'fx',cues,gain:m.gain};
 }
 
-function createPictureAudio({context,picture,pictureURL,output,directory,MessageChannelMain,now=()=>performance.now(),wall=()=>Date.now(),duck=()=>{},mochiVoices=()=>false}) {
+function createPictureAudio({context,picture,pictureURL,output,directory,MessageChannelMain,now=()=>performance.now(),wall=()=>Date.now(),duck=()=>{},mochiVoices=()=>false,boostSound=()=>null}) {
   let armed=null;
   function board(event) {
     const b=context(), w=b?.window, sender=event.sender, frame=event.senderFrame;
@@ -128,7 +129,7 @@ function createPictureAudio({context,picture,pictureURL,output,directory,Message
     reset();return false;
   }
   function silence(s) {
-    s.source=null;s.musicAt=0;lower(s,1,0);
+    s.source=null;s.boostUntil=0;s.musicAt=0;lower(s,1,0);
     try {s.port?.postMessage({op:'silence'});} catch {}
   }
   /** the picture closed, reloaded or stopped answering */
@@ -139,6 +140,7 @@ function createPictureAudio({context,picture,pictureURL,output,directory,Message
     if(!trusted(s))return;
     let page=null;
     if(s.source){const w=picture();page=w&&!w.isDestroyed()?w.webContents:null;if(page!==s.source)return silence(s);}
+    if(s.boostUntil>now()+600)lower(s,.25,Math.min(5000,s.boostUntil-now()));      // the song stays down under a long boost video
     if(s.musicAt&&now()-s.musicAt>MUSIC){s.musicAt=0;s.port?.postMessage({op:'music',on:false});}
   }
   async function arm(event,b) {
@@ -201,6 +203,16 @@ function createPictureAudio({context,picture,pictureURL,output,directory,Message
       const age=wall()-m.at;
       if(!between(age,-50,LATE))return false;
       const t=now();
+      // The host's own boost video: its sound file is read once, then only started and stopped.
+      if(c.op==='boost'){
+        const b=boostSound();s.boostUntil=0;
+        if(!c.on||!b){lower(s,1,0);s.port.postMessage({op:'stop',name:'boost'});return !c.on;}
+        const start=()=>{if(armed!==s||!s.boostUntil)return;s.port.postMessage({op:'boost',from:Math.min(b.secs,c.from+Math.max(0,now()-t)/1000)});};
+        s.source=page;s.boostUntil=t+Math.max(0,b.secs-c.from)*1000;lower(s,.25,Math.min(5000,s.boostUntil-t));
+        if(s.boostKey===b.key){start();return true;}
+        fs.readFile(b.file).then(x=>{if(armed!==s||x.length>4e6)return;s.boostKey=b.key;s.port.postMessage({op:'boost-load',bytes:x.buffer.slice(x.byteOffset,x.byteOffset+x.length)});start();}).catch(()=>{});
+        return true;
+      }
       if(c.op==='music'){
         s.source=page;
         const fresh=!s.musicAt;s.musicAt=t;

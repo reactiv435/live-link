@@ -538,6 +538,7 @@ function project(g,{head,sign,overlay,blocked,occupied,review}){
    if(queue.length<40)queue.unshift(hot);
    release()
  }
+ if(queue.some(u=>u.event.kind==='boost')){root.RVHostBoost?.prepare();if((root.RVHostBoost?.known()??'none')==='none')root.RVBoostFilm?.prepare()}
  if(!hot&&queue.length){
    let i=0;
    for(let j=1;j<queue.length;j++)if(before(queue[j],queue[i]))i=j;
@@ -581,6 +582,13 @@ function project(g,{head,sign,overlay,blocked,occupied,review}){
    boostAt=t
  }
  if(u.age>=(d.secs||engine.duration(k))){
+   // The host's own boost video plays to its end after the card has gone. An award or a Golden Buzzer does not wait for it.
+   const own=root.RVHostBoost;
+   if(k==='boost'&&own?.playing(u)){
+     if(!queue.some(x=>rank(x)>rank(u))&&own.draw(g,u,head)){box=null;return true}
+     if(!queue.some(x=>rank(x)>rank(u))&&own.playing(u))return false;
+     own.finish(u)
+   }
    release();return false
  }
  const tag=pos.z*(result&&!compact?159:rise(k));
@@ -592,6 +600,10 @@ function project(g,{head,sign,overlay,blocked,occupied,review}){
  const publicCard=poll?{...d,chat:poll.mean,chatPoll:true}:d;
  const previousAlpha=g.globalAlpha;
  if(gain<1 && Number.isFinite(previousAlpha))g.globalAlpha=previousAlpha*gain;
+ // The host's own boost video runs under the card, for every boost and tip, as on the website.
+ const own=k==='boost'?root.RVHostBoost:null;own?.prepare();own?.draw(g,u,head);
+ // A host without one has the rocket. A small Spark tip has the card alone.
+ if((own?.known()??'none')==='none'&&k==='boost'&&d.tier!=='spark'&&!reduce?.matches&&!lighter()){const film=root.RVBoostFilm;film?.prepare();film?.draw(g,u,u.age,head?.x)}
  let painted;
  try{painted=engine.draw(g,u.age,publicCard,{width:720,height:1280,x:pos.x,y:pos.y,scale:pos.z/.8333333,compactGrades:compact,
    accent:colour?.[1],edge:colour?.[2],reduced:!!reduce?.matches,calm:lighter()});

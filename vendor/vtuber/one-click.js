@@ -333,7 +333,7 @@ async function startOneClick(opts = {}) {
     if (board) return true;
     if (url === '/api/vt/phone?portrait=1') return req.method==='GET' && privateFaceCam();
     return ['GET','HEAD'].includes(req.method) && (!route.startsWith('/api/') ||
-      ['/api/vt/gifts', '/api/vt/mask-rest', ...(show31 && !preview31 ? ['/api/pic'] : [])].includes(route) || route.startsWith('/api/signs/'));
+      ['/api/vt/gifts', '/api/vt/mask-rest', '/api/vt/boost-video', '/api/vt/boost-video-file', ...(show31 && !preview31 ? ['/api/pic'] : [])].includes(route) || route.startsWith('/api/signs/'));
   }
   const headers = req => {
     const [page,query] = (req.url || '').split('?');
@@ -1491,6 +1491,15 @@ async function startOneClick(opts = {}) {
     const site = req.headers['sec-fetch-site'];
     if (!serverJs.originAllowed(req.headers.origin) || (site && site !== 'same-origin' && site !== 'none')) { req.resume(); send(403, { error: 'forbidden' }); return true; }
     if (req.method === 'GET') {
+      // The connected host's own boost video, from the copy LIVE Link keeps (host-boost-video.js).
+      if (what === 'boost-video' || what === 'boost-video-file') {
+        const dir = dataDir ? path.join(dataDir, 'boost') : '', r = dir ? require('./host-boost-video.js').readInfo(dir) : null;
+        if (what === 'boost-video') { send(200, r ? { secs: r.secs, w: r.w, h: r.h, sound: r.sound === true } : null); return true; }
+        if (!r) { send(404, { error: 'none' }); return true; }
+        const file = path.join(dir, r.key + '.mp4');
+        res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(file).size, 'X-Content-Type-Options': 'nosniff' });
+        fs.createReadStream(file).on('error', () => res.destroy()).pipe(res); return true;
+      }
       if (what === 'state') {
         if (privatePreview && query === 'privateLens=1') {
           const owner=lookBoard(req)&&currentLookScope(), revision=lensCandidate();

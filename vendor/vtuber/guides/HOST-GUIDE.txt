@@ -21,6 +21,7 @@ You need: Windows 10 or 11 (64-bit), a real graphics card, 16 GB memory, OBS, an
 5. In OBS pick that scene, then press Start Virtual Camera.
 6. In TikTok LIVE Studio choose OBS Virtual Camera as your camera. Choose your microphone there too and talk: its level must move.
 From 2.6 your OBS may still hold a source called "VTuber Avatar". Hide it (the eye) or delete it.
+Your boost video: the video you uploaded on the website (Host Dashboard > Boost Alert Video) plays in LIVE Link by itself, with its sound, for every boost, Spark tip and donation. LIVE Link plays up to 60 seconds of it. Press Sound on to hear it. If your OBS still has the website's boost alert page as a source, hide it (the eye), or the video plays twice. No video uploaded: a rocket flies instead.
 
 3. MAKE A BACKUP (3 minutes, once)
 In OBS add a scene called Backup camera with only your webcam or a still picture. If anything goes wrong live, click it and keep talking. Never close OBS while you are live.

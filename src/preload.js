@@ -206,7 +206,7 @@ function installPicture(){
     close?.();
     const port=event.ports[0],pcm={},live=new Set(),groups=new Map(),synth=maskSounds();
     const good=g=>Number.isFinite(g)&&g>=0&&g<=1;
-    let ctx,master,press,fader,roar,roarEnd=0,theme=null,wanted=false,closed=false;
+    let ctx,master,press,fader,roar,roarEnd=0,theme=null,wanted=false,closed=false,boostReady=null,boostTurn=0;
     // Hearing is not linear: the same curve as the Mochi fader, silent at 0 and full at 100.
     const loud=v=>Math.sqrt(v);
     function finish(failed=false){
@@ -353,6 +353,14 @@ function installPicture(){
       if(!master){if(op==='music')wanted=data.on===true;return;}
       try{
         if(op==='level'){if(good(data.gain))fader.gain.setTargetAtTime(loud(data.gain),ctx.currentTime,.012);return;}
+        // The host's own boost video (Dec 26): decoded once, started where the picture is.
+        if(op==='boost-load'){delete pcm.boost;boostReady=ctx.decodeAudioData(data.bytes).then(b=>{if(!closed&&b.duration<62)pcm.boost=b;}).catch(()=>{});return;}
+        if(op==='boost'){
+          const asked=ctx.currentTime,turn=++boostTurn;leave('boost',.05);
+          Promise.resolve(boostReady).then(()=>{if(closed||turn!==boostTurn||!pcm.boost)return;const from=data.from+ctx.currentTime-asked;if(from<pcm.boost.duration-.05)voice(group('boost'),'boost',{from,gain:.9});});
+          return;
+        }
+        if(op==='silence'||op==='stop'&&data.name==='boost')boostTurn++;
         if(op==='silence'){music(false);for(const name of [...groups.keys()])leave(name);return;}
         if(op==='stop'){if(data.name==='gold')leave('gold-wait');return leave(data.name,data.name==='gold-wait'?.9:.25);}
         if(op==='music'){if(data.on&&ctx.state!=='running')ctx.resume().catch(()=>{});return music(data.on===true);}

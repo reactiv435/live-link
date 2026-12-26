@@ -42,6 +42,13 @@ Live: the host goes LIVE in TikTok. LIVE Link finds the LIVE by itself, usually 
 Desk > Performance: Opening (countdown and entrance, with the built-in countdown song; change it or choose No music under Review > What viewers see > Countdown song), Next song, Score, Drop, Clip, Outro.
 After: Outro, end the LIVE, wait for the message that clips are sent, then quit.
 
+== BOOSTS, TIPS AND THE HOST'S OWN BOOST VIDEO ==
+- Every boost, Spark tip and donation shows a thank-you card and plays the host's OWN video: the one uploaded on the website (Host Dashboard > Boost Alert Video). It plays by itself, with sound when Sound on is pressed, up to 60 seconds, one after another. A song that plays goes quieter under it.
+- LIVE Link makes a copy of the video on this computer after the host connects. A new upload is picked up within about ten minutes, or after a restart of LIVE Link.
+- The video plays twice: the website's boost alert page is still a source in OBS. Hide that source.
+- A rocket flies instead of the video: no video is uploaded on the website, or its copy is not ready yet. Wait a minute, then check the upload.
+- A gift, sign or boss fight that needs the screen holds the video back; it goes on afterwards. A Golden Buzzer or an award does not wait for it.
+
 == REVIEWING A SONG ==
 Desk > Review. Pick a row > Bring it live (its card shows, nothing plays) > Play track (only this starts the song) > six grades (beat, lyrics, mix, authenticity, vocals, appeal) > optional Golden Buzzer with a confirm > approve with badge, or pass. Songs go to AI Radio, films to AIflix. The song then leaves by itself; Keep it holds it.
 The red LIVE line always names the song that is live. Back to the live song returns to it.
