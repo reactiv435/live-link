@@ -1,5 +1,5 @@
 'use strict';
-const {createReviewPane,unavailable} = require('./private-review-pane');
+const {createReviewPane,partitionFor,unavailable} = require('./private-review-pane');
 const {createReviewData,empty} = require('./private-review-data');
 // Off switch: false = the desk's keys work only on a website that marks its player with the song's id.
 const OWN_FILE = true;
@@ -180,7 +180,7 @@ function createPrivateReviewLink({context, platform, site, fetch, publish, decod
               pic.webContents.getURL().split('#')[0]!==b.picture.url) return;
           pic.webContents.send('private-watch-frame',frame);
         };
-        const pane = createReviewPane({window,...platform,mediaEnd:session?data.mediaEnd:null,watchFrames});
+        const pane = createReviewPane({window,...platform,profile:partitionFor(hostId),mediaEnd:session?data.mediaEnd:null,watchFrames});
         active = {window,owner,hostId,pane,data};
       }
       const pending = active;

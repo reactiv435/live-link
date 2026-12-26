@@ -170,6 +170,44 @@ const publicLabel = (v, max) => {
   const label = text(v.normalize('NFKC'), max);
   return /(?:https?:\/\/|www\.|\S+@\S+\.\S+)/i.test(label) ? '' : label;
 };
+// The website stamps the player row with the clock of the host's own computer. A clock a few seconds fast made every
+// reading of a playing song look like it came from the future, and a slow one made it look old: the song never showed
+// (Dec 26, a host whose PC ran 4.4 s fast). So the stamp is read against the moment it was first seen here: a changed row
+// was written between the reading before and this one. The smallest correction that fits is kept, for this host only.
+// One odd stamp proves nothing (a late write, another window): two different ones in a row must agree. Only the very first
+// reading may be corrected at once, and only when it lies in the future, which no true clock can do.
+function createStampClock() {
+  let skew = 0, seen = null, readAt = NaN, host = null, doubt = null;
+  return {
+    reset() { skew = 0; seen = null; readAt = NaN; host = null; doubt = null; },
+    /** the row with its stamp on the website's clock; site = now on that clock, id = the host */
+    read(row, site, id = null) {
+      const stamp = ms(row?.updated_at);
+      if (id !== host) { this.reset(); host = id; }
+      if (!Number.isFinite(stamp) || !Number.isFinite(site)) return row;
+      if (stamp !== seen) {
+        const before = readAt, first = seen === null;
+        const need = stamp - skew > site + 250 ? stamp - site                                            // written in the future: that clock is fast
+          : !first && site - before < 30000 && stamp - skew < before - 1500 ? stamp - before : null;     // new, yet old: that clock is slow
+        if (need === null) doubt = null;
+        else if (first || (doubt !== null && Math.abs(need - doubt) < 6000)) { skew = need; doubt = null; }
+        else doubt = need;
+      }
+      seen = stamp; readAt = site;
+      return Math.abs(skew) < 250 ? row : { ...row, updated_at:new Date(stamp - skew).toISOString() };
+    },
+  };
+}
+// Hosts start a song before they press Go live, to test or to line it up. Until Dec 26 that song was treated as a leftover
+// of the last show and never reached the app. It counts while its player was used in this very turn, in the last half hour.
+// endedAt = when this app last saw the show live: a song that was on stage then belongs to the show that ended.
+const REHEARSE_MS = 30 * 60 * 1000;
+function rehearsing(rows, live, site, endedAt = NaN) {
+  if (live?.is_live !== false || !live.active_submission_id || !Array.isArray(rows)) return false;
+  const row = rows.find((r) => r.submission_id === live.active_submission_id);
+  const from = ms(row?.activated_at), stamp = ms(live.updated_at);
+  return Number.isFinite(from) && stamp >= from && site - stamp < REHEARSE_MS && site - stamp > -1500 && !(from <= endedAt);
+}
 // The public view exposes position and duration as a pair. Do not assume
 // seconds, infer progress from activation time or simulate a player clock.
 function playbackOf(row, id, now, offset, activatedAt) {
@@ -245,6 +283,7 @@ class ShowFeed {
     this.siteOffset = typeof opts.siteOffset === 'function' ? opts.siteOffset : () => 0;
     this.playbackPending = typeof opts.playbackPending==='function' ? opts.playbackPending : null;
     this.siteLink = SITE_LINE && typeof opts.siteLink === 'function' ? opts.siteLink : null;   // the private desk's line (_siteLine)
+    this.stampClock = createStampClock(); this.liveSeenAt = NaN;
     this.siteLive = null; this.line = { why: '', at: -Infinity, key: '', sent: -Infinity };
     this.available = true; this.owner = null; this.scope = 0; this.serial = 0;
     this.checkedAt = 0; this.checkedMono = -Infinity; this.awaiting = 'waiting';
@@ -322,6 +361,7 @@ class ShowFeed {
     // 'stale' is a pause in the same room: the website was silent or its stage was unclear. Waiting cards are kept, and
     // each still has its own age limit. Anything else is another host or no host at all.
     if (reason !== 'stale') this.moments?.reset();
+    if (reason !== 'stale') { this.stampClock.reset(); this.liveSeenAt = NaN; }
     this.scope++; this.serial++; this.ctlRev++;
     this._offAir(false);
     for (const timer of this.finishTimers.splice(0)) this.clearTimeout(timer);
@@ -839,9 +879,14 @@ class ShowFeed {
         // Never refresh a cached song from a timer, an unrelated successful
         // metadata request or one half of a failed live/active pair.
         if (rev !== this.ctlRev || live.status !== 'fulfilled') return;
-        const offline = live.value?.is_live === false;
+        const siteNow = this.now() + (Number(this.siteOffset()) || 0);
+        const said = this.stampClock.read(live.value, siteNow, hostId);
+        if (said?.is_live === true) this.liveSeenAt = siteNow;
+        const rehearsal = air.status === 'fulfilled' && rehearsing(air.value, said, siteNow, this.liveSeenAt);
+        const player = rehearsal ? { ...said, is_live:true } : said;   // for the picture only: siteLive below stays the website's word
+        const offline = player?.is_live === false;
         if (!offline && air.status !== 'fulfilled') return;
-        const stage = stageSelection(offline ? [] : air.value, live.value, this.now(), Number(this.siteOffset()) || 0);
+        const stage = stageSelection(offline ? [] : air.value, player, this.now(), Number(this.siteOffset()) || 0);
         if (stage.conflict) {
           // Suppress a spurious Done / late grade for the superseded song.
           if (this.awaiting !== 'stale') { this._forget('stale'); this._emit(true); }
@@ -852,8 +897,8 @@ class ShowFeed {
         this.awaiting = 'ready';
         this.siteLive = live.value?.is_live === true;
         this.moments?.observe(this.siteLive);
-        const selected = this.air?.id || live.value?.active_submission_id;
-        this.player = okId(selected) && !offline ? playbackOf(live.value, selected, this.checkedAt,
+        const selected = this.air?.id || player?.active_submission_id;
+        this.player = okId(selected) && !offline ? playbackOf(player, selected, this.checkedAt,
           Number(this.siteOffset()) || 0, this.air?.activatedAt) : null;
         // A website play event may still be buffering on the paired desk.
         // Retain the confirmed artist and hold only that appearance's clock.
@@ -988,4 +1033,4 @@ class ShowFeed {
 }
 
 module.exports = { ShowFeed, HYPE_TIERS, MYTHIC_MIN, MYTHIC_STEP, RANKS_PER_SECOND, tierIndex, mythicMultiplier, rankPosition, tapsAtRankPosition, climb, hypeOf,
-  GRADE_SCORE, LETTER_SCORE, GRADE_WORDS, gradeToScore, gradeWord, coverOf, playbackOf, stageSelection, POLL_MS, POLL_MAX_MS, KEEP_MS, LATE_GRADE_MS, FINISH_TRY_MS, FINISH_GRADE_MS, FINISH_SHOW_MS, IDLE_POLL_MS, AFTER_SHOW_MS, BETWEEN_SONGS_MS };
+  GRADE_SCORE, LETTER_SCORE, GRADE_WORDS, gradeToScore, gradeWord, coverOf, playbackOf, stageSelection, createStampClock, rehearsing, POLL_MS, POLL_MAX_MS, KEEP_MS, LATE_GRADE_MS, FINISH_TRY_MS, FINISH_GRADE_MS, FINISH_SHOW_MS, IDLE_POLL_MS, AFTER_SHOW_MS, BETWEEN_SONGS_MS };

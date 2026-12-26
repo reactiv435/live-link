@@ -2,7 +2,8 @@
 
 // One real website session per paired control window. No account import,
 // page scripting API, API token or OBS/portrait surface.
-const { randomBytes } = require('node:crypto');
+const { randomBytes, createHash } = require('node:crypto');
+const { createSiteSignIn } = require('./site-signin');
 const SITE = 'https://reactivvibeai.com';
 // Off switch: false = the song's own player is never asked, and the desk knows only the website's older note.
 const ASK_PLAYER = true;
@@ -16,6 +17,30 @@ const signIn = (tab,crate=false) => SITE + '/login?redirect=' + encodeURICompone
 const FIT_WIDTH = 1300, FIT_FLOOR = 0.5;
 const fitZoom = width => Number.isFinite(width) && width > 0
   ? Math.round(Math.max(FIT_FLOOR, Math.min(1, width / FIT_WIDTH)) * 1000) / 1000 : 1;
+
+// A host signs in once: the website's own sign-in is kept on this PC, one place per host account, until the PC is
+// unpaired (forgetSite). Without a host there is no such place, and everything is thrown away when the board closes.
+const partitionFor = host => typeof host === 'string' && host
+  ? 'persist:review-' + createHash('sha256').update('rv-review-site-v1:' + host.toLowerCase()).digest('hex').slice(0,32) : null;
+async function forgetSite(session, host) {
+  const name = partitionFor(host);
+  if (!name) return;
+  const kept = session.fromPartition(name, {cache:false});
+  await kept.closeAllConnections().catch(() => {});
+  await kept.clearStorageData().catch(() => {});
+}
+// Google's sign-in, as the website starts it. It cannot run in here: site-signin.js takes it to the normal browser.
+const GOOGLE = new Set(['accounts.google.com', 'oauth.lovable.app']);
+function googleURL(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' && !u.port && !u.username && !u.password &&
+      (GOOGLE.has(u.hostname) || u.origin === SITE && /^\/~oauth(?:\/|$)/.test(u.pathname));
+  } catch { return false; }
+}
+const SIGN_IN_PAGE = '/live-link/sign-in';
+const SIGN_IN_NOTE = 'Press Continue with Google. Your browser opens for that step, then you come back here. Or use your host email and password.';
+const BROWSER_NOTE = 'Your browser is opening (it can take a moment). Finish signing in there, then come back here.';
 
 // Links the site opens in a new window go to the host's own browser, never an in-app window.
 // The site's own origin, plus the exact hosts a submitted track normally lives on. Nothing else.
@@ -96,7 +121,7 @@ function frameOK(args) {
   return {seq, w, h, jpeg:Uint8Array.from(jpeg), t, paused};
 }
 
-function createReviewPane({window, WebContentsView, session, shell, mediaEnd, watchFrames = null, log = () => {}}) {
+function createReviewPane({window, WebContentsView, session, shell, mediaEnd, watchFrames = null, log = () => {}, profile = null, signIn: browser = createSiteSignIn({shell})}) {
   let view, partition, rect, state = 'closed', tab = 'live', note = '', visible = false;
   let media = false, loadNumber = 0, disposed = false, lastOutside = -Infinity, full = false;
   // 19 Dec WATCH PARTY: one boolean from this view's own preload (private-media-edge.js): a real picture (a sized,
@@ -249,7 +274,33 @@ function createReviewPane({window, WebContentsView, session, shell, mediaEnd, wa
     // One missed answer is not a stop: the last one still counts for a few seconds.
     return seen?.id===id && Date.now()-seen.when<6000 ? seen : null;
   }
+  // Continue with Google was pressed in here: the browser does that one step and hands its answer to this board.
+  let asked = 0, pressed = -Infinity;
+  function google() {
+    if (!active() || !view || Date.now() - pressed < 6000) return;      // a double press is one press
+    pressed = Date.now();
+    const mine = ++asked, here = view;
+    note = BROWSER_NOTE;
+    const still = () => mine === asked && active() && view === here && !here.webContents.isDestroyed();
+    Promise.resolve().then(() => browser.start(token => {
+      if (!still()) return;
+      asked++;
+      load(SITE + SIGN_IN_PAGE + '#r=' + token);
+      state = 'signin';
+      note = 'Finishing sign-in…';
+      // Refused or stuck: that page has no button, so the board opens again (signed in, or at its sign-in page).
+      const step = asked;
+      setTimeout(() => {
+        if (step !== asked || !active() || view !== here || here.webContents.isDestroyed()) return;
+        if (siteURL(here.webContents.mainFrame?.url)?.pathname === SIGN_IN_PAGE) load(address('live'));
+      }, 45000).unref?.();
+      try { if (window.isMinimized?.()) window.restore(); window.focus?.(); } catch { /* the window is closing */ }
+    }, () => { if (still()) note = 'The sign-in took too long. Press Continue with Google again.'; }))
+      .then(ok => { if (!ok && still()) note = 'Could not open the browser. Try Continue with Google again.'; })
+      .catch(() => { if (still()) note = 'Could not open the browser. Try Continue with Google again.'; });
+  }
   function close() {
+    asked++; browser.stop();
     finishTransport('changed');forget();stagePending?.done('changed');
     mediaEnd?.attach(null);
     hide();
@@ -265,7 +316,8 @@ function createReviewPane({window, WebContentsView, session, shell, mediaEnd, wa
     if (old?.webContents && !old.webContents.isDestroyed()) old.webContents.close({waitForBeforeUnload:false});
     if (storage) {
       storage.closeAllConnections().catch(() => {});
-      storage.clearStorageData().catch(() => {});
+      if (profile) storage.flushStorageData?.();
+      else storage.clearStorageData().catch(() => {});
     }
     return status();
   }
@@ -308,7 +360,7 @@ function createReviewPane({window, WebContentsView, session, shell, mediaEnd, wa
     });
   }
   function create() {
-    partition = session.fromPartition('review-' + randomBytes(16).toString('hex'), {cache:false});
+    partition = session.fromPartition(profile || 'review-' + randomBytes(16).toString('hex'), {cache:false});
     // Site origin, top frame, this view only: sanitized clipboard WRITE (the Copy OBS URL buttons) and full screen
     // (the video player). Camera, microphone, screen, location, notifications, clipboard READ, MIDI, USB and every
     // other permission stay denied, for every origin.
@@ -319,6 +371,7 @@ function createReviewPane({window, WebContentsView, session, shell, mediaEnd, wa
     partition.setPermissionCheckHandler((wc, name, origin, details) =>
       granted(wc, name, origin, details?.isMainFrame));
     partition.setDisplayMediaRequestHandler((_request, reply) => reply({}));
+    partition.removeAllListeners?.('will-download');     // a kept session comes back with its old listener
     partition.on('will-download', event => event.preventDefault());
     partition.webRequest.onBeforeRequest((details, reply) => reply({cancel:!allowRequest(details)}));
     view = new WebContentsView({webPreferences:{
@@ -391,6 +444,7 @@ function createReviewPane({window, WebContentsView, session, shell, mediaEnd, wa
     // is handed to the host's default browser. Every other scheme or host is denied and logged (place only).
     wc.setWindowOpenHandler(details => {
       if (!current()) return {action:'deny'};
+      if (googleURL(details?.url)) { google(); return {action:'deny'}; }
       const target = outsideURL(details?.url), t = Date.now();
       if (!target) {
         note = 'That link cannot open from here.';
@@ -414,9 +468,11 @@ function createReviewPane({window, WebContentsView, session, shell, mediaEnd, wa
     wc.on('enter-html-full-screen', () => { if (current()) { full = true; if (rect) layout(); } });
     wc.on('leave-html-full-screen', () => { if (current()) { full = false; if (rect) layout(); } });
     const check = (event, url) => {
-      if (!current() || !siteURL(typeof url === 'string' ? url : event.url)) {
+      const to = typeof url === 'string' ? url : event.url;
+      if (current() && googleURL(to)) { event.preventDefault(); google(); return; }
+      if (!current() || !siteURL(to)) {
         event.preventDefault();
-        if (current()) note = 'That page cannot open inside the review board. Sign in with your host email and password.';
+        if (current()) note = 'That page cannot open inside the review board.';
       }
     };
     wc.on('will-navigate', check);
@@ -447,10 +503,14 @@ function createReviewPane({window, WebContentsView, session, shell, mediaEnd, wa
         }else cancelJump();
         if (!u.searchParams.has('redirect')) { load(signIn(jump ? (jump.target===SPOTLIGHT?'live':'queue') : tab,jump?.target===SPOTLIGHT)); return; }
         state = 'signin';
-        note = 'Sign in here with your host email and password. (Google sign-in cannot run inside the app: use the password for this account.)';
+        note = SIGN_IN_NOTE;
+      } else if (u.pathname === SIGN_IN_PAGE) {
+        state = 'signin';
+        note = 'Finishing sign-in…';
       } else if (u.pathname === '/admin' || u.pathname === '/admin/') {
         const selected = u.searchParams.get('tab') || u.searchParams.get('subtab');
         if (TABS.has(selected)) tab = selected;
+        asked++; browser.stop();                       // signed in: a door that is still open is not needed
         state = 'ready';
         note = 'Live website. Actions here affect the actual show.';
         if (mediaEnd && wc.ipc && u.pathname==='/admin') {
@@ -630,4 +690,4 @@ function createReviewPane({window, WebContentsView, session, shell, mediaEnd, wa
   return {show,place,hide,status,open,close,dispose,transport,look,duck,stream,spot,stage,playerState};
 }
 
-module.exports = {createReviewPane, frameOK, FEED_FPS, paneBounds, allowRequest, siteURL, unavailable, fitZoom, outsideURL, boardURL, FIT_WIDTH};
+module.exports = {partitionFor, forgetSite, createReviewPane, frameOK, FEED_FPS, paneBounds, allowRequest, siteURL, unavailable, fitZoom, outsideURL, boardURL, FIT_WIDTH};

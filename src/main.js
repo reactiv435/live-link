@@ -1263,6 +1263,13 @@ const desktopState = s => ({ ...s, lookScope:vtHost.lookScope, lookTheme:vtHost.
 function sendDesktopState() {
   if (lastState && !quitting && win && !win.isDestroyed()) win.webContents.send('state', desktopState(lastState));
 }
+// Unpairing also forgets the website sign-in kept for that host's review board (core/private-review-pane.js).
+function unpairPC() {
+  const host = ctl.cfg?.host_id;
+  ctl.unpair();
+  privateReview?.reset();
+  if (host) require('./core/private-review-pane').forgetSite(session, host).catch(() => {});
+}
 // The whole voice/desk chain (review link, stage, Mochi and pop outputs, voice desk) with its sender checks and resets.
 // showMode: the picture's show state comes from the Connected ShowFeed only, so the review link keeps its
 // song id for covers but never posts a second 'private-song' state to the picture.
@@ -1456,7 +1463,7 @@ function startPrivateWindow() {
     catch (e) { return {ok:false, code:e.code || 'error', message:e.message}; }
     finally { pairing = false; }
   });
-  ipcMain.handle('unpair', () => { if(HARDWARE_31)return false; ctl.unpair(); return true; });
+  ipcMain.handle('unpair', () => { if(HARDWARE_31)return false; unpairPC(); return true; });
   ipcMain.handle('retry', () => { ctl.retryNow(); return true; });
   ipcMain.handle('open', (_e, which) => {
     if (which !== 'dashboard' && which !== 'site') return false;
@@ -2582,7 +2589,7 @@ app.whenReady().then(async () => {
     try { await ctl.pair(String(code || '')); return { ok: true }; }
     catch (e) { return { ok: false, code: e.code || 'error', message: e.message }; }
   });
-  ipcMain.handle('unpair', () => { if(HARDWARE_31)return false; ctl.unpair(); return true; });
+  ipcMain.handle('unpair', () => { if(HARDWARE_31)return false; unpairPC(); return true; });
   ipcMain.handle('retry', () => { ctl.retryNow(); if (show) show.retryStream(); return true; });
   ipcMain.handle('setManualRoom', async (_e, text) => {
     try { return await ctl.setManualRoom(String(text || '').slice(0, 500)); }

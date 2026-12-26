@@ -42,7 +42,7 @@ In OBS add a scene called Backup camera with only your webcam or a still picture
 4. Set the six grades: beat, lyrics, mix, authenticity, vocals, appeal.
 5. Approve it with your badge, or pass. Songs can go to AI Radio, films to AIflix. A Golden Buzzer comes before that decision and asks you to confirm.
 6. The finished song leaves by itself and the next one is ready. Keep it holds it.
-If the desk says the website has no answer for a step, do that step in the ReactivVibe console (it opens inside the app when you press Bring it live; sign in there once): press Play on its player, set the grades, Award badge or Pass, Confirm, Done.
+If the desk says the website has no answer for a step, do that step in the ReactivVibe console (it opens inside the app when you press Bring it live; sign in there once; Continue with Google opens your browser for that step, then come back): press Play on its player, set the grades, Award badge or Pass, Confirm, Done.
 Plays, grades, badges and Golden Buzzers on the real site are real. Never press Replay to fix something, and never start the next song before Done.
 
 6. YOUR LOOK AND YOUR POWERS (Performance tab)

@@ -189,7 +189,7 @@ function buildDesk(){
               <h2>First 3 in queue <small id="mxCheckCount"></small></h2>
               <ol>${queue}</ol><p id="mxWaitQueue">Waiting for the website</p>
             </div>
-            <p id="rdMessage">Your host console opens here, inside LIVE Link. Sign in once with your host email and password.</p>
+            <p id="rdMessage">Your host console opens here, inside LIVE Link. Sign in once. Continue with Google opens your browser for that step.</p>
             <div class="mx-enter">${cue('mount','arrow','Open review board','rd-primary')}${cue('queueSite','music','Full queue')}</div>
             <strong id="mxPairCheck"></strong>
             <small>Opening the website can sync TikTok and update the show timer. Reviews save to the site. Use one player.</small>

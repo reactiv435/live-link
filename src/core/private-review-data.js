@@ -3,7 +3,7 @@
 // Read-only projection of the site's public OBS data. The isolated review
 // browser does not contribute cookies, web storage or authorization. Calls
 // take no free-form host, query, credential, media URL or verdict input.
-const {coverOf, gradeWord, playbackOf, stageSelection} = require('./show-feed');
+const {coverOf, gradeWord, playbackOf, stageSelection, createStampClock, rehearsing} = require('./show-feed');
 const {coverHosts} = require('./pictures');
 const audio = require('./private-review-wave');
 // Off switch: false = the song leaves the desk as soon as the website does not answer, as before.
@@ -82,6 +82,8 @@ function createReviewData({hostId, apiBase, apiKey, siteOffset = () => 0, now = 
   let lifetime = new AbortController();
   let wave = null, clockProbe = null, playerNote = null, last = null;
   const links = new Map();
+  const stampClock = createStampClock();
+  let liveSeenAt = NaN;
 
   function stopWave() {
     wave?.controller.abort();
@@ -90,6 +92,8 @@ function createReviewData({hostId, apiBase, apiKey, siteOffset = () => 0, now = 
 
   function reset() {
     cues.reset();
+    stampClock.reset();
+    liveSeenAt = NaN;
     stopWave();
     clockProbe=playerNote=last=null;links.clear();
     lifetime.abort();
@@ -154,8 +158,13 @@ function createReviewData({hostId, apiBase, apiKey, siteOffset = () => 0, now = 
     ]);
     if (!current(id,generation)) return empty();
     const projects = active.filter(row => row.host_id === id && uuid(row.submission_id));
-    const live = status.find(row => row.host_id === id);
     const at = now(), offset = Number(siteOffset()) || 0;
+    // said = the website's own word. live = what the desk shows: a song started before Go live is on stage too. Viewers'
+    // cheers, attendance and awards keep to said, so nothing is credited outside a live show.
+    const said = stampClock.read(status.find(row => row.host_id === id), at + offset, id);
+    if (said?.is_live === true) liveSeenAt = at + offset;
+    const rehearsal = rehearsing(projects, said, at + offset, liveSeenAt);
+    const live = rehearsal ? {...said, is_live:true} : said;
     const streamLive = typeof live?.is_live === 'boolean' ? live.is_live : null;
     playerNote = {playing:live?.is_playing===true, at:Date.parse(live?.updated_at)-offset, position:live?.playback_position, duration:live?.playback_duration};
     const player = uuid(live?.active_submission_id) && playbackOf(live,live.active_submission_id,at,offset);
@@ -176,7 +185,7 @@ function createReviewData({hostId, apiBase, apiKey, siteOffset = () => 0, now = 
     const refreshQueue = changed || at >= readQueueAt;
     const decodedDuration=wave && wave.key===target && wave.started===Date.parse(chosen?.activated_at) ?
       wave.duration:null;
-    const crowd = cues.observe({host:id,live,active,projects,prior:cached?.song,offset,decodedDuration,read:path=>get(path,true)})
+    const crowd = cues.observe({host:id,live:said,active,projects,prior:cached?.song,offset,decodedDuration,read:path=>get(path,true)})
       .catch(()=>null);
     const [entries, grades] = await Promise.all([
       refreshQueue ? get('submissions?select=id,host_id,status,skip_tier,queue_position,host_order,is_priority,donation_amount,created_at&'+host+
@@ -262,7 +271,7 @@ function createReviewData({hostId, apiBase, apiKey, siteOffset = () => 0, now = 
     const playerPlaying=streamLive===true && typeof live?.is_playing==='boolean' &&
       playerAge>=-1000 && playerAge<12000 ? live.is_playing : null;
     return {state:target && !song ? 'offline' : song || queueReady ? 'ready' : 'waiting',
-      at:now(), streamLive, song, queue, total:queueReady ? waiting.length : null, queueReady,playerPlaying,...signals,
+      at:now(), streamLive, song, queue, total:queueReady ? waiting.length : null, queueReady,playerPlaying,...(rehearsal?{rehearsal:true}:{}),...signals,
       note:target && !song ? 'See Live for the current track.' : !queueReady ? 'See the site for the full queue.' : ''};
   }
   // Coalesce movement hints until the next ordinary snapshot. Never
