@@ -20,6 +20,8 @@ function createDeskCamera({record,save=()=>{},now=Date.now}){
       record.cameraFrames=Frame.keep(record.cameraFrames,s,f);save();return true;
     },
     live:()=>!!name&&now()-at<=FRESH,
+    /** chosen and only just silent: a busy PC, not a camera he let go of */
+    near:()=>!!name&&now()-at<=FRESH*5,
     state(){return {last:clean(record.deskCamera),frames:record.cameraFrames&&typeof record.cameraFrames==='object'?record.cameraFrames:{}};},
   };
 }

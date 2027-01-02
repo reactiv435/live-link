@@ -20,7 +20,7 @@
   /** Rest value of every parameter the painter reads (the approved neutral): what a non-finite parameter is drawn as. */
   const SAFE = { browL_y: 0, browR_y: 0, browL_ang: 0, browR_ang: 0, browL_bend: 0, browR_bend: 0, eyeL_open: 1, eyeR_open: 1, eyeL_squint: 0, eyeR_squint: 0,
     eyeL_happy: 0, eyeR_happy: 0, gazeX: 0, gazeY: 0, pupil: 1, mouthOpen: 0, mouthWide: 0, mouthCornerL: 0, mouthCornerR: 0, mouthRound: 0, mouthPress: 0,
-    mouthTeeth: 0, mouthTongue: 0, mouthX: 0, blush: 0 };
+    mouthTeeth: 0, mouthTongue: 0, mouthX: 0, blush: 0, lidSlant: 0 };
 
   /** Per hero: what the tracer cannot know (measured by eye on the approved pictures, cell px). */
   const STYLE = {
@@ -49,18 +49,18 @@
       squint: 0.42, happyArc: 0.34, happyDrop: 0.12, lashFill: 13,
       // (closed -> half: the thin closed arc takes over early, so a nearly shut eye is a lash line with a sliver under it,
       //  not the thick bar of the half-closed lash)
-      handOver: [0.55, 0.3, 0.3], shutBelow: 0.12,
+      handOver: [0.55, 0.3, 0.3], shutBelow: 0.12, slant: 0.62,
       rim: { colour: [140, 80, 72], alpha: 0.55, width: 1.6 },
       // rest: degrees added to the traced stroke angle (negative = outer end up). Her strokes are level in the approved
       // picture, but laid on the round forehead and seen in the avatar's framing they ran DOWN toward the temples, which
       // read as a worried face in every frame; this brings them level again on the model.
-      brow: { rise: 20, drop: 12, angry: 14, worried: 16, bend: 10, slide: 3, thin: 0.15, rest: -10 },
+      brow: { rise: 20, drop: 12, angry: 24, worried: 16, bend: 10, slide: 3, thin: 0.15, rest: -10 },
       blush: [[205, 432, 52, 22], [560, 428, 52, 22]], blushColour: [240, 110, 110],
       mouth: {
         L: [349, 459.5], M: [383, 459.6], R: [417, 459],
         // round 5: her mouth is 68 px wide at rest (Ryo's 114) and talking shapes were hard to read at phone size. The
         // resting line is the approved one; an OPEN mouth is drawn wider (talkW) and taller (openH 64 -> 84), a wide one wider.
-        corner: 10.5, wide: 0.72, openH: 84, talkW: 0.34, lift: 0.34, line: 4.2, outline: 3.4,
+        corner: 17, feel: 1, wide: 0.72, roundW: 0.6, openH: 84, talkW: 0.34, lift: 0.34, line: 4.2, outline: 3.4,
         lineColour: [120, 52, 58], outlineColour: [62, 18, 24], inside: [86, 24, 32], insideLow: [150, 50, 58],
         teeth: [250, 244, 240], teethH: [4, 0.1], tongue: [208, 106, 108], box: 0.2,
       },
@@ -79,6 +79,7 @@
         const k = eye.keys.neutral;
         let h = 0;
         for (let i = 0; i < n; i++) h = Math.max(h, k.bot[i] - k.top[i]);
+        eye.topMid = k.top[n >> 1];
         eye.H = h;                                               // the neutral opening, the unit for squint and arcs
         eye.yIn = (k.top[0] + k.bot[0]) / 2; eye.yOut = (k.top[n - 1] + k.bot[n - 1]) / 2;
       }
@@ -86,7 +87,7 @@
     }
 
     /** Lid curves of eye e for the given parameters, into this.X / T / B (top and bottom of the opening). */
-    lids(e, open, squint, happy) {
+    lids(e, open, squint, happy, slant) {
       const eye = this.d.eyes[e], n = this.n, stops = this.s.eyeStops, names = ['closed', 'half', 'neutral', 'wide'];
       open = clamp(open, stops[0], stops[3]);
       let i = 0;
@@ -98,6 +99,7 @@
         X[k] = lerp(a.x[k], b.x[k], t);
         let top = lerp(a.top[k], b.top[k], t), bot = lerp(a.bot[k], b.bot[k], t);
         bot -= squint * this.s.squint * H * bulge;               // the lower lid rises in the middle
+        if (slant > 0) top = Math.min(Math.max(top, lerp(top, eye.topMid + this.s.slant * H * (1 - 1.5 * (e === 0 ? 1 - s : s)), slant)), lerp(top, bot, 0.8));      // a straight lid falling to the nose (the points run left to right in the picture)
         if (bot < top) top = bot = (top + bot) / 2;
         if (happy > 0) {
           const arc = lerp(eye.yIn, eye.yOut, s) + this.s.happyDrop * H - this.s.happyArc * H * Math.pow(Math.sin(Math.PI * s), 0.9);
@@ -141,7 +143,7 @@
       const ctx = this.ctx, d = this.d, eye = d.eyes[e], S = SIDES[e], st = this.s, n = this.n, img = this.img;
       // the last sliver before "shut" is drawn shut: a slit of bare iris under the lash read as a red line
       if (open < st.shutBelow) open = 0;
-      this.lids(e, open, squint, happy);
+      this.lids(e, open, squint, happy, st.slant ? clamp(p.lidSlant, 0, 1) * sstep(0.2, 0.6, open) : 0);
       const X = this.X, T = this.T, B = this.B;
       let gap = 0;
       for (let k = 0; k < n; k++) gap = Math.max(gap, B[k] - T[k]);
@@ -295,19 +297,21 @@
       w *= 1 + 0.12 * Math.max(0, cl + cr) * 0.5 * (1 - round);        // a smile is a little wider
       if (m.talkW) w *= 1 + m.talkW * clamp((open - 0.06) / 0.3, 0, 1) * (1 - 0.5 * round);   // a small mouth opens wider as it talks
       // the first few percent of opening only part the lips: still a line (a 2 px slit of mouth interior reads as a red lip)
+      if (m.roundW) w *= 1 + m.roundW * round * clamp((open - 0.3) / 0.4, 0, 1);      // her big "o" was a dot on a phone
       const h = Math.max(0, open - 0.035) / 0.965 * m.openH * (1 - 0.25 * press);
       const sx = clamp(p.mouthX, -1, 1) * w0 * 0.35;
       const flat = 1 - 0.8 * press;                                       // pressed lips: a straight line
       const cg = m.corner * (1 - 0.6 * round);
       // corners: the neutral ends, raised or lowered; an open mouth hangs from them
+      const bite = this.s.slant ? clamp(p.lidSlant, 0, 1) : 0, sad = bite * 0.34 * h;      // clenched teeth in a frown: corners low, the whole mouth an arch
       const lift = m.lift * h;                                            // the upper lip rises a little as the mouth opens
-      const yl = lerp(m.M[1], m.L[1], flat * (1 - round)) - cl * cg - lift, yr = lerp(m.M[1], m.R[1], flat * (1 - round)) - cr * cg - lift;
+      const yl = lerp(m.M[1], m.L[1], flat * (1 - round)) - cl * cg - lift + sad, yr = lerp(m.M[1], m.R[1], flat * (1 - round)) - cr * cg - lift + sad;
       const xl = cx0 + sx - w, xr = cx0 + sx + w, xm = cx0 + sx + (m.M[0] - cx0) * (1 - round);
       // the lip line's lowest (or highest) point: stays near the neutral line while the corners move
       const ym = m.M[1] - lift - 0.22 * (cl + cr) * 0.5 * cg + (lerp((yl + yr) / 2, m.M[1] - lift, flat) - (m.M[1] - lift)) * (1 - flat);
       if (!(h >= 1.2)) {
         // closed: one tapered stroke through left end, middle, right end
-        const lw = m.line * (1 + 0.45 * press);
+        const lw = m.line * (1 + 0.45 * press + (m.feel || 0.3) * clamp(Math.abs(cl + cr) / 2, 0, 1));      // a meant smile or frown is drawn firmer: it has to read on a phone
         const cxq = 2 * xm - (xl + xr) / 2, cyq = 2 * ym - (yl + yr) / 2;
         const N = 18, pts = [];
         for (let i = 0; i <= N; i++) {
@@ -317,7 +321,8 @@
           const hw = lw * 0.5 * (0.35 + 0.65 * Math.pow(Math.sin(Math.PI * (0.08 + 0.84 * t)), 0.5));
           pts.push([x, y, -ty / tl * hw, tx / tl * hw]);
         }
-        ctx.fillStyle = rgb(m.lineColour);
+        const ink = (m.feel || 0) * clamp(Math.abs(cl + cr) / 2, 0, 1);      // her pale resting line darkens with the feeling
+        ctx.fillStyle = ink > 0 ? rgb(m.lineColour.map((v, i) => Math.round(lerp(v, m.outlineColour[i], ink)))) : rgb(m.lineColour);
         ctx.beginPath();
         ctx.moveTo(pts[0][0] + pts[0][2], pts[0][1] + pts[0][3]);
         for (let i = 1; i <= N; i++) ctx.lineTo(pts[i][0] + pts[i][2], pts[i][1] + pts[i][3]);
@@ -332,7 +337,11 @@
       const chord = (yl + yr) / 2;
       const up = round * Math.min(0.5 * h, 0.95 * w);                     // how far the top middle rises above the corners
       const sag = (1 - round) * Math.min(0.06 * w, 0.2 * h) * clamp(0.5 + 0.5 * (cl + cr) * 0.5, 0, 1);   // a grin's top edge dips a little
-      const ty = chord - up + sag, by = chord + h - up;
+      // parted lips keep the curve of the closed line: the middle hangs under raised corners (a smile) and stands over
+      // lowered ones (a frown). It used to start level with the corners, so a smile went flat as soon as the lips parted.
+      const bent = (cl + cr) / 2, curve = (ym - chord) * (bent > 0 ? 1 - 0.55 * sstep(0.2, 0.6, open) : 1);
+      const dip = lerp(sag, bent > 0 ? Math.max(sag, curve) : curve, clamp(Math.abs(bent) / 0.5, 0, 1) * (1 - round));
+      const ty = chord - up + dip - sad, by = lerp(chord + h - up + dip - sag, chord + dip - sad + 0.62 * h, bite);
       const boxy = sstep(0.45, 0.95, open) * (1 - round);
       const cu = round * 0.56 * up, cd = lerp(lerp(0.72, 0.94, boxy), 0.56, round) * (by - chord);
       const tu = lerp(0.6, 0.56, round) * w, td = lerp(lerp(0.6, 0.88, boxy), 0.56, round) * w;
@@ -367,21 +376,29 @@
       // teeth: a band under the upper lip
       const teeth = clamp(p.mouthTeeth, 0, 1);
       if (teeth > 0.02 && h > 5) {
-        const tb = teeth * Math.min(m.teethH[0] + m.teethH[1] * h, 0.42 * h);
+        // clenched: both rows, with a line between them
+        const tb = lerp(teeth * Math.min(m.teethH[0] + m.teethH[1] * h, 0.42 * h), h + 12, bite);
         ctx.fillStyle = rgb(m.teeth);
         ctx.beginPath();
-        ctx.moveTo(xl - 2, yl - 10);
-        ctx.lineTo(xr + 2, yr - 10);
+        ctx.moveTo(xl - 2, yl - 10 - 40 * bite);
+        ctx.lineTo(xr + 2, yr - 10 - 40 * bite);
         ctx.lineTo(xr + 2, yr + tb);
         ctx.bezierCurveTo(xr, yr + tb, xm + tu, ty + tb * 1.1, xm, ty + tb * 1.1);
         ctx.bezierCurveTo(xm - tu, ty + tb * 1.1, xl, yl + tb, xl - 2, yl + tb);
         ctx.closePath();
         ctx.fill();
+        if (bite > 0.02) {
+          ctx.strokeStyle = rgb(m.inside, bite); ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(xl, yl); ctx.quadraticCurveTo(xm, ty + by - chord, xr, yr);
+          ctx.stroke(); ctx.strokeStyle = rgb(m.inside, 0.6 * bite); ctx.lineWidth = 2; ctx.beginPath();
+          for (const q of [-0.5, 0, 0.5]) { ctx.moveTo(xm + q * w, ty - 4); ctx.lineTo(xm + q * w, by + 6); }
+          ctx.stroke();
+        }
       }
       ctx.restore();
       path();
       ctx.lineJoin = 'round';
-      ctx.lineWidth = m.outline * clamp(0.55 + h / 30, 0.55, 1) * (1 - 0.45 * round);
+      ctx.lineWidth = m.outline * (1 + 0.45 * (m.feel || 0) * clamp(Math.abs(cl + cr) / 2, 0, 1)) * clamp(0.55 + h / 30, 0.55, 1) * (1 - 0.45 * round) * (1 + 0.6 * bite);
       ctx.strokeStyle = rgb(round > 0.5 ? m.inside : m.outlineColour);
       ctx.stroke();
     }

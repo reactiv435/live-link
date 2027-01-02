@@ -14,7 +14,7 @@
 //             score pressed while another runs is KEPT (it starts the moment the lane is free: a press is never lost).
 //   'world'   transition                   one at a time; a second world asked before the swap takes the swap over
 //   'accent'  drop, clip                   any number, over everything
-// The outro ends in a hold (black): only clear() or the opener takes it away.
+// The outro ends in a hold (black): clear(), the opener, or a look the host picks (lift()) takes it away.
 'use strict';
 (function (root, factory) {
   const api = factory();
@@ -235,9 +235,15 @@
       if (keptWorld) out.push({ cue: 'swap', beat: 'transition', to: keptWorld.to, way: 'cut' });
       lanes.main = null; lanes.world = null; accents = []; kept = null; keptWorld = null;
     }
+    /** the host picked a look: the outro's black must never hide it. Already black: gone now. Still playing: it plays to its end and does not stay */
+    function lift() {
+      const b = lanes.main; if (!b || b.kind !== 'outro') return false;
+      if (lastT - b.at >= b.dur) lanes.main = null; else b.hold = false;
+      return true;
+    }
     const busy = () => !!(lanes.main || lanes.world || accents.length || out.length);
     const status = () => ({ main: lanes.main ? lanes.main.kind : '', held: !!(lanes.main && lanes.main.hold && lastT - lanes.main.at >= lanes.main.dur), world: lanes.world ? lanes.world.payload.kind : '', accents: accents.map((a) => a.kind), kept: kept ? kept.kind : '', t: lastT, mainAge: lanes.main ? lastT - lanes.main.at : -1 });
-    return { fire, step, clear, busy, status };
+    return { fire, step, clear, lift, busy, status };
   }
 
   // ---------------------------------------------------------------- top gifters (for the outro; kept in memory only, never stored)

@@ -5,6 +5,9 @@
 <title>VTuber</title>
 <link rel="stylesheet" href="js/v9/rv27-setup.css">
 <script src="js/host28/show-defaults.js"></script>      <!-- SHOW 3.1: one-time "everything important already on" migration (rv31Defaults1). FIRST: before any store is read -->
+<script>window.addEventListener('keydown',function(e){if(window.RVReadingKeys)window.RVReadingKeys(e);},true);</script>      <!-- before every other key listener: while a guide is open, js/host28/desk-banks.js keeps the keys -->
+<script src="js/host28/typing-guard.js"></script>      <!-- before every script that listens for show keys -->
+<script src="js/host28/steady-words.js"></script>      <!-- the same words written again redraw nothing (before anything writes) -->
 <script src="js/v9/phone-monitor.js"></script>
 <script src="js/v9/rv-phone-fit.js"></script>
 <script src="js/v9/rv27-setup.js"></script>
@@ -585,7 +588,12 @@
 <script src="js/v9/camera-frame.js"></script>
 <script src="js/v9/camera-open.js"></script>
 <link rel="stylesheet" href="js/host28/camera-desk.css">
+<script src="js/host28/obs-words.js"></script>
 <script src="js/host28/camera-desk.js"></script>
+<link rel="stylesheet" href="js/host28/host-people.css">
+<script src="js/host28/host-people.js"></script>
+<link rel="stylesheet" href="js/host28/my-show.css">
+<script src="js/host28/my-show.js"></script>
 <link rel="stylesheet" href="js/host28/voice-desk.css">
 <script src="js/host28/voice-desk.js"></script>
 <link rel="stylesheet" href="js/host28/desk-care.css">
@@ -611,7 +619,7 @@
 <script src="js/host28/spell-demo.js"></script>
 <script src="js/host28/phone-rate.js"></script>
 <script src="js/host28/spell-desk.js"></script>
-<script src="js/host28/opening.js"></script><script src="js/host28/first-ready.js"></script><script src="js/host28/desk-help.js"></script><script src="js/host28/sound-grid.js"></script><script src="js/host28/look-camera.js"></script><script src="js/host28/desk-tour.js"></script><script src="js/host28/brand-emblem.js"></script><script src="js/host28/desk-hold.js"></script>      <!-- PLAYTEST 22: the turning gear and atom, and the held picture on the monitor -->
+<script src="js/host28/opening.js"></script><script src="js/host28/first-ready.js"></script><script src="js/host28/desk-help.js"></script><script src="js/host28/sound-grid.js"></script><script src="js/host28/look-camera.js"></script><script src="js/host28/back-lights.js"></script><script src="js/host28/desk-tour.js"></script><script src="js/host28/brand-emblem.js"></script><script src="js/host28/desk-hold.js"></script>      <!-- PLAYTEST 22: the turning gear and atom, and the held picture on the monitor -->
 <script src="js/host28/live-desk.js"></script>
 <script src="js/host28/freeze-log.js"></script><script src="js/host28/show-check.js"></script>      <!-- PLAYTEST 22: the freeze recorder and "Check my show" -->
 <script src="js/host28/desk-rescue.js"></script>      <!-- PLAYTEST 22 reconnect lane: "Bring LIVE Link back" and the Camera backup card -->

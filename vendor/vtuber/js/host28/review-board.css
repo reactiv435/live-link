@@ -271,7 +271,8 @@ dialog{font:16px var(--text)}
 /* A tall, narrow window leaves this row less than its words need. They take two lines there and larger letters. */
 :host([data-narrow]) #showRun>button:not(.showStart){white-space:normal;text-wrap:balance;height:42px;padding:0 6px;gap:4px;font-size:15px;line-height:1.04;letter-spacing:0;text-align:center}
 :host([data-narrow]) #showRun>.showStart{flex-basis:172px}
-:host([data-narrow]) #review .fx .section-title{flex-wrap:wrap;height:auto;gap:5px 7px;padding-block:5px}
+:host([data-narrow]) #review .fx .section-title{flex-wrap:wrap;height:auto;gap:5px;padding-block:5px}
+:host([data-narrow]) #review .fx .section-title button{padding-inline:6px}
 #showRun #audienceOptions{position:fixed;inset:0;margin:auto;padding:20px;color:#f4f1f4;background:linear-gradient(145deg,#26252e,#151419 70%);width:min(560px,85vw);border:1px solid #645958;border-radius:14px;box-shadow:0 28px 90px #000c}
 #audienceOptions::backdrop{background:#070609a3}
 #audienceOptions .cardHead,#audienceOptions .cardGroup{display:flex;align-items:center;gap:10px}
@@ -538,6 +539,8 @@ dialog{font:16px var(--text)}
 /* A service error isn't an empty queue. Provide a host-safe route to the website. */
 #pinned .queueService{padding:14px 13px;display:grid;gap:9px;color:#d5d8e7;border:1px solid #655138;
  border-radius:7px;background:linear-gradient(145deg,#332824,#181a24);font-size:14px;line-height:1.35}
+/* As tall as the three songs it stands in for (3 x 64), so the keys below it do not jump up and down with the connection. */
+#pinned>:is(.queueService,.practiceDoor){min-height:192px;align-content:center}
 #pinned .queueService b{color:#ffcb86;font-size:16px}
 #pinned .queueService button{min-height:36px;width:100%;display:flex;align-items:center;justify-content:center;
  border-color:#568196;background:#182b37;color:#97e2ff;gap:7px;cursor:pointer;font-weight:700}
@@ -708,3 +711,8 @@ dialog{font:16px var(--text)}
   :host([data-view=console]) slot[name=console]{top:84px}
 }
 @container rvConsole (max-width:1100px){#consoleBar strong,#consoleBar .backLabel{display:none}}
+/* Dec 31: on a small window the whole board is drawn at 0.65, and these words came out 8 px high. They never go under 10 now. */
+#deck #route b,#deck #feed,#deck #upcount,#deck #libcap,#deck #liveRow small{font-size:max(13px,calc(10.5px/var(--glass,1)))}
+#deck #liveRow b,#deck .song .rank{font-size:max(12px,calc(10px/var(--glass,1)))}
+#deck .song .rank{padding-inline:4px}
+#deck .song>i,#deck .song small{font-size:max(14px,calc(10.5px/var(--glass,1)))}

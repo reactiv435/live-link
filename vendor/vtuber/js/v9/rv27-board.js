@@ -139,7 +139,7 @@
       button('rvGo-'+k,text,sub,()=>go(k));
     }
     if(!siteOnly)button('rvMark','MOMENT','Clip marker',mark);
-    button('rvQuiet','Hand effects off','No gestures',()=>{host().chooseHandMode('off');paint();});
+    button('rvQuiet','Hand effects off','No gestures',()=>{host().pickHands('off');paint();});
     $('rvSee').hidden=!root.RVMonitor||!!host()?.KILL?.place;
     $('rvSee').onclick=()=>root.RVMonitor?.open();
     $('rvClear').onclick=clear;

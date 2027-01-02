@@ -453,9 +453,12 @@
   };
   function camApply(a, m) {
     const want = !!(a.on && a.mask && a.camMode === true);
-    window.RVCameraView?.configure(a.camFrame || (a.deskCam ? null : { follow: false }));      // a phone picture stays as it is until he asks for something else
+    window.RVCameraView?.configure(a.camFrame || (a.deskCam ? null : { follow: false }), a.groupCam === true);      // a phone picture stays as it is until he asks for something else
     phoneBg(want);      // (DEC 12 OWNER: the phone's own picture under camera mode / Face Cam)
     deskCamera(want ? a.deskCam : null);
+    m.nobody?.(want && a.groupCam === true ? window.RVGroupStage?.place : null);      // GROUP CAMERA: nothing waits for a face (js/v9/group-stage.js)
+    // GROUP CAMERA: no face arrives to say which camera it is
+    if (want && a.groupCam) phoneInput(a.deskCam ? 'webcam' : 'phone');
     if (!CAM.c) {
       if (!want || !camEl || typeof m.camera !== 'function') return;
       const c = m.camera(); if (!c) return;
@@ -797,7 +800,7 @@
   }
   function roomOptions(){
     return {style:S.a?.sceneChange||'prism',
-      reduced:!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
+      reduced:covered()||!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,      // (nobody sees it behind the emblem: the short change)
       waitBeat:S.a?.sceneBeat===false?null:waitForRoomBeat};
   }
   function stopProgram(){
@@ -858,6 +861,9 @@
     else magic(heard,performance.now()/1000);
   }
   function visibleHead(){
+    // GROUP CAMERA: a gift shot goes for the show's own gear, never for one of the people (js/v9/group-stage.js)
+    const g=S.a?.mask&&S.a.camMode&&S.a.groupCam&&window.RVGroupStage?.place(innerWidth,innerHeight);
+    if(g)return {x:g.x,y:g.y,scale:g.unit*1.7,R:[1,0,0,0,1,0,0,0,1],ok:true};
     if(active()&&!CAM.on){
       const mirror=!!S.a.mirror;
       return (S.mask?.displayedHead?S.mask.displayedHead({mirror}):S.mask?.headState?.({mirror}))||null;
@@ -1144,21 +1150,32 @@
     const k = Math.min(1, MAX_SHORT / Math.min(w, h), MAX_LONG / Math.max(w, h));
     return { width: Math.max(2, Math.round(w * k / 2) * 2), height: Math.max(2, Math.round(h * k / 2) * 2) };
   }
+  // THE FIRST PICTURE IS THE LOOK HE CHOSE (js/host28/whole-look.js; not loaded = the emblem opens on the first pictures, as before)
+  const WHOLE = window.RVWholeLook?.create?.() || null;
+  const covered = () => { const h = window.RVStageHold?.status?.(); return !!h && h.mode !== 'clear' && !h.queued; };      // (queued: the old look still moves under a closing cover)
+  const wholeLook = (m) => !WHOLE || WHOLE.ask(m, { style: S.applied.style, covered: covered(), room: () => !!BGW.want || !!m.backgroundBusy?.(),
+    skip: S.lookHeld || showBusy(), hosts: window.VTHostMasks?.NAMES, now: performance.now() });
   const lateLook = () => { const late = window.RVStageHold?.status?.()?.late; return late ? { late } : null; };      // a stand-in is up: the desk says so
   const getJson = (url) => fetch(url, { cache: 'no-store', ...(typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(5000) } : null) }).then((r) => (r.ok ? r.json() : null), () => null);
 
+  // Whose scan, and which version of it: each person on this computer has their own (js/host28/host-scans.js)
+  const restKey = (a) => (a?.maskRest || 0) + '/' + (a?.fitHost || 1);
+  const askRest = (a) => getJson('/api/vt/mask-rest?host='+(a?.fitHost || 1));
   async function make() {
     if (S.mask || S.making || performance.now() < S.retryAt) return;
     S.making = true;
     try {
       // his resting face and the gift list first (a server without them, the v2 one, answers nothing: defaults)
-      const [n, g] = await Promise.all([getJson('/api/vt/mask-rest'), getJson('/api/vt/gifts')]);
+      const who = S.a?.fitHost || 1, askedFor = (S.a?.maskRest || 0) + '/' + who;      // the same as restKey and askRest above, spelled out: this part runs on its own in the checks
+      const [n, g] = await Promise.all([getJson('/api/vt/mask-rest?host='+who), getJson('/api/vt/gifts')]);
+      // The saved Mask comes while the page still loads, before js/host28/mask-ready.js (it stands after this file) is there
+      while (!window.RVMaskReady && document.readyState === 'loading') await new Promise((r) => setTimeout(r, 4));
       await window.RVMaskReady?.before?.(canvas);      // a Mask picked before its programs are ready waits with the picture moving
       // A host can change looks while the private settings arrive. Do not
       // start a hidden world after its previous owner has retired.
       const a = S.a;
       if (!a?.mask) { S.making = false; return; }
-      S.neutral = n && Array.isArray(n.lm) ? n : null; S.restRev = a.maskRest || 0;
+      S.neutral = n && Array.isArray(n.lm) ? n : null; S.restRev = askedFor;
       S.rows = g && Array.isArray(g.rows) ? g.rows : null; S.giftsRev = a.maskGifts || 0;
       if (!window.VTMaskLive) throw new Error('mask: its files did not load');
       const sz = size();
@@ -1234,7 +1251,7 @@
     view(){
       const a=S.a||{},v=S.mask;
       return {live:a.on,mask:a.mask,camera:a.camMode,instance:v,face:S.faces>0,
-        key:[a.maskBg,a.maskStyle,a.maskMode,a.maskRest,canvas.width,canvas.height].join('|')};
+        key:[a.maskBg,a.maskStyle,a.maskMode,a.maskRest,a.fitHost,canvas.width,canvas.height].join('|')};
     },
     gifts(){if(MS.on&&!MS.logic)mslMake();},
     transitions(){TF?.prepareOffAir?.();},
@@ -1300,6 +1317,7 @@
     if (!active() || a.camMode || (maskCapture && maskCapture.style !== (a.maskStyle || 'classic')) ||
         (poseSignal.style && poseSignal.style !== (a.maskStyle || 'classic'))) clearMaskPose();
     maskWorldOwner(!!a?.mask);
+    if (!active() || a.camMode) WHOLE?.away();
     window.RVStageHands?.configure?.(a);
     window.RVHostGuests?.configure?.(a);
     standby?.changed();
@@ -1412,9 +1430,11 @@
       S.giftsRev = a.maskGifts;
       getJson('/api/vt/gifts').then((g) => { if (g && Array.isArray(g.rows) && S.mask) { S.rows = g.rows; S.mask.setGiftMap(g.rows); } });
     }
-    if (a.maskRest && a.maskRest !== S.restRev) {
-      S.restRev = a.maskRest;
-      getJson('/api/vt/mask-rest').then((n) => { if (n && Array.isArray(n.lm) && S.mask) { S.neutral = n; S.mask.setNeutral(n); } });
+    if (a.maskRest && restKey(a) !== S.restRev) {
+      const mine = restKey(a), same = mine.split('/')[1] === String(S.restRev).split('/')[1];
+      S.restRev = mine;
+      // Someone without a scan gets the plain resting face, never the last person's
+      askRest(a).then((n) => { if (S.mask && S.restRev === mine && (n || !same)) { S.neutral = n && Array.isArray(n.lm) ? n : null; S.mask.setNeutral(S.neutral); } });
     }
   }
 
@@ -1620,6 +1640,7 @@
   Boot.onBinary = (buf) => {
     const f = W.unpackFace(buf);
     if (!f) return;
+    if (S.a?.groupCam) return;      // GROUP CAMERA: a face still on its way is for nobody
     S.frames++;
     if (!f.lm && f.at >= poseSignal.at - .1 && Math.abs(epoch() - f.at) < 340) releaseMaskPose();
     if(S.a?.on&&!S.a.mask&&['cat07','hatter15'].includes(S.a.character))window.RVFaceitHosts?.face?.(f);
@@ -2069,7 +2090,8 @@
         }
       }
       if (!S.drawnOnce) { S.drawnOnce = true; S.firstDrawAt = performance.now(); canvas.style.display = active() ? 'block' : 'none'; if (hudEl) hudEl.style.display = active() && V8.on ? 'block' : 'none'; }
-      if (active()) CAM.on && coverCheck(), window.RVStageHold?.drew?.(CAM.on ? 'cam' : 'mask:' + (S.a?.maskStyle || 'classic'), () => CAM.on ? [PHONEBG.el && { canvas: PHONEBG.el }, { canvas: camEl }] : [{ canvas, mirror: !!S.a.mirror }]);
+      S.halfMade = active() && !CAM.on && !wholeLook(m);      // (behind the emblem only)
+      if (active()) CAM.on && coverCheck(), S.halfMade || window.RVStageHold?.drew?.(CAM.on ? 'cam' : 'mask:' + (S.a?.maskStyle || 'classic'), () => CAM.on ? [PHONEBG.el && { canvas: PHONEBG.el }, { canvas: camEl }] : [{ canvas, mirror: !!S.a.mirror }]);
       if (active() && !CAM.on && maskVisibleNow()) window.VTShowAny?.host?.('mask:' + (S.a?.maskStyle || 'classic'), canvas, !!S.a?.mirror);      // the opening countdown's ring (never the camera)
       // V8: the 2D layer (never flipped; with Mirror on, what rides on the Mask's picture has its x flipped to follow)
       if (V8.hud) { try { const b = performance.now(),baseHud=m.hud();
@@ -2111,6 +2133,7 @@
     }
     if (drew) galaxyWarm(m, now);                          // (galaxy fix 1, I4: between frames, never in one)
     if (CAM.bc) { try { const cu = CAM.bc.takeCues(); if (cu.length) m.cues(cu); } catch (e) { /* silent */ } }      // V9: the sounds of the fight on his face
+    window.RVGroupStage?.fight(CAM.on && S.a?.groupCam === true && !!V8.show?.state?.bs?.phase && V8.show.state.bs.phase !== 'idle');
     camFade(m);                                            // V9 camera mode: the Mask's canvas fades out / in with the change
     try { worldBeam(m, drew); } catch (e) { /* the Mask goes on without the beam */ }
     if (fmLive) { try {
@@ -2239,7 +2262,7 @@
     venueHold:()=>program.muted&&programLive(performance.now()),
     showPack: { mask: () => (S.mask && active() ? S.mask : null), cam: () => CAM.on, world: () => (S.a && S.a.maskBg) || '' },      // DEC 9 SHOW PACK: what js/showpack/page.js needs of this page
     /** is the Mask still being made, or made and not drawn yet? */
-    busy: () => !!(S.making || S.mask && !S.drawnOnce && !S.error),
+    busy: () => !!(S.making || S.mask && !S.drawnOnce && !S.error || active() && WHOLE?.waiting(performance.now())),
     /** a look that would not come up is made from nothing, on a new canvas (js/host28/stage-hold.js, Try again on the desk) */
     again() { S.tries = 0; S.retryAt = 0; if (S.making) return; drop(); if (S.a?.mask) make(); },
     /** what the avatar page tells the app about the Mask once a second (inside its avatar-ack) */

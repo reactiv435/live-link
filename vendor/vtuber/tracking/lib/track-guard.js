@@ -27,6 +27,8 @@
     reacquireMs: [260, 400], // easing back in: short for a small correction, long when the limb has far to travel
     arm: { holdCoastMs: 220, fadeOutMs: 520, fadeInMs: [360, 700], calm: 0.34, calmMs: 900 },   // read by js/body.js (was hold 200 frozen, out 400, in 140-350)
     wrist: { jump: 0.5, speed: 9, confirm: 0.4, maxHoldMs: 90 },         // shoulder widths, widths per second
+    // painted hosts: a hand that is already moving fast (an excited wave, a throw) may go `swift` times that fast
+    wristPaint: { jump: 0.5, speed: 12.5, confirm: 0.4, maxHoldMs: 90, swift: 1.8, swiftMs: 300 },
     // joint limits: degrees per second, degrees per second squared (a fast human, with room to spare)
     joints: {
       head: [420, 7000], torso: [240, 4000], shoulder: [500, 7000], arm: [1000, 10000], hand: [1300, 13000], finger: [1800, 12000],
@@ -74,12 +76,16 @@
   /** Vector samples in; the accepted vector out. A jump too far and too fast is held for ONE sample unless confirmed. */
   class OutlierGate {
     constructor(o) { this.o = Object.assign({ jump: 0.5, speed: 9, confirm: 0.4, maxHoldMs: 90 }, o); this.reset(); }
-    reset() { this.last = null; this.t = null; this.pending = null; this.rejected = 0; }
+    reset() { this.last = null; this.t = null; this.pending = null; this.rejected = 0; this.fast = 0; this.fastAt = 0; }
     push(v, tMs) {
       const o = this.o;
       if (!this.last || !(tMs - this.t < 400)) { this.last = v.slice(); this.t = tMs; this.pending = null; return v; }
       const d = Math.hypot(...v.map((x, i) => x - this.last[i])), dt = Math.max(1, tMs - this.t) / 1000;
-      if (d <= o.jump || d / dt <= o.speed) { this.last = v.slice(); this.t = tMs; this.pending = null; return v; }
+      const limit = o.swift && tMs - this.fastAt < o.swiftMs ? Math.max(o.speed, o.swift * this.fast) : o.speed;
+      if (d <= o.jump || d / dt <= limit) {
+        if (o.swift && (d / dt >= this.fast || tMs - this.fastAt >= o.swiftMs)) { this.fast = Math.min(d / dt, o.speed); this.fastAt = tMs; }
+        this.last = v.slice(); this.t = tMs; this.pending = null; return v;
+      }
       // suspicious: accept only when the sample before it said the same, or we have waited long enough
       if (this.pending && (Math.hypot(...v.map((x, i) => x - this.pending.v[i])) <= o.confirm || tMs - this.pending.t >= o.maxHoldMs)) {
         this.last = v.slice(); this.t = tMs; this.pending = null; return v;
@@ -357,6 +363,16 @@
     disgust:   { head: [-5, -12, -4], chest: [-4, -5, 0], sh: 4, inMs: 300 },
     skeptical: { head: [3, 7, 12],   chest: [0, 3, 7],   sh: 0,  inMs: 480 },
   };
+  /** PAINTED hosts (Ryo, Melanie): big heads on short necks. The table above tipped the chin down 20 degrees for anger and
+   *  hid the mouth behind the collar: here the head stays up, the chest leans and the shoulders do the acting. */
+  const CLASSIC_BODY = {
+    happy:     { head: [-6, 0, 8],   chest: [-3, 0, 3],  sh: 3,  inMs: 260, bounce: 1.8 },
+    surprised: { head: [-7, 0, 0],   chest: [-5, 0, 0],  sh: 11, inMs: 170 },
+    angry:     { head: [-1, 0, 0],   chest: [5, 0, 0],   sh: 8,  inMs: 240 },
+    sad:       { head: [1, 0, 9],    chest: [3, 0, 3],   sh: -7, inMs: 400 },
+    smug:      { head: [-7, 8, -7],  chest: [-2, 3, -2], sh: 2,  inMs: 340 },
+    skeptical: { head: [-2, 6, 11],  chest: [0, 3, 5],   sh: 2,  inMs: 320 },
+  };
   /** v(name) -> 0..1 ARKit-style score (Left/Right names). Returns the seven readable emotions, each 0..1. */
   function emotions(v) {
     const m = (a) => (v(a + 'Left') + v(a + 'Right')) / 2, c = (x) => clamp(x, 0, 1);
@@ -395,7 +411,7 @@
 
   /** CLASSIC hosts: js/expr.js snap name -> [emotion, strength] */
   const CLASSIC_MOOD = { smile: ['happy', 0.6], grin: ['happy', 0.85], laugh: ['happy', 1], wink: ['happy', 0.5], tongue: ['happy', 0.6],
-    surprise: ['surprised', 0.8], shocked: ['surprised', 1], angry: ['angry', 0.9], sad: ['sad', 0.9], smirk: ['smug', 0.85], squint: ['skeptical', 0.6] };
+    surprise: ['surprised', 0.8], shocked: ['surprised', 1], angry: ['angry', 0.9], sad: ['sad', 0.9], smirk: ['smug', 0.85], squint: ['skeptical', 0.6], brow: ['skeptical', 0.9] };
 
   // ------------------------------------------------------------------ health
   /** ages in ms since each stream last carried a real measurement (Infinity = never) -> 'ok' | 'coast' | 'lost' each */
@@ -439,7 +455,7 @@
     }
     let room = 1;      // how much of the neck the real head turn leaves free (js/avatar.js neckLimit)
     function bodyLanguage(hero, tMs, dt, nodes) {
-      const test = win.__blTest, live = mood && tMs - moodAt < 120, B = test ? null : live ? BODY[mood.name] : null, k = live ? Math.pow(mood.k, 0.6) : 0;
+      const test = win.__blTest, live = mood && tMs - moodAt < 120, B = test ? null : live ? (nodes && CLASSIC_BODY[mood.name]) || BODY[mood.name] : null, k = live ? Math.pow(mood.k, 0.6) : 0;
       if (live && mood.name !== moodName) { moodName = mood.name; moodSince = tMs; } else if (!live) moodName = null;
       const goal = test ? [test.pitch || 0, test.yaw || 0, test.roll || 0, test.cpitch || 0, test.cyaw || 0, test.croll || 0, test.sh || 0, 0]
         : B ? [B.head[0] * k, B.head[1] * k, B.head[2] * k, B.chest[0] * k, B.chest[1] * k, B.chest[2] * k, B.sh * k, 0] : [0, 0, 0, 0, 0, 0, 0, 0];
@@ -454,6 +470,10 @@
       const fb = big ? bigBody(big.name, bigAge(tMs), big.side) : null;
       if (fb) { for (let i = 0; i < 7; i++) x[i] += fb[i] * (0.75 + 0.25 * big.k); } else if (big && bigAge(tMs) > 0) big = null;
       for (let i = 0; i < 3; i++) x[i] *= room;
+      if (nodes) {      // painted hosts: a flourish may not push the chin down over the mouth either
+        const down = x[0] + x[3]; if (down > 5) { const over = down - 5 - 1.5 * (1 - Math.exp(-(down - 5) / 1.5)); x[0] -= over; }
+        x[6] = -clamp(x[6], -7, 14) * clamp(nodes.free ?? 1, 0, 1);      // their shoulder bones turn the other way (measured); a droop stops before the arms meet the hips
+      }
       turn(N.chest, S[0] * x[3], S[1] * x[4], S[2] * x[5]);
       turn(N.l, 0, 0, S[3] * x[6]); turn(N.r, 0, 0, -S[3] * x[6]);
       turn(N.neck, S[0] * x[0] * 0.4, S[1] * x[1] * 0.4, S[2] * x[2] * 0.4); turn(N.head, S[0] * x[0] * 0.6, S[1] * x[1] * 0.6, S[2] * x[2] * 0.6);
@@ -556,5 +576,5 @@
     };
   }
 
-  return { gradeKnee, bigEnvelope, bigBody, bigFace, CLASSIC_MOOD, TUNE, OutlierGate, Channel, coastTravel, reacquireMs, createPoseGuard, softAmplify, expressionLift, composite, steadyBrows, BODY, emotions, EmotionReader, healthOf, install };
+  return { gradeKnee, bigEnvelope, bigBody, bigFace, CLASSIC_MOOD, TUNE, OutlierGate, Channel, coastTravel, reacquireMs, createPoseGuard, softAmplify, expressionLift, composite, steadyBrows, BODY, CLASSIC_BODY, emotions, EmotionReader, healthOf, install };
 });

@@ -61,12 +61,12 @@
     doc.body.insertBefore(c, doc.body.firstChild);
     return c;
   }
-  /** a face the Mask can stand on when this PC has no saved resting face (it is never drawn: the world only needs a head) */
+  /** a face the Mask can stand on when this PC has no saved resting face (it is never drawn: the world only needs a head). Upright, as a camera sees it: y runs down in both */
   function syntheticFace() {
     const UV = root.VTFaceCanonical && root.VTFaceCanonical.UV, lm = new Float32Array(478 * 3);
     for (let i = 0; i < 468; i++) {
       const u = UV ? UV[i * 2] : 0.5 + 0.3 * Math.cos(i), v = UV ? UV[i * 2 + 1] : 0.5 + 0.3 * Math.sin(i), dx = u - 0.5, dy = v - 0.5;
-      lm[i * 3] = 0.5 + dx * 0.5; lm[i * 3 + 1] = 0.5 - dy * 0.5 * 720 / 1280; lm[i * 3 + 2] = -0.12 * Math.max(0, 1 - 4 * (dx * dx + dy * dy));
+      lm[i * 3] = 0.5 + dx * 0.5; lm[i * 3 + 1] = 0.5 + dy * 0.5 * 720 / 1280; lm[i * 3 + 2] = -0.12 * Math.max(0, 1 - 4 * (dx * dx + dy * dy));
     }
     const mid = (a, b, i) => { for (let k = 0; k < 3; k++) lm[i * 3 + k] = (lm[a * 3 + k] + lm[b * 3 + k]) / 2; };
     mid(33, 133, 468); mid(263, 362, 473);

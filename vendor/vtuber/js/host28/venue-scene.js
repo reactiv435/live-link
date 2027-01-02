@@ -342,8 +342,9 @@
       try {
         if(render(ms,hero))front.autoClear=false;
         // Vanish takes the performer out and leaves this room as it is.
-        const van=root.RVSpellVanish;
-        if(van?.scene)van.scene(engine._gl,!front.autoClear,()=>front.render(),()=>engine.wipeCaches(true));else front.render();
+        // The body glow lies behind the performer: it takes the outline from this very picture, before Vanish cuts into it.
+        const van=root.RVSpellVanish,glow=root.RVBodyGlow,paint=glow?.wants?.('host')?()=>glow.cut(engine,!front.autoClear,()=>front.render()):()=>front.render();
+        if(van?.scene)van.scene(engine._gl,!front.autoClear,paint,()=>engine.wipeCaches(true));else paint();
       } finally {front.autoClear=saved;}
     }
     engine.onContextLostObservable?.add(()=>{

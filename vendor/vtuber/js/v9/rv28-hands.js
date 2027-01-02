@@ -149,7 +149,7 @@
     // host's held/perched guests and changes hands without emptying the seats.
     const hosted=!!root.RVHostGuests?.accepts?.(a);
     if(!hosted){
-      crowd()?.configure?.({stage,shown:!!a?.on,cam,mirror:!!a?.mirror,mode,layout:a?.mochiLayout,mood:a?.mochiMood,pickup:a?.mochiPickup===undefined?undefined:pickup,sounds:a?.maskSounds!==false});
+      crowd()?.configure?.({stage,shown:!!a?.on&&a?.mochisOn!==false,off:a?.mochisOn===false,cam,mirror:!!a?.mirror,mode,layout:a?.mochiLayout,mood:a?.mochiMood,pickup:a?.mochiPickup===undefined?undefined:pickup,sounds:a?.maskSounds!==false});
     }
     if(!cam)eyes()?.configure?.(null,null,null);
   }

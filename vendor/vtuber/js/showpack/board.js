@@ -32,7 +32,7 @@
     ['Z', 'DROP', 'Everything at once, on the next beat.'],
     ['Q', 'CLIP', 'CLIP badge on stream + a mark for LIVE Link\'s clips.'],
     ['End', 'OUTRO', 'Thank you, top supporters, fade to black. Stays black.'],
-    ['Esc', 'ALL OFF', 'Lifts the outro\'s black and stops any beat.'],
+    ['Esc', 'SOUNDS OFF', 'Stops every sound effect. For the black after the outro press Show my picture.'],
     ['H', 'THIS SHEET', 'Only you see it. Never on stream.'],
   ]);
   /**
@@ -43,6 +43,20 @@
     if (!e || e.repeat || e.ctrl || e.alt || e.meta || e.shift || e.typing || e.keyWait || e.taken) return '';
     for (const k of Object.keys(KEYS)) if (KEYS[k] === e.code) return k;
     return '';
+  }
+  /** End by itself blacked out whole shows (Dec 30): the key counts only when it is pressed again within 3 s. The button is one press as before. */
+  function outroGuard() { let at = -1e9; return (t) => { const go = t - at <= 3000; at = go ? -1e9 : t; return go; }; }
+  /** what hides the picture from the viewers right now, and the key that brings it back; null = nothing. held = the outro's black, show = the Mask page's show state */
+  function hiddenBy(s) {
+    if (s && s.held) return { by: 'outro', text: 'Your stream is black (Outro)', key: 'Show my picture' };
+    if (s && s.outro) return { by: 'outro', text: 'The Outro is playing', key: 'Show my picture' };
+    if (s && s.show && s.show.state === 'real') return { by: 'transform', text: 'Your mask is hidden (Transform)', key: 'Bring it back' };
+    return null;
+  }
+  /** what a word of the stage says about the Outro; null = nothing. A stage page that has just opened shows the picture */
+  function outroOf(m) {
+    if (m.t === 'avatar-hello') return { outro: false, held: false };
+    return m.t === 'v9-showpack-ack' ? { outro: m.main === 'outro', held: !!m.held } : null;
   }
   /** the message for a press, from what the card holds: -> { msg } or { why } (what he must do first) */
   function messageFor(id, f, Seq, n) {
@@ -184,8 +198,14 @@
           clearTimeout(expireSong);
           expireSong=setTimeout(clearLinkedSong,15000-Math.max(0,age));
         }
-        else if (m.t === Seq.ACK) {
-          warn = m.idle ? 'TRACKING LOST: the idle face is on air' : m.held ? 'OUTRO: the stream is black. Esc lifts it.' : '';
+        else hear(m);
+      }
+      /** what the stage says. From the window's own connection (js/vtuber.js): this board's socket does not get it when host access is on */
+      function hear(m) {
+        const o = outroOf(m); if (!o) return;
+        held = o.held; outro = o.outro; paintHidden();
+        if (m.t === Seq.ACK) {
+          warn = m.idle ? 'TRACKING LOST: the idle face is on air' : m.held ? 'OUTRO: the stream is black. Show my picture ends it.' : '';
           for (const b of BUTTONS) btn[b.id].classList.toggle('sp-on', m.main === b.id);
           paintSay();
         }
@@ -199,6 +219,28 @@
       }
       const send = (m) => { if (!sock || sock.readyState !== 1) return false; sock.send(JSON.stringify(m)); return true; };
       const volNow = () => { try { const B = root.VTBoardLogic; const p = B && B.PREF ? JSON.parse(root.localStorage.getItem(B.PREF) || 'null') : null; const v = p && Number(p.vol); return Number.isFinite(v) ? Math.max(0, Math.min(1, v > 1 ? v / 100 : v)) : 0.8; } catch (e) { return 0.8; } };
+
+      // the notice on the desk's own picture (never on stream)
+      let held = false, outro = false, hiddenEl = null;
+      function paintHidden() {
+        const vt = root.__vt; let show = null;
+        try { const st = vt && vt.settings; if (st && st.mask && !st.camMode && typeof vt.showAck === 'function') show = vt.showAck(); } catch (e) { show = null; }
+        const h = hiddenBy({ held, outro, show });
+        if (!hiddenEl) {
+          if (!h) return;
+          const stage = doc.querySelector('#rdLive .rd-stage'); if (!stage) return;
+          hiddenEl = mk('button', '', 'rdHidden'); hiddenEl.type = 'button'; hiddenEl.innerHTML = '<span></span><b></b>'; hiddenEl.hidden = true;
+          hiddenEl.addEventListener('click', () => {
+            if (hiddenEl.dataset.by === 'outro') send({ t: Seq.MSG, do: 'clear', n: ++n });
+            else { try { root.__vt.showCmd({ do: 'toMask' }); } catch (e) { /* the page is not there */ } }
+          });
+          stage.appendChild(hiddenEl);
+        }
+        if (hiddenEl.hidden !== !h) hiddenEl.hidden = !h;
+        if (h && (hiddenEl.dataset.by !== h.by || hiddenEl.children[0].textContent !== h.text)) { hiddenEl.dataset.by = h.by; hiddenEl.children[0].textContent = h.text; hiddenEl.children[1].textContent = h.key; }
+      }
+      setInterval(paintHidden, 700);
+      const endKey = outroGuard();
 
       function press(id) {
         if (id === 'sheet') { sheet.hidden = !sheet.hidden; return true; }
@@ -221,7 +263,7 @@
         if (!send(r.msg)) { say('Not sent: the window is not linked to the avatar page yet.'); return false; }
         if (id === 'clip') send({ t: 'host-req', req: 'clip-that' });
         const b = btn[id]; if (b) { b.classList.add('sp-hit'); setTimeout(() => b.classList.remove('sp-hit'), 160); }
-        say({ opener: 'OPENER is running (12 s).', next: 'NEXT SONG is on stream.', score: 'SCORE: ' + (r.msg.score !== undefined ? r.msg.score.toFixed(1) : '') + ' lands in 3.6 s.', drop: 'DROP!', clip: 'CLIP marked.', outro: 'OUTRO is running. It ends in black: Esc lifts it.' }[id] || '');
+        say({ opener: 'OPENER is running (12 s).', next: 'NEXT SONG is on stream.', score: 'SCORE: ' + (r.msg.score !== undefined ? r.msg.score.toFixed(1) : '') + ' lands in 3.6 s.', drop: 'DROP!', clip: 'CLIP marked.', outro: 'OUTRO is running. It ends in black. Show my picture ends that.' }[id] || '');
         return true;
       }
       // the keys (capture: before the window's own; a key he set for a show move wins; never while typing)
@@ -236,6 +278,7 @@
         if (id === 'clear') { if (!sheet.hidden || !doc.querySelector('[role="dialog"]:not([hidden]):not(#spSheet)')) press('clear'); return; }      // Esc stays everyone's (the board stops its sounds on it too); with a picker open it only closes that
         e.preventDefault(); e.stopImmediatePropagation();
         if (id === 'opener' && root.RVOpening) { root.RVOpening.press(); return; }      // one meaning for Opening everywhere: the countdown (js/host28/opening.js)
+        if (id === 'outro' && !endKey(root.performance.now())) { say('Press End again to play the outro. It ends in black.'); return; }
         press(id);
       }, true);
       // a show key of his own on one of ours: the button says so
@@ -243,10 +286,10 @@
       // into the one-screen board when it is there (it builds itself up to 15 s after the page)
       let tries = 0; const dock = setInterval(() => { const g = $('bdGrid'); if (g) { clearInterval(dock); const sec = mk('section', 'bd-grp', 'bdGrp-showpack'); sec.dataset.tone = 'crimson'; card.classList.remove('sp-float'); card.classList.add('sp-in'); sec.appendChild(card); g.insertBefore(sec, g.firstChild); } else if (++tries > 40) clearInterval(dock); }, 500);
       connect();
-      root.VTShowPackBoard.live = { press, card, sheet, say };
+      root.VTShowPackBoard.live = { press, card, sheet, say, hear };
     };
     if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start); else start();
     return true;
   }
-  return { KEYS, KEY_LABEL, BUTTONS, SHEET, keyFor, messageFor, boot, live: null };
+  return { KEYS, KEY_LABEL, BUTTONS, SHEET, keyFor, messageFor, outroGuard, hiddenBy, outroOf, boot, live: null };
 });

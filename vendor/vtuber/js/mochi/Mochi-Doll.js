@@ -184,6 +184,16 @@ function pocketRim(c,y,k){
  c.setLineDash([2.55,3.4]);c.stroke();
  c.restore();
 }
+  // The soft shadow under a paw: made once (Jan 1), it used to be made for every paw in every picture.
+  let shade=null;
+  function pawShade(){
+    if(shade)return shade;
+    shade=document.createElement('canvas');shade.width=shade.height=64;
+    const g=shade.getContext('2d');g.translate(32,32);g.scale(32,32);
+    const k=g.createRadialGradient(0,0,0,0,0,1);
+    k.addColorStop(0,'rgba(97,35,16,.46)');k.addColorStop(.64,'rgba(107,43,15,.22)');k.addColorStop(1,'rgba(63,19,9,0)');
+    g.fillStyle=k;g.fillRect(-1,-1,2,2);return shade;
+  }
   function poseMochi(c,art,s,rig,highlight,opacity,calm){
  const {x,y,h,i}=s,b=s.faceView??viewType[i]??0,dir=s.facing||(x>194?-1:1);
  if(s.look?.species==='rocker')return art.rocker&&root.MochiRocker?.pose(c,art.rocker,s,rig,highlight,opacity,calm,b,lip,pocketRim);
@@ -243,9 +253,7 @@ function pocketRim(c,y,k){
    }
    if(!back){
     c.save();c.translate(u+.85,v+3.25);c.scale(13*z,10*z);
-    const shadow=c.createRadialGradient(0,0,0,0,0,1);
-    shadow.addColorStop(0,'rgba(97,35,16,.46)');shadow.addColorStop(.64,'rgba(107,43,15,.22)');shadow.addColorStop(1,'rgba(63,19,9,0)');
-    c.fillStyle=shadow;c.fillRect(-1,-1,2,2);c.restore();
+    c.drawImage(pawShade(),-1,-1,2,2);c.restore();
    }
    part(3,u,v,20.1*z,20.4*z,arm.a,.5,.5,false,back?.17:0);
    if(wear)wear.paw(c,j,u,v,arm.a,z,outfit,s.clock||0,s.beat||0,h<85,back,s.cord??!!s.carried,s.cordAt,deep?"beads":"all",calm);

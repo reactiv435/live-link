@@ -4,7 +4,10 @@
 (function(root){
   'use strict';
   const LONG=6500;
-  function words({on,cam,name,waited=0,obs}){
+  // The show refuses to start without a camera (one-click.js applyOn): a key that does nothing is never offered.
+  const noCamera=v=>{const d=v?.st?.srv?.delivery;return !!(d&&!v.live?.on&&d.privatePreview===true&&d.sceneReady===false);};
+  function words({on,cam,name,waited=0,obs,noCamera}){
+    if(!on&&noCamera)return {title:'Pick your camera first',text:'In Setup, press Use a camera, or open RV Tracker on your phone.',fix:'camera',start:false};
     if(!on)return {title:'Ready when you are',text:obs?'Press Start portrait. OBS is linked, so OBS can show it.':'Press Start portrait to see yourself here.',fix:'',start:true};
     if(waited<LONG)return {title:'Switching to '+(name||'your look'),text:'Viewers see your last picture with our emblem until it is ready.',fix:'',start:false};
     if(cam)return {title:'No camera picture yet',text:'Open RV Tracker on your phone, or pick a camera in Setup. Viewers see our emblem.',fix:'camera',start:false};
@@ -60,6 +63,6 @@
       }
     };
   }
-  const api={words,lateWords,mount,LONG};
+  const api={words,lateWords,noCamera,mount,LONG};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.RVDeskHold=api;
 })(typeof window!=='undefined'?window:globalThis);

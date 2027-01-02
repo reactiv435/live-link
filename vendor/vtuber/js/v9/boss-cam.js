@@ -301,7 +301,7 @@
       const mv = B.moves;
       if (mv.shield.on) { const e = mv.shield.energy; line(around(1.42), CHROME, a * (0.45 + 0.35 * e), Math.max(1.6, U * 0.035), 1, 'shield', true); line(around(1.5, 52, -Math.PI / 2, -Math.PI / 2 + TAU * e), WHITE, a * 0.7, Math.max(1.2, U * 0.014), 1, 'shield'); }
       if (mv.eat.on) { const mp = A.proj([0, -0.95, 0.35]); for (let i = 0; i < 8; i++) { const ph = (t * 2.2 + i / 8) % 1, ang = i / 8 * TAU + t; spr(mp[0] + Math.cos(ang) * U * 1.6 * (1 - ph), mp[1] + Math.sin(ang) * U * 1.6 * (1 - ph), U * 0.04, GOLD, a * ph * 0.8 * (ph < 0.75 ? 1 : 0), 1, 'eat'); } }
-      if (mv.laser.on && mv.laser.to && A.iris) { const to = A.proj(mv.laser.to); for (const e of A.iris) line([e, to], CRIMSON, a * 0.8, Math.max(1.4, U * 0.03), 0, 'eye-beam'); spr(to[0], to[1], U * 0.2, WHITE, a * 0.8, 0, 'eye-beam'); }
+      if (mv.laser.on && mv.laser.to && A.iris) { ctx.save(); root.RVRealCamera?.spareEyes?.(ctx); const to = A.proj(mv.laser.to); for (const e of A.iris) line([e, to], CRIMSON, a * 0.8, Math.max(1.4, U * 0.03), 0, 'eye-beam'); spr(to[0], to[1], U * 0.2, WHITE, a * 0.8, 0, 'eye-beam'); ctx.restore(); }
       // the face laser charging: light is drawn in to a chrome arc round his head that fills (never on his eyes: it would sit there a second)
       const v9 = B.v9 || {}, ch = clamp(v9.charge || 0);
       if (ch > 0.01) {
@@ -411,6 +411,7 @@
         const W = A.W, H = A.H, pw = clamp(st.laserPow, 0.3, 1), q = clamp(la / LASER), on = la < LASER, sw = q * q * (3 - 2 * q);
         const ends = [[lerp(0.04, 0.50, sw) * W, lerp(0.80, 0.90, sw) * H], [lerp(0.96, 0.50, sw) * W, lerp(0.80, 0.90, sw) * H]];
         const order = A.iris[0][0] <= A.iris[1][0] ? [0, 1] : [1, 0];
+        ctx.save(); root.RVRealCamera?.spareEyes?.(ctx);      // Eye color off: the beams start at the lids, nothing sits on the iris
         for (let j = 0; j < 2; j++) {
           const e = A.iris[order[j]], to = ends[j];
           if (on) {
@@ -427,6 +428,7 @@
           // what the sweep leaves: sparks along the line it burned
           for (let i = 0; i < 14; i++) { const h = hash(i * 4.7 + j * 31), born = h * LASER, age = la - born; if (age < 0 || age > 0.45) continue; const s2 = born / LASER, e2 = s2 * s2 * (3 - 2 * s2), bx = lerp(j ? 0.96 : 0.04, 0.50, e2) * W, by = lerp(0.80, 0.90, e2) * H, k2 = 1 - age / 0.45; spr(bx + (hash(i * 9.3) - 0.5) * U * 1.5 * age * 3, by - U * 2.2 * age * (0.5 + h), U * 0.06, i % 2 ? CRIMSON : WHITE, a * k2 * k2, 0, 'laser'); }
         }
+        ctx.restore();
       }
     }
     // ---- OUT OF HIS MOUTH (his note of Nov 26): the mouth missiles, the HYPER BEAM and its charge. From his TRACKED mouth (A.mouth).
@@ -715,7 +717,7 @@
       let film = false; try { film = (root.RVCameraView?.film?.()?.s ?? 1) < 0.7; } catch (e) { /* no film */ }
       const bw = film ? 444 * K : clamp(U * 3.5, 450 * K, 540 * K), ph = 168 * K;
       // above his head (the place he asked for); `bars` 0..1 slides them down to under his chin for a layout that has something up there
-      const above = A.top - U * 0.16 - ph, under = A.y + A.ry * 1.12 + 26 * K;
+      const above = (A.over ?? A.top - U * 0.16) - ph, under = A.y + A.ry * 1.12 + 26 * K;
       let tx = clamp(A.x - bw / 2, (SAFE.x0 + 14) * K, SAFE.x1 * K - bw - 14 * K), ty = clamp(lerp(above, under, st.place), (SAFE.y0 + 12) * K, (SAFE.y1 - 12) * K - ph);
       if (film) { tx = 470 * K; ty = 744 * K; }
       if (!st.bar || Math.hypot(st.bar.x - tx, st.bar.y - ty) > A.H * 0.25) st.bar = { x: tx, y: ty, chatX: 0, chatY: 0 };
@@ -776,6 +778,7 @@
     // his head, never above the top band (y 297: TikTok's header, the waveform, the hype bar); else the lowest safe line.
     function titleY() {
       const up = 70 * K, down = 80 * K, floor = 1152 * K - down, roof = 297 * K + up;
+      if (A.over) return Math.max(roof, A.over - down);      // GROUP CAMERA: above the frame with the people (js/v9/group-stage.js)
       const low = A.y + A.ry * 1.12 + 26 * K + up, under = low - floor < A.ry * 0.1 + 24 * K ? Math.min(low, floor) : low, over = A.top - A.unit * 0.16 - down;
       return under <= floor ? under : over >= roof ? over : floor;
     }

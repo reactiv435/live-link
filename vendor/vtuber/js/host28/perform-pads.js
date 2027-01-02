@@ -20,7 +20,8 @@ const LOAD_MS=9000;
 /** which hand-effect pad is lit: 'fire' | 'space' | 'flow' (hands ready, no pad) | '' */
 function fxLit(mode){return mode==='fire'||mode==='space'||mode==='flow'?mode:'';}
 /** the hand effects switch: what it shows, and what a press does. On brings back the effect that was on last. */
-function fxPower({mode,last,on}){
+function fxPower({mode,last,on,group}){
+  if(group)return {on:false,next:'off',why:'Off in Group camera'};
   if(mode&&mode!=='off')return {on:true,next:'off'};
   const next=['flow','fire','space','custom'].includes(last)?last:'fire';
   return on?{on:false,next}:{on:false,next,why:'Start the portrait first, then switch hand effects on.'};
@@ -162,7 +163,7 @@ function crowdChoice(win,select,feedback){
 // command is independent and never substitutes for the selected creature.
 const TOUCH_TEXT={off:'Pickup off',paused:'Paused',waiting:'Pickup on',show_hand:'No hand',open:'Hand seen',aim:'Aiming',ready:'In reach',pinching:'Pinching',held:'Held',squeezed:'Squeezed',hit:'Bopped',chewing:'Chewing',spit:'Released',perched:'Perched'};
 function touchText(grip,touch){
-  return grip==='on'&&(Object.hasOwn(TOUCH_TEXT,touch))?TOUCH_TEXT[touch]:({off:'Pickup off',set:'Pickup on',paused:'Paused',on:'Pickup on'}[grip]||'Waiting');
+  return grip==='on'&&(Object.hasOwn(TOUCH_TEXT,touch))?TOUCH_TEXT[touch]:({group:'Not in Group camera',off:'Pickup off',set:'Pickup on',paused:'Paused',on:'Pickup on'}[grip]||'Waiting');
 }
 // One empty reading is not "No hand": the label waits a moment, as the Hands label does.
 const steadyHand=(v,ack)=>{const n=ack?.trackedHands===0?v.handsShown?.(0):0;return n>0?{...ack,trackedHands:n}:ack;};
@@ -235,7 +236,9 @@ function pictureAck(v,now) {
   }else if(!ack.on||!ack.ready||ack.character!==target)return null;
   return ack;
 }
+const groupCam=v=>!!(v.settings?.mask&&v.settings.camMode&&v.settings.groupCam);
 function pickupState(v,ack){
+  if(groupCam(v))return 'group';                           // nobody's hands are read
   if(v.settings.mochiPickup===false)return 'off';
   if(!v.live?.on)return 'set';
   const painted=v.settings.mask?ack?.ok&&ack.drawn:
@@ -266,14 +269,14 @@ function mount(win,root,v){
   fx.innerHTML='<h3>Hand effects <button type="button" class="pp-signal" title="Open Gestures &amp; powers in Troubleshoot">Check</button><button type="button" class="pp-switch" role="switch" data-pp="fx:power" aria-checked="false" aria-label="Hand effects"><i aria-hidden="true"></i><b>Off</b></button></h3><div class="pp-grid"><button type="button" class="rb-open" data-book><svg class="rb-logo" viewBox="0 0 34 28" aria-hidden="true"><path d="M17 8Q11 4 2 6v17q9-2 15 2 6-4 15-2V6q-9-2-15 2Zm0 0v17"/><path d="m9 10-4 8h8zM27 9l-5 5h5l-5 6"/></svg><b>Spellbook</b><span class="rb-brief">Learn</span><span aria-hidden="true">›</span></button>'+pad('fx','fire','Fire',fireArt,'#ff8a2a')+pad('fx','space','Space',spaceArt,'#84dcff')+'</div>';
   // PLAYTEST 22 item 20: one plain switch. Off stops every hand effect, On brings back the last one used.
   let fxLast='fire';try{fxLast=win.localStorage.getItem('rv-hand-effects-last')||'fire'}catch(e){}
-  const power=()=>fxPower({mode:v.handsPending?.()?'pending':v.handMode(),last:fxLast,on:!!v.live.on});
+  const power=()=>fxPower({mode:v.handsPending?.()?'pending':v.handMode(),last:fxLast,on:!!v.live.on,group:groupCam(v)});
   const pressPower=()=>{
     const p=power(),key=k=>q('.rd-short [data-do="'+k+'"]');
     if(p.why){say(p.why);return;}
     if(p.on)win.RVSpellDesk?.end?.(v);   // a spell from the field guide stops with the switch too
     // The picture may still think Space is up from last time, so ask for it by name.
     else if(p.next==='space'&&key('space')?.disabled===false)win.RVSpellDesk?.cast?.(v,'space');
-    if(p.on){if(v.handsPending?.())v.chooseHandMode('off');else key('off')?.click();say('Hand effects off. Mochi pickup has its own switch.');paint();return;}
+    if(p.on){if(v.handsPending?.())v.pickHands('off');else key('off')?.click();say('Hand effects off. Mochi pickup has its own switch.');paint();return;}
     if(p.next==='custom')v.chooseHandMode('custom');else key(p.next)?.click();
     say(v.handMode()==='off'?(key(p.next)?.title||'Hand effects need a host, a mask or Face Cam on stage.'):p.next==='space'?'Hand effects on. Pinch to open Space.':'Hand effects on. Draw a spell, or press Fire or Space.');
     paint();
@@ -509,7 +512,7 @@ function mount(win,root,v){
   };
   function paintFace(){
     if(!dance)return;
-    const live=isCam();
+    const live=isCam()&&!groupCam(v);                      // (no faces in Group camera, so no face pads)
     if(live===face.hidden){
       dance.dataset.face=live?'on':'off';face.hidden=!live;
       dance.closest('.sp-dance')?.setAttribute('aria-label',live?'Face Cam reactions':'Dance pads');
@@ -543,7 +546,7 @@ function mount(win,root,v){
       // Where Fire and Space are spells of their own, play() already does it.
       if(!win.RVSpellDesk?.play)win.RVSpellDesk?.end?.(v);
       const key=k=>q('.rd-short [data-do="'+k+'"]');
-      if(id==='off'){if(v.handsPending?.())v.chooseHandMode('off');else key('off')?.click();}
+      if(id==='off'){if(v.handsPending?.())v.pickHands('off');else key('off')?.click();}
       else if((id==='space'||id==='fire')&&win.RVSpellDesk?.play){
         const now=ackNow()?.spell;      // a second press on Fire ends it, as it does for Space
         if(id==='fire'&&now?.kind==='fire')win.RVSpellDesk.end(v,now.token);

@@ -30,6 +30,7 @@
   ].map(Object.freeze));
   /** every section this file adds: { bank, id, title, sub, ctx (a control-room context that shows it, '' = always), items } */
   const MAP = Object.freeze([
+    { bank: 'lights', id: 'back', title: 'Back lights', sub: 'Lamps, beams and fire behind you', items: [B('dkBackLights', 'Back lights')] },
     { bank: 'lights', id: 'lighting', title: 'Effect lighting', sub: 'Colours every effect', items: [CH('dkThemes', 'Effect lighting', { swatch: true })] },
     { bank: 'lights', id: 'beat', title: 'Beat lights', sub: 'Lit = on now', items: [B('dkStrobe', 'Strobe'), B('dkCBeat', 'Colour beat', { opt: true }), B('dkGShift', 'Gradient shift', { opt: true }), RG('dkStrobeAmt', 'Strobe amount')] },
     { bank: 'lights', id: 'hype', title: 'Hype look', sub: 'What a hype moment looks like', items: [CH('dkHypeLook', 'Hype look')] },
@@ -87,10 +88,10 @@
     return e ? { how: 'equiv', where: e[1], proof: e[2] } : null;
   }
   const HELP = Object.freeze([
-    ['Pick who is on camera first', 'Melanie or Scientist: dances, legs, kiss, stage lights. Masks: visualizers, galaxy, transform. Face Cam: your real face with reactions.'],
+    ['Pick who is on camera first', '3D hosts: dances, legs, kiss, stage lights. Masks: visualizers, galaxy, transform. Face Cam: your real face with reactions.'],
     ['Gestures & powers', 'Open Troubleshoot to see hand tracking and the move guide.'],
     ['Spellbook', 'In Performance, open Spellbook to learn every spell and practice its pattern.'],
-    ['The show cues', 'The strip at the bottom: Opening, Next song, Score, Drop, Clip, Outro. One press each. The keys work too: Home, PgDn, S, Z, Q, End.'],
+    ['The show cues', 'The strip at the bottom: Opening, Next song, Score, Drop, Clip, Outro. One press each, and viewers see it at once (Clip only marks the moment). You can also use the keys Home, PgDn, S, Z, Q and End yourself. An AI helper must use the buttons with the mouse, never these keys.'],
     ['Banks', 'Dance, Hands, Reactions, Lights, Crowd, Show, Boss, Sounds. Press a bank name, then a tile. A lit tile is on right now.'],
     ['A grey tile says why', 'The reason is written on the tile. Usually it is "not with this character" or "start the portrait first".'],
     ['Boss fight', 'Open the Boss bank, press Start fight, then tap the attacks (hold the beam). The bank is there on every look; a tile greys with its reason where a look cannot do it.'],
@@ -99,7 +100,7 @@
     ['Worlds', 'On stage, Worlds tab. Auto worlds changes them for you.'],
     ['Find anything', 'All controls lists every control. Type a name in the search box.'],
     ['Favourites', 'Right-click any tile (or press Pin, then the tile) to keep it in the Favourites row above the banks. Do it again to remove it.'],
-    ['Legs', 'Legs only move on Melanie or Scientist, and the camera has to see you head to shoes.'],
+    ['Legs', 'Legs only move on a 3D host, and the camera has to see you head to shoes.'],
     ['The old board', 'It is still there: All controls, then Classic board. Back to desk returns.'],
   ].map(Object.freeze));
   const FAV_KEY = 'rv-desk-favourites', FAV_MAX = 12;
@@ -120,6 +121,11 @@
   }
   /** does a tile's text match a search? every word must be found */
   function matches(text, q) { const t = String(text || '').toLowerCase(); return String(q || '').toLowerCase().split(/\s+/).filter(Boolean).every((w) => t.includes(w)); }
+  /** a written guide cut at its numbered headings (title) and at the pages of the control list (page). The texts together are the whole guide, untouched. */
+  function parts(all) {
+    const at = [...String(all).matchAll(/^(?:(?:== )?(\d+\. [A-Z][A-Z ,&'-]{3,}.*)|PAGE: (.+))$/gm)].map((m) => [m.index, m[1] ? { title: m[1].replace(/ ==\s*$/, '').trim() } : { title: '', page: m[2].trim() }]);
+    return [{ title: '', text: all.slice(0, at.length ? at[0][0] : undefined) }, ...at.map(([i, head], n) => ({ ...head, text: all.slice(i, at[n + 1]?.[0]) }))].filter((p) => p.text);
+  }
 
   // ------------------------------------------------------------------------------------------------ the browser part
   function mount({ root, v, isCam, graphic, content, select, advanced, feedback, banks, bank, repaint, sounds }) {
@@ -206,6 +212,11 @@
       }
       favBox.hidden = !favs.length;
     }
+    // A tile inside a part another look owns stays as the last block of paint() left it: grey, with that reason. The passes
+    // above used to light it and grey it again four times a second, and every one of those changes redrew the page.
+    const shut = (b) => 'ctxoff' in b.dataset;
+    const auto = (b) => !!b.dataset.whyauto && b.dataset.why === b.dataset.whyauto;      // the reason on it is the one read from its title
+    const elsewhere = (b, state) => { for (let x = b.closest('[data-context]'); x; x = x.parentElement && x.parentElement.closest('[data-context]')) if (!state[x.dataset.context]) return true; return false; };
     // ---- chips: a row rebuilt from the deck's own row whenever the deck changes it (the old board's rule)
     function paintChips(box) {
       const src = srcOf(box.dataset.chips);
@@ -221,7 +232,7 @@
         }).join('');
       }
       const mine = box.querySelectorAll('button');
-      kids.forEach((c, i) => { const b = mine[i]; if (!b) return; const off = offOf(c); b.disabled = off; select(b, litOf(c)); const why = off ? reasonOf({ own: ownWhy(c), section: sectionWhy(src), title: c.title, name: b.textContent.trim() }) : ''; b.title = off ? why || 'Not available right now' : (c.title || b.textContent); if (off) b.dataset.why = shortWhy(why); else delete b.dataset.why; });
+      kids.forEach((c, i) => { const b = mine[i]; if (!b || shut(b)) return; const off = offOf(c); b.disabled = off; select(b, litOf(c)); const why = off ? reasonOf({ own: ownWhy(c), section: sectionWhy(src), title: c.title, name: b.textContent.trim() }) : ''; b.title = off ? why || 'Not available right now' : (c.title || b.textContent); if (off) b.dataset.why = shortWhy(why); else delete b.dataset.why; });
     }
     const chipSrc = (b) => { const src = srcOf(b.dataset.chipOf); return src ? Array.from(src.children).filter((c) => c.tagName === 'BUTTON' && !c.classList.contains('more'))[Number(b.dataset.chipI)] : null; };
     // ---- the deck's attack / move pads decide whether the desk's attack and hold pads work, and why not (read every paint)
@@ -234,7 +245,7 @@
     function paintPads() {
       const s = v.settings, on = v.live.on;
       for (const b of root.querySelectorAll('[data-attack],[data-hold]')) {
-        if (b.dataset.fav) continue;
+        if (b.dataset.fav || 'ownboss' in b.dataset || shut(b)) continue;      // ownboss: control-room.js answers for it
         const { pad, atk } = padOf(b);
         let why = '';
         if (pad) {
@@ -251,7 +262,7 @@
       if (!pads) return;
       for (const box of pads.querySelectorAll('[data-chips]')) paintChips(box);
       for (const b of pads.querySelectorAll('[data-mirror]')) {
-        if (b.dataset.fav) continue;
+        if (b.dataset.fav || shut(b)) continue;
         const el = srcOf(b.dataset.mirror), off = offOf(el) || (!!el && el.hidden && !('opt' in b.dataset));
         b.hidden = 'opt' in b.dataset && (!el || el.hidden);
         b.disabled = off; select(b, litOf(el, b.dataset.lit));
@@ -289,12 +300,14 @@
         const live = !!state[box.dataset.context];
         box.hidden = !(live || (allOn && box.dataset.context !== 'nomask'));
         for (const b of box.querySelectorAll('button')) {
-          if (!live) { if (!b.disabled || !b.dataset.why) { b.dataset.ctxoff = '1'; b.disabled = true; b.dataset.why = CTX_WHY[box.dataset.context] || 'Not with this look'; b.title = b.dataset.why; } }
-          else if (b.dataset.ctxoff) { delete b.dataset.ctxoff; delete b.dataset.why; if (!b.dataset.target && !b.dataset.mirror && !b.dataset.hold && !b.dataset.attack) b.disabled = false; }
+          if ('ownboss' in b.dataset) { if (shut(b)) delete b.dataset.ctxoff; continue; }
+          if (!live) { if (!b.disabled || !b.dataset.why || (!shut(b) && auto(b))) { b.dataset.ctxoff = '1'; b.disabled = true; b.dataset.why = CTX_WHY[box.dataset.context] || 'Not with this look'; b.title = b.dataset.why; } }
+          else if (shut(b) && !elsewhere(b, state)) { delete b.dataset.ctxoff; delete b.dataset.why; b.title = (b.dataset.target && (srcOf(b.dataset.target) || {}).title) || ''; if (!b.dataset.target && !b.dataset.mirror && !b.dataset.hold && !b.dataset.attack) b.disabled = false; }
         }
       }
-      // any other greyed tile in the banks: say why on the tile (its own title is the deck's reason)
-      for (const b of pads.querySelectorAll('[data-bankbody] button:disabled, .bk-cues button:disabled')) if (!b.dataset.why) { const d = b.dataset; b.dataset.why = d.sample ? 'Start Mochi voices first' : d.play ? 'Needs the LIVE Link app' : shortWhy(because(b) || b.title || (d.cue ? 'Start the portrait first' : '')); d.whyauto = '1'; }
+      // any other greyed tile in the banks: say why on the tile (its own title is the deck's reason). Read again on every pass
+      // while the key stays grey, so it follows the deck; a reason somebody else wrote is left alone.
+      for (const b of pads.querySelectorAll('[data-bankbody] button:disabled, .bk-cues button:disabled')) if (!b.dataset.why || auto(b)) { const d = b.dataset, say = d.sample ? 'Start Mochi voices first' : d.play ? 'Needs the LIVE Link app' : shortWhy(because(b) || b.title || (d.cue ? 'Start the portrait first' : '')); if (d.why !== say) d.why = say; if (d.whyauto !== say) d.whyauto = say; }
       for (const b of pads.querySelectorAll('button[data-whyauto]:enabled')) { delete b.dataset.why; delete b.dataset.whyauto; }
       paintFavs(false);
       if (allOn) filter();
@@ -324,25 +337,41 @@
     function help() {
       if (!helpEl) {
         helpEl = doc.createElement('dialog'); helpEl.className = 'bk-help'; helpEl.setAttribute('aria-label', 'How it works');
-        helpEl.innerHTML = `<header><b>How it works</b><button type="button" data-bk="tour">Show me around</button><button type="button" data-bk="gestures">Troubleshoot gestures</button><button type="button" data-bk="hostguide">Host guide</button><button type="button" data-bk="aiguide">For AI assistants</button><button type="button" data-bk="helpclose" aria-label="Close">Close</button></header><ol>${HELP.map(([h, t]) => `<li><b>${esc(h)}</b><span>${esc(t)}</span></li>`).join('')}</ol>`;
+        helpEl.innerHTML = `<header><b>How it works</b><button type="button" data-bk="tour">Show me around</button><button type="button" data-bk="gestures">Troubleshoot gestures</button><button type="button" data-bk="hostguide">Host guide</button><button type="button" data-bk="helpclose" aria-label="Close">Close</button></header><section class="bk-ai"><h3>Skydive and other AI helpers</h3><p>Copy the short text and paste it into Skydive once. It then knows this app and what never to press. The full guide opens here for any helper that can see your screen.</p><div><button type="button" data-bk="aicopy">Copy for Skydive</button><button type="button" data-bk="aiguide">Open the full guide</button></div></section><ol>${HELP.map(([h, t]) => `<li><b>${esc(h)}</b><span>${esc(t)}</span></li>`).join('')}</ol>`;
         root.append(helpEl);
-        helpEl.addEventListener('click', (e) => { if (e.target === helpEl) helpEl.close(); const g = e.target.closest?.('[data-bk="hostguide"],[data-bk="aiguide"],[data-bk="guidecopy"],[data-bk="guideback"]'); if (g) { e.stopPropagation(); guide(g); } });
+        helpEl.addEventListener('click', (e) => { if (e.target === helpEl) helpEl.close(); const g = e.target.closest?.('[data-bk="hostguide"],[data-bk="aiguide"],[data-bk="aicopy"],[data-bk="guidecopy"],[data-bk="guidetop"],[data-bk="guideback"],[data-part]'); if (g) { e.stopPropagation(); guide(g); } });
+        root.ownerDocument.defaultView.RVReadingKeys = guard;      // called by the first key listener of vtuber.html
       }
       if (helpEl.open) helpEl.close(); else if (helpEl.showModal) helpEl.showModal(); else helpEl.setAttribute('open', '');
     }
     // The written guides, read inside the Help window. The one for AI assistants is plain text on the page, so a helper that can
     // see or read this screen gets all of it; Copy puts it on the clipboard for any other one.
-    const GUIDES = { hostguide: ['Host guide', 'guides/HOST-GUIDE.txt'], aiguide: ['Guide for AI assistants', 'guides/AI-GUIDE.txt'] };
+    const GUIDES = { hostguide: ['Host guide', 'guides/HOST-GUIDE.txt'], aiguide: ['Guide for Skydive and AI helpers', 'guides/AI-GUIDE.txt'], aicopy: ['Text for Skydive', 'guides/SKYDIVE-START.txt'] };
+    const load = async (url) => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(String(r.status)); return r.text(); };
+    // Keys keep their live meaning on the desk (Page Down starts Next song), so while this window is open none of them gets past it:
+    // the reading keys move the text, Esc closes, Tab, Enter and copying work as usual.
+    function guard(e) {
+      if (!helpEl.open) return; e.stopImmediatePropagation(); if (e.ctrlKey || e.altKey || e.metaKey || /^(Tab|Enter|NumpadEnter|Escape)$/.test(e.code)) return;
+      const page = helpEl.clientHeight * .85, by = { PageDown: page, PageUp: -page, Space: e.target.closest?.('button') ? 0 : page, ArrowDown: 60, ArrowUp: -60, Home: -1e6, End: 1e6 }[e.code];
+      if (by === undefined) return; if (by) { e.preventDefault(); helpEl.scrollTop += by; }
+    }
+    const said = (key, word) => { const was = key.dataset.word || (key.dataset.word = key.textContent); key.textContent = word; clearTimeout(key._t); key._t = setTimeout(() => { key.textContent = was; }, 3000); };
     async function guide(key) {
-      const k = key.dataset.bk; let box = helpEl.querySelector('.bk-guide');
-      if (k === 'guideback') { box?.remove(); helpEl.classList.remove('reading'); return; }
+      let k = key.dataset.bk, box = helpEl.querySelector('.bk-guide');
+      if (k === 'guideback') { box?.remove(); helpEl.classList.remove('reading'); helpEl.scrollTop = 0; return; }
+      if (k === 'guidetop') { helpEl.scrollTop = 0; return; }
+      if (key.dataset.part) { box?.querySelector('[data-at="' + key.dataset.part + '"]')?.scrollIntoView({ block: 'start' }); return; }
+      if (k === 'aicopy') { try { await root.ownerDocument.defaultView.navigator.clipboard.writeText(await load(GUIDES.aicopy[1])); said(key, 'Copied. Paste it in Skydive'); return; } catch { /* shown below, to copy by hand */ } }
       if (k === 'guidecopy') { const t = box?.querySelector('pre'); if (!t) return;
-        try { await root.ownerDocument.defaultView.navigator.clipboard.writeText(t.textContent); key.textContent = 'Copied'; } catch { const r = doc.createRange(); r.selectNodeContents(t); const s = doc.getSelection(); s.removeAllRanges(); s.addRange(r); key.textContent = 'Selected. Press Ctrl+C'; }
+        try { await root.ownerDocument.defaultView.navigator.clipboard.writeText(t.textContent); said(key, 'Copied'); } catch { const r = doc.createRange(); r.selectNodeContents(t); const s = doc.getSelection(); s.removeAllRanges(); s.addRange(r); said(key, 'Selected. Press Ctrl+C'); }
         return; }
       const [name, url] = GUIDES[k]; box?.remove(); box = doc.createElement('section'); box.className = 'bk-guide'; box.setAttribute('aria-label', name);
-      box.innerHTML = '<div><b>' + name + '</b><button type="button" data-bk="guidecopy">Copy it all</button><button type="button" data-bk="guideback">Back</button></div><pre tabindex="0">Opening...</pre>';
-      helpEl.append(box); helpEl.classList.add('reading'); const pre = box.querySelector('pre');
-      try { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(String(r.status)); pre.textContent = await r.text(); } catch { pre.textContent = 'This guide did not open. The same text is in the main LIVE Link window: Settings, at the bottom.'; }
+      box.innerHTML = '<div><b>' + name + '</b><button type="button" data-bk="guidetop">Contents</button><button type="button" data-bk="guidecopy">Copy it all</button><button type="button" data-bk="guideback">Back</button></div><div class="bk-toc" role="navigation" aria-label="Contents" hidden></div><pre tabindex="0">Opening...</pre>';
+      helpEl.append(box); helpEl.classList.add('reading'); helpEl.scrollTop = 0; const pre = box.querySelector('pre'), nav = box.querySelector('.bk-toc');
+      try { const list = parts(await load(url)); pre.textContent = '';
+        list.forEach((p, i) => { const s = doc.createElement('span'); s.textContent = p.text; if (p.title || p.page) { s.dataset.at = i; const b = doc.createElement('button'); b.type = 'button'; b.dataset.part = i; b.textContent = p.title || p.page; if (p.page) { b.className = 'bk-page'; if (!nav.querySelector('.bk-page')) { const h = doc.createElement('small'); h.textContent = 'Every control, page by page'; nav.append(h); } } nav.append(b); } pre.append(s); });
+        nav.hidden = !nav.childElementCount; box.querySelector('[data-bk="guidetop"]').hidden = nav.hidden;
+      } catch { pre.textContent = 'This guide did not open. The same text is in the main LIVE Link window: press the gear, then Open the full guide.'; }
     }
     function setPin(on) { pinMode = !!on; pads.dataset.pin = pinMode ? 'yes' : ''; for (const b of root.querySelectorAll('[data-bk="pin"]')) select(b, pinMode); if (pinMode) feedback('Pin is on: press any tile to add it to Favourites. Press Pin again when done.'); }
     /** after control-room has placed the markup */
@@ -401,5 +430,5 @@
     }
     return { html, cues, favRow, allHead, allSounds, wire, paint, all, help, focusSearch: () => { const s = $('bkSearch'); if (s) { s.focus({ preventScroll: true }); s.select(); } }, favs: () => favs.slice(), keyOf };
   }
-  return { MAP, GROUPS, CUES, EQUIV, TRAYS, SOURCES, HELP, FAV_KEY, FAV_MAX, find, cleanFavs, shortWhy, matches, mount, reasonOf };
+  return { MAP, GROUPS, CUES, EQUIV, TRAYS, SOURCES, HELP, FAV_KEY, FAV_MAX, find, cleanFavs, shortWhy, matches, parts, mount, reasonOf };
 });

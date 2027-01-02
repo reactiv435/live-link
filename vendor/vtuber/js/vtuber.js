@@ -186,7 +186,7 @@
   // V7: place = where each of the three sits and how big (each keeps its own); maskColour '' = Auto, else '#rrggbb';
   // maskColourMusic = the music still moves a picked colour; shuffle / shuffleAmount = shuffle to the beat
   let handHeld = null, handHeldAt = 0; let heldHost = '', handManual = false, deferredHands = null;
-  const settings = { mochiPickup:true, eyeColor:'natural', character: 'ryo', bg: 'preset:courtyard', mirror: false, handsLine: false, sens: 6, gate: 0.06, zoom: 1, offsetY: 0, deviceId: '', mask: false, maskBg: 'black', maskSounds: true, maskViz: '', hostWorld: '', hostViz: '', hostVisual: '', maskStyle: 'classic', maskCam: false, hypeStyle: 'nebula', eyes: true, faceTf: 'scan', faceTfBeat: false,
+  const settings = { mochiPickup:true, eyeColor:'natural', eyeColorLast:'', character: 'ryo', bg: 'preset:courtyard', mirror: false, handsLine: false, sens: 6, gate: 0.06, zoom: 1, offsetY: 0, deviceId: '', mask: false, maskBg: 'black', maskSounds: true, maskViz: '', hostWorld: '', hostViz: '', hostVisual: '', maskStyle: 'classic', maskCam: false, groupCam: false, groupFrom: '', camMode: false, camAlign: L.cleanCamAlign(), hypeStyle: 'nebula', eyes: true, faceTf: 'scan', faceTfBeat: false,
     place: { ryo: { zoom: 1, x: 0, y: 0 }, melanie: { zoom: 1, x: 0, y: 0 }, mask: { zoom: 1, x: 0, y: 0 } }, maskColour: '', maskColourMusic: true, shuffle: false, shuffleAmount: 'normal', wheelOpen: false,
     // V8: the puppet show's switches (kept between starts), its keys, and which vote the Vote button starts
     v8: { ...L.V8_DEFAULTS }, v8Keys: { ...L.V8_KEYS }, v8Vote: 'random',
@@ -200,6 +200,10 @@
     cdMusic: false, cdVol: 0.6,
     // V9: the show sign and the live overlay (js/v9-sign-card.js; both off until he switches them on)
     sign: {}, overlay: {}, hypeBar: 'auto' };
+  settings.mochisOn = true; settings.hypeBarWas = 'auto';      // WHAT IS ON MY SHOW (js/host28/my-show.js): the Mochis, and which hype bar comes back after Off
+  settings.handsOffOf = {};      // the same Off for each person on this PC (hostHands below)
+  settings.handsOff = false;     // OFF STAYS OFF: the host's own press switched the hand effects off (pickHands below). Kept for the next start.
+  settings.backLights = true;    // BACK LIGHTS: the moving lamps, beams, lasers, sparks and fire behind the host (js/v9/light-show.js)
   settings.rollcall = true;      // V9 ROLL CALL: the board and the "Linked" toasts on stream (the deck's SETTINGS > Gifts > Roll call; LIVE Link links codes either way)
   settings.burst07=true; settings.burst15=true; settings.gagDefault1=false; // 20-gift costume gag: ON by default (owner's choice 2026-12-18); "Gift burst" in Reactions still switches it off per host
   settings.rv31Defaults1=false;  // SHOW 3.1 "everything important already on" (2026-12-19): the one-time migration below has not run on this profile
@@ -286,7 +290,6 @@
     if (back.character !== undefined && !L.isCharacter(back.character)) delete back.character;
     if (back.maskStyle !== undefined && !L.maskStylesOffered().includes(back.maskStyle)) delete back.maskStyle;
     if (back.bg !== undefined && !L.BACKGROUNDS.includes(back.bg)) delete back.bg;
-    if (fitting) back.camMode = false;
     Object.assign(settings, back, { castWanted: {} });
     return true;
   }
@@ -333,7 +336,8 @@
   if (!L.HYPE_STYLES.includes(settings.hypeStyle)) settings.hypeStyle = 'nebula';
   if (!L.HYPE_BARS.includes(settings.hypeBar)) settings.hypeBar = 'auto';
   if (!L.faceTfOffered().includes(settings.faceTf)) settings.faceTf = L.faceTfOffered()[0]; settings.faceTfBeat = settings.faceTfBeat === true;      // V9 TRANSFORMS: an unknown or hidden one reads as the scan line
-  settings.camMode = !fitting && settings.camMode === true; settings.camAlign = L.cleanCamAlign(settings.camAlign);      // V9 camera mode: whatever was saved, made valid
+  settings.camMode = settings.camMode === true; settings.camAlign = L.cleanCamAlign(settings.camAlign);      // V9 camera mode: whatever was saved, made valid
+  settings.groupCam = settings.groupCam === true && settings.mask === true && settings.camMode; settings.groupFrom = typeof settings.groupFrom === 'string' ? settings.groupFrom : '';      // GROUP CAMERA
   settings.cdVol = Number.isFinite(settings.cdVol) ? Math.min(1, Math.max(0, settings.cdVol)) : 0.6;      // COUNTDOWN MUSIC
   settings.msl = settings.msl !== false; settings.mslVol = Number.isFinite(settings.mslVol) ? Math.min(1, Math.max(0, settings.mslVol)) : 0.8;      // V9 GIFT MISSILES
   settings.v8 = L.cleanV8(settings.v8); settings.v8Keys = L.cleanKeys(settings.v8Keys);      // V8: whatever was saved, made valid
@@ -344,7 +348,8 @@
   // on by default, puppets off): the 3D hosts' tracked-hand effects need handFx + Flow or Fire, and every launch reset both
   // to off (only Magic Auto re-armed them). On the 3.1 desk they start ON in Flow (the effect follows his tracked hands);
   // Off / Flow / Fire still switch them, for this launch.
-  if (show31) { settings.handFx = true; settings.handFxKind = 'powers'; }
+  // Jan 1: a host who switched them off himself keeps them off (settings.handsOff).
+  if (show31) { settings.handsOff = settings.handsOff === true; settings.handFx = !settings.handsOff; settings.handFxKind = 'powers'; if (settings.handsOff) handManual = true; }
   settings.handFx = settings.handFx === true && L.v9Shows('handfx');      // V9 HANDS IN THE SHOW: the hand effect between his hands, on unless he switched it off
   settings.handFxKind = settings.handFxKind === 'particle' ? 'particle' : 'powers';      // DEC 9 HANDS v2: the hand powers by default, Particle Play the fallback
   const HANDS = { card: null, testN: 0, test: null };      // DEC 9 HANDS v2: the Hands card (js/v9/hands-card.js; its map is kept in its own store) and its last Test press
@@ -420,6 +425,10 @@
     if (!settings.mask && !settings.maskSounds) m.sounds = false;   // gift sounds for the heroes' missiles: the same switch as the Mask's
     if (settings.faceTf !== L.faceTfOffered()[0]) m.faceTf = settings.faceTf;      // V9 TRANSFORMS: what a change of face plays (no field = the scan line)
     if (settings.faceTfBeat) m.faceTfBeat = true;      // ... and on the beat (no field = at once)
+    if (settings.mochisOn === false) m.mochisOn = false;      // the Mochis are off (no field = on, as before)
+    if (live.autoLook) m.autoLook = true;      // the world changed by itself (no field = the host's own pick)
+    if (window.VTShowTab?.lighter?.()) m.lightFx = true;      // LIGHTER EFFECTS is on: for every host (no field = the full look)
+    if (settings.backLights === false) m.backLights = false;      // BACK LIGHTS off (no field = on, as before)
     if (settings.rollcall === false) m.rollcall = false;  // V9 ROLL CALL switched off on the deck: no board, no "Linked" toast (no field = on, as before)
     if(show31&&m.on&&typeof window!=='undefined'){
       const layout=window.RVPerformPads?.crowdLayout?.(window);
@@ -479,7 +488,7 @@
       if (settings.maskStyle !== 'classic') m.maskStyle = settings.maskStyle;      // V9: a style on top of the Mask (no field = the classic Mask)
       if (settings.maskCam) m.maskCam = 'smart';         // V9 SMART CAMERA: the camera that cuts with the music (no field = the Mask's own camera)
       if (settings.hypeStyle !== 'nebula') m.hypeStyle = settings.hypeStyle;       // V9 HYPE: the ranks' look (no field = Aura to Nebula)
-      if (settings.camMode) { m.camMode = true; if (L.camAlignSet(settings.camAlign)) m.camAlign = L.cleanCamAlign(settings.camAlign); if (live.camShow) m.camShow = live.camShow; Object.assign(m, window.RVCameraDesk?.onAir?.()); }      // V9 CAMERA MODE (no field = the Mask as before)
+      if (settings.camMode) { m.camMode = true; if (L.camAlignSet(settings.camAlign)) m.camAlign = L.cleanCamAlign(settings.camAlign); if (live.camShow) m.camShow = live.camShow; Object.assign(m, window.RVCameraDesk?.onAir?.()); if (settings.groupCam) m.groupCam = true; }      // V9 CAMERA MODE (no field = the Mask as before)
       if (settings.eyeColor && settings.eyeColor !== 'natural' && (settings.camMode || ['static', 'spiral'].includes(settings.eyeColor))) m.eyeColor = settings.eyeColor;      // FACE CAM EYE COLOR (js/host28/face-desk.js; no field = his own eyes)
       if (settings.maskColour && !KILL.colour) { m.maskColour = settings.maskColour; if (!settings.maskColourMusic) m.maskColourMusic = false; }
       if (!KILL.v8) m.v8 = { ...settings.v8 };            // V8: the puppet show's switches (no field = the avatar page draws the V7 Mask)
@@ -527,6 +536,7 @@
       m.drawSpells=true;
       window.RVSpellDesk?.fields?.(m);
     }
+    if (m.groupCam) { const out = cast?.safe?.(m) || m; return L.isGroupCam(out) ? L.groupMessage(out) : out; }      // GROUP CAMERA: nothing that needs a face or a hand ever leaves this page
     return cast?.safe(m) || m;
   };
   // Camera and four distinct masks share the old 'mask' placement key.
@@ -580,6 +590,11 @@
     const face=!!(current&&stats.faceFound&&(!settings.mask||
       (settings.camMode?ack.cameraFx?.tracking===true:ack.faceHz>0)));
     const hands=current&&Number.isInteger(ack.trackedHands)?ack.trackedHands:0;
+    // GROUP CAMERA: nobody is scanned. What counts is that the camera picture itself is on the show.
+    if(settings.mask&&settings.camMode&&settings.groupCam){
+      const shown=ready&&['camera','phone'].includes(ack.cameraFx?.source);
+      return {ready:shown,fresh:shown||window.RVHostCheck?.groupReady?.()===true,current:shown&&age<1400&&elapsed<1400,face:false,hands:0,group:true};
+    }
     return {ready,fresh,current,face,hands};
   }
   const sendAvatar = () => {
@@ -594,7 +609,12 @@
     // powers independently. Off still lets the host wave and point.
     // The hand-effects switch silences gestures. All four actors still follow real hands.
     const fittedHands=m.on&&!m.mask&&['cat07','hatter15','ryo','melanie'].includes(m.character);
-    T()?.requestPose?.(!!fittedHands || L.wantsMaskHands?.(m)===true || m.fitHands===true || m.fitFloor===true || m.fitWrists===true || !!(m.on&&(m.fullBody||m.guestHands||m.handFx||m.mochiPickup)));
+    const group = L.isGroupCam(m), reader = T();
+    if (st.rested && !group && st.applied.startsWith('window|')) st.applied = '';      // its capture ended with the rest: set up again
+    st.rested = group;
+    reader?.rest?.(group);                                // GROUP CAMERA: the face, hand and body readers are stopped, not only ignored
+    if (group) { reader?.requestPose?.(false); send(m); return; }
+    reader?.requestPose?.(!!fittedHands || L.wantsMaskHands?.(m)===true || m.fitHands===true || m.fitFloor===true || m.fitWrists===true || !!(m.on&&(m.fullBody||m.guestHands||m.handFx||m.mochiPickup)));
     send(m);
   };
   function cueDance(cue,nonce,at) {
@@ -604,7 +624,15 @@
     catch { return false; }
   }
   const sendHands = () => send({ t: 'hands-line', on: settings.handsLine });
-  function claim() {
+  // A world that changes by itself (Run my show, Auto worlds, the venue timer) is no pick of the host: the picture is told so
+  // (js/showpack/page.js hostLook), and it then ends neither the black of the Outro nor Transform. The next press of the host takes the mark away.
+  let autoNow = false;
+  const ownPick = () => { if (!autoNow) live.autoLook = false; };
+  function byItself(fn) {
+    autoNow = live.autoLook = true;
+    try { return fn(); } finally { autoNow = false; }
+  }
+  function claim() { ownPick();
     if (panel.active) return;
     panel.active = true; panel.since = Date.now(); panel.turn++;
     window.RVTimerDesk?.control?.(true);
@@ -644,6 +672,8 @@
       let m; try { m = JSON.parse(e.data); } catch (err) { return; }
       if (!m || typeof m !== 'object') return;
       if (m.t === 'cast-session') { cast?.accept(m); return; }
+      // (only this socket hears the stage when host access is on: the board of the Outro learns here that the picture is black)
+      if (m.t === 'v9-showpack-ack' || m.t === 'avatar-hello') { window.VTShowPackBoard?.live?.hear?.(m); return; }
       if(m.t==='v8-show'||m.t==='mask-event')window.RVReviewBoard?.observe(m);
       if(m.t==='v8-show'||m.t==='mask-event')window.RVGradingDesk?.observe?.(m);   // 19 Dec: the desk's HYPE meter
       if (m.t === 'v8-hands') {
@@ -718,7 +748,7 @@
           settings.shuffle = !!a.shuffle; if (a.shuffle) settings.shuffleAmount = a.shuffle;
           if (a.mask && a.v8) settings.v8 = L.cleanV8(a.v8);
           if (EXT) EXT.adopt(a, live);                      // a sign the host hid stays hidden after a reload
-          if (a.mask) { settings.maskBg = a.maskBg; settings.maskSounds = a.maskSounds; settings.maskViz = a.maskViz; settings.maskStyle = a.maskStyle || 'classic'; settings.maskCam = a.maskCam === 'smart'; settings.camMode = a.camMode === true; if (settings.camMode) settings.eyeColor = a.eyeColor || 'natural'; if (a.camAlign) settings.camAlign = L.cleanCamAlign(a.camAlign); settings.hypeStyle = a.hypeStyle || 'nebula'; live.mode = a.maskMode; settings.maskColour = a.maskColour || ''; settings.maskColourMusic = a.maskColourMusic !== false; }
+          if (a.mask) { settings.maskBg = a.maskBg; settings.maskSounds = a.maskSounds; settings.maskViz = a.maskViz; settings.maskStyle = a.maskStyle || 'classic'; settings.maskCam = a.maskCam === 'smart'; settings.camMode = a.camMode === true; settings.groupCam = a.groupCam === true; if (settings.camMode && !settings.groupCam) settings.eyeColor = a.eyeColor || 'natural'; if (a.camAlign) settings.camAlign = L.cleanCamAlign(a.camAlign); settings.hypeStyle = a.hypeStyle || 'nebula'; live.mode = a.maskMode; settings.maskColour = a.maskColour || ''; settings.maskColourMusic = a.maskColourMusic !== false; }
           save();
         }
         render();
@@ -745,7 +775,7 @@
     }
     if (id === 'mask') { claim(); settings.mask = true; leaveFaceCam(); live.mode = 'face'; save(); touchCard(); sendAvatar(); render(); loadGifts(); return; }
     if (!L.isCharacter(id)) return;
-    claim(); settings.character = id; settings.mask = false; settings.camMode = false; save(); touchCard(); sendAvatar(); render();
+    claim(); settings.character = id; settings.mask = false; settings.camMode = false; settings.groupCam = false; save(); touchCard(); sendAvatar(); render();
   }
   // ------------------------------------------------------------------ the Mask: Visualizer / Face, background, sounds, the test buttons, the gift list
   // (V7: `picked()` = while shuffle runs, a look he chooses himself is shown at once; shuffle goes on from there)
@@ -756,7 +786,7 @@
   function setMaskStyle(s) { if (!L.maskStylesOffered().includes(s)) return; forgetCastWanted(); claim(); settings.maskStyle = s; leaveFaceCam(); if (live.mode === 'visualizer') { live.mode = 'face'; st.ackAt = st.maskAckAt = -1e9; st.maskAck = null; picked(); } save(); sendAvatar(); render(); }
   // SHOW 3.1 FACECAM FIX (12-19 playtest): camera mode is saved and survived a Mask / Mad Hatter pick, so a picked Mask stayed
   // see-through (Face Cam) and never drew or tracked his face. Picking the Mask or a Mask look = the Mask. FACE CAM turns it on again.
-  function leaveFaceCam() { if (settings.camMode) { settings.camMode = false; st.ackAt = -1e9; } }
+  function leaveFaceCam() { if (settings.camMode) { settings.camMode = settings.groupCam = false; st.ackAt = -1e9; } }
   let stylesShown = false;
   function renderMaskStyles() {
     const box = $('maskStyles'); if (!box) return;
@@ -809,7 +839,7 @@
     select.addEventListener('change', () => {
       const choice = select.value;
       if (!L.HYPE_BARS.includes(choice) || settings.hypeBar === choice) return;
-      claim(); settings.hypeBar = choice; save(); sendAvatar();
+      claim(); if (choice === 'off') settings.hypeBarWas = settings.hypeBar; settings.hypeBar = choice; save(); sendAvatar();
     });
     renderHypeBar();
   }
@@ -817,9 +847,9 @@
     const mode = settings.hypeBar;
     const configured = !!(EXT && settings.overlay.url);
     const web = configured && settings.mask && settings.overlay.on && live.overlayShow !== false;
-    const source = mode === 'external' ? 'Your OBS bar' : mode === 'auto' && web ? 'Web overlay' : 'Highlights';
-    const labels = { auto: web ? 'Auto · Web overlay' : 'Auto · Song highlights', external: 'Use my OBS bar', stage: 'Built-in highlights' };
-    const hint = (mode === 'external' ? 'The built-in bar is off. Keep your own bar visible in OBS.'
+    const source = mode === 'off' ? 'Off' : mode === 'external' ? 'Your OBS bar' : mode === 'auto' && web ? 'Web overlay' : 'Highlights';
+    const labels = { auto: web ? 'Auto · Web overlay' : 'Auto · Song highlights', external: 'Use my OBS bar', stage: 'Built-in highlights', off: 'Off' };
+    const hint = (mode === 'off' ? 'No hype bar and no flames around you.' : mode === 'external' ? 'The built-in bar is off. Keep your own bar visible in OBS.'
       : mode === 'stage' ? 'Hype pops up at key moments, then fades. Check that your web overlay has no bar of its own.'
       : web ? 'Auto leaves room for your web overlay. If the page has no bar, choose Built-in highlights.'
       : 'Hype appears at key moments and fades between them. If OBS has its own bar, choose Use my OBS bar.')
@@ -869,7 +899,26 @@
   // One switch: the Mask's face and background fade away, his real camera shows, and gifts / taps / chat / missiles land on
   // Align temporarily displays registration marks on stream. The move,
   // size and flip buttons show the marks again and save the placement.
-  function setCamMode(on) { claim(); if(settings.camMode!==!!on)st.ackAt=-1e9; settings.camMode = !!on; save(); sendAvatar(); render(); }
+  function setCamMode(on) { claim(); if(settings.camMode!==!!on||settings.groupCam)st.ackAt=-1e9; settings.camMode = !!on; settings.groupCam = false; save(); sendAvatar(); render(); }
+  // GROUP CAMERA: two or more people in one picture. The camera is shown as it is, the whole show stays on top, and nobody is
+  // scanned (the tracker rests). The same press again goes back to what was there before it.
+  const groupOn = () => settings.mask && settings.camMode && settings.groupCam;
+  function setGroupCam(on) {
+    on = !!on; if (groupOn() === on) return true;
+    if (on) {
+      settings.groupFrom = settings.mask ? (settings.camMode ? 'camera' : 'mask:' + settings.maskStyle) : settings.character;
+      // A host's own mask waits for its website permission. Nobody in Group camera wears it, so a late answer must never take the two of them off the show.
+      if (window.RVCast?.ids?.includes(settings.maskStyle)) settings.maskStyle = 'classic';
+      clearHostRest(); forgetCastWanted(); st.castFallback = false; claim();
+      settings.mask = settings.camMode = settings.groupCam = true; live.mode = 'face';
+      st.ackAt = st.heroAckAt = st.maskAckAt = -1e9; st.heroAck = st.maskAck = null;
+      save(); touchCard(); sendAvatar(); render(); loadGifts();
+      return true;
+    }
+    const from = settings.groupFrom; settings.groupFrom = '';
+    if (L.isCharacter(from)) setCharacter(from); else { setCamMode(!from.startsWith('mask')); if (from.startsWith('mask:')) setMaskStyle(from.slice(5)); }
+    return true;
+  }
   function camAlignDo(what) {
     const a = L.cleanCamAlign(settings.camAlign), step = 0.005;
     if (what === 'left') a.dx -= step; else if (what === 'right') a.dx += step; else if (what === 'up') a.dy -= step; else if (what === 'down') a.dy += step;
@@ -880,7 +929,7 @@
   }
   function renderCam() {
     const sw = $('camMode'); if (!sw) return;
-    sw.classList.toggle('sel', !!settings.camMode); $('camAlign').hidden = !settings.camMode;
+    sw.classList.toggle('sel', !!settings.camMode && !settings.groupCam); $('camAlign').hidden = !settings.camMode || settings.groupCam;
     const fl = document.querySelector('#camAlignRow [data-cam="flip"]'); if (fl) fl.classList.toggle('sel', !!(settings.camAlign && settings.camAlign.flip));
   }
   if ($('camMode')) {
@@ -1023,13 +1072,15 @@
     render();
   }
   /** the raw results of the two calm seconds ("Read my resting face") -> the Mask's resting face, kept by the server */
+  /** the scan of the person who hosts now: when it was made, 0 = none yet (js/host28/host-scans.js) */
+  const faceStamp = () => { const m = st.srv?.mask, n = window.VTShowTab?.hostSlot?.() || 1; return m?.faces ? m.faces.own?.[n] || m.faces.shared || 0 : m?.rest || 0; };
   async function onMaskRest(m) {
     try {
       const Core = window.VTMaskCore;
       if (!Core || !W || !m || !Array.isArray(m.frames)) return;
       // two seconds the tracker did not accept (a smile, a word) never replace a resting face the Mask already has; with
       // none yet, the calmest moments of them are still far better than none (the mask picks them itself)
-      if (m.ok === false && st.srv && st.srv.mask && st.srv.mask.rest) return;
+      if (m.ok === false && faceStamp()) return;
       const frames = m.frames.map((b) => W.unpackFace(b)).filter((f) => f && f.lm && f.mat);
       if (frames.length < 12) return;
       const slot=window.VTShowTab?.hostSlot?.()||1, request=m.guidedId||0;
@@ -1038,10 +1089,12 @@
       const needsFit=!settings.mask&&['cat07','hatter15'].includes(settings.character);
       if(needsFit&&request&&!nativeFit)return;
       const neutral = Core.calibrate(frames, W.BS_NAMES, { width: m.w || frames[0].w, height: m.h || frames[0].h });
-      const r = await post('mask-rest', { nativeFit, neutral: { ...neutral, lm: Array.from(neutral.lm, (v) => Math.round(v * 1e5) / 1e5) } });
-      if (r?.ok && (window.VTShowTab?.hostSlot?.()||1)===slot && request===(st.restRequest||0)) {
+      const same = () => (window.VTShowTab?.hostSlot?.() || 1) === slot && request === (st.restRequest || 0);
+      const r = await post('mask-rest', { host: slot, nativeFit, neutral: { ...neutral, lm: Array.from(neutral.lm, (v) => Math.round(v * 1e5) / 1e5) } });
+      if (!r?.ok && same()) { st.restSaved = 'failed'; renderFace(); return; }      // nothing may say saved before the computer has said yes
+      if (r?.ok && same()) {
         st.restSaved = m.ok === false ? 'calmest' : !needsFit || (!!nativeFit && r.hostFitted===true);
-        if (st.srv?.mask) st.srv.mask.rest = r.rev;
+        if (st.srv?.mask) { st.srv.mask.rest = r.rev; if (r.faces) st.srv.mask.faces = r.faces; }
         sendAvatar(); render();
       }
     } catch (e) { /* the Mask keeps the resting face it had */ }
@@ -1144,6 +1197,7 @@
   async function applyCapture() {
     const srv = st.srv, t = T(), ts = tstate();
     if (!srv || !t || !ready(ts) || st.recovering) return;
+    t.person?.(window.VTShowTab?.hostSlot?.() || 1);      // each person on this computer has their own face calibration
     if (window.RVCameraDesk?.holds?.()) { if (st.applied !== 'camera|') { st.applied = 'camera|'; t.desktopCamera?.(false); } return; }      // a camera of this PC: js/host28/camera-desk.js feeds the tracker
     const usable = srv.obs === 'ok' && srv.camera && (!fitting ||
       (srv.delivery?.privatePreview && srv.delivery.sceneReady && !srv.delivery.phoneOnly));
@@ -1246,7 +1300,7 @@
   }
   function watchPicture() {
     const ts = tstate(), now = performance.now();
-    if (!ts || !ready(ts) || st.recovering || !st.applied.startsWith('window|')) { st.badSince = 0; return; }
+    if (!ts || !ready(ts) || st.recovering || groupOn() || !st.applied.startsWith('window|')) { st.badSince = 0; return; }
     const pose=ts.stats?.lowerBody;
     const bad = ts.status === 'NOT STARTED' || ts.status === 'NO FRAMES' ||
       (pose?.paired && !pose.desktop) || (pose?.requested && !ts.capturing);
@@ -1269,7 +1323,7 @@
   function renderFace() {
     const ts = tstate(), c = ts && ts.capture, el = $('faceText');
     $('faceBarWrap').hidden = !(c && c.state === 'collecting');
-    const maskNeedsRest = settings.mask && st.srv && st.srv.mask && !st.srv.mask.rest;
+    const maskNeedsRest = settings.mask && st.srv && st.srv.mask && !faceStamp();
     if (!c || !st.faceAsked || c.state === 'idle') { el.textContent = maskNeedsRest ? MASK.restIdle : FACE.idle; el.className = ''; return; }
     if (c.state === 'collecting') {
       $('faceBar').style.width = Math.round((c.progress || 0) * 100) + '%';
@@ -1422,6 +1476,12 @@
       if (!d?.privatePreview) return ['bad', SAY.stopped];
       if (!d.sceneReady) return ['wait', srv.cameraWhy==='ask' ? SAY.pickCamera :
         'Choose a camera in Setup, use the one in your OBS scene, or connect RV Tracker in LIVE Link.'];
+      if (groupOn()) {
+        if (!window.RVHostCheck?.groupReady?.()) return ['wait', 'Group camera needs a camera of this PC, or your phone. Pick it under Your camera in Setup.'];
+        if (!live.on) return ['good', 'Group camera ready. Turn on the private picture to see it.'];
+        if (!d.pictureReady) return ['wait', 'Waiting for the private picture. If it is closed, reopen it in LIVE Link.'];
+        return ['good', (show31 ? 'Show 3.1 · ' : 'Private fitting · ')+'Group camera · '+(srv.privatePicture?.linked?'Check the OBS picture':'Audio off')];
+      }
       if (t?.status === 'TRACKER ERROR') return ['bad', SAY.readerFailed];
       if (!ready(t)) return ['wait', SAY.loading];
       if (!(window.RVHostCheck?.canAnimate?.()??window.RVHostCheck?.tracking())) return ['wait', d.phoneOnly && !d.direct ? 'Look at your phone camera.' : 'Keep your face in view.'];
@@ -1810,7 +1870,7 @@
   const MAGIC = { faceMovesOff: false };
   function magicArm(byHand) {
     if (byHand && !automaticHands()) return;
-    if (window.RVMagicAuto?.on !== true || !L.v9Shows('handfx')) return;
+    if (window.RVMagicAuto?.on !== true || !L.v9Shows('handfx') || (!byHand && settings.handsOff === true)) return;
     if (handMode === 'off' || !settings.handFx) { settings.handFxKind = 'powers'; settings.handFx = true; customHands = false; handMode = 'fire'; }
     if (byHand) { save(); sendAvatar(); render(); }
   }
@@ -1882,6 +1942,21 @@
     if (back !== 'off' && !settings.handFx) chooseHandMode(back, true);
     else sendAvatar(); // pickup resumes independently even when the user chose Off
   }
+  /** the hand magic of the person who hosts now, also while setup holds it or it waits for a face */
+  function wantedHands() {
+    if (deferredHands && sameOwner(deferredHands.owner)) return deferredHands.mode;
+    return handHeld !== null ? resumeHands() : settings.handFx ? (customHands ? 'custom' : handMode) : 'off';
+  }
+  /** hand effects Off belongs to the person who pressed it: kept for the one who leaves, given back to the one who comes (after hostHands) */
+  function hostOff(from, to, was) {
+    settings.handsOffOf = { ...settings.handsOffOf, [from]: was === true };
+    settings.handsOff = settings.handsOffOf[to] === true; save();
+  }
+  /** somebody else hosts now: their own magic. While a scan or setup is open it waits, like everybody's. */
+  function hostHands(mode) {
+    chooseHandMode(mode === 'off' || handsSetupOpen() ? 'off' : mode);
+    if (mode !== 'off' && handsSetupOpen()) { handHeld = mode; heldHost = handOwner(); handHeldAt = Date.now(); }
+  }
   function handOwner() {
     return JSON.stringify([window.__vt?.st?.srv?.lookScope || '', window.VTShowTab?.hostSlot?.() || 1]);
   }
@@ -1899,6 +1974,7 @@
   function drawingOff() {
     const on = () => chooseHandMode('flow');
     if (!window.__vt?.live?.on) return { why: 'Drawing starts with your portrait. Turn it on first.', key: '', fix() {} };
+    if (settings.camMode && settings.groupCam) return { why: 'Group camera does not read hands.', key: '', fix() {} };
     if (handsSetupOpen()) return { why: 'Drawing waits until calibration is closed.', key: '', fix() {} };
     if (deferredHands) return { why: 'Drawing waits for a steady face and turns on by itself.', key: 'Turn on now', fix() { chooseHandMode(deferredHands?.mode || 'flow'); } };
     if (handHeld !== null) return { why: 'Drawing is still held by setup.', key: 'Turn on now', fix() { chooseHandMode(['flow', 'fire', 'space'].includes(handHeld) ? handHeld : 'flow'); } };
@@ -1934,18 +2010,39 @@
     HANDS.test = null;
     handFxSet(handMode !== 'off', automatic);
   }
+  /** WHAT IS ON MY SHOW: the parts that had no plain switch of their own. false = not one of these. */
+  function showPart(id, on) {
+    if (!['hype', 'mochis', 'names', 'cannon'].includes(id)) return false;
+    claim();
+    if (id === 'hype') {
+      if (on && settings.hypeBar === 'off') settings.hypeBar = settings.hypeBarWas !== 'off' && L.HYPE_BARS.includes(settings.hypeBarWas) ? settings.hypeBarWas : 'auto';
+      else if (!on && settings.hypeBar !== 'off') { settings.hypeBarWas = settings.hypeBar; settings.hypeBar = 'off'; }
+    } else if (id === 'mochis') settings.mochisOn = on === true;
+    else if (id === 'names') settings.rollcall = on === true;
+    else settings.msl = on === true;
+    save(); sendAvatar(); render();
+    if (id === 'cannon') { mslSend(); renderMsl(); }
+    return true;
+  }
+  /** The host's own press on a hand effect key. Off is kept for the next start; setup, calibration, a host switch and a
+   *  practice run use chooseHandMode('off') and only pause it. */
+  function pickHands(mode) {
+    chooseHandMode(mode);
+    settings.handsOff = handMode === 'off' && mode === 'off'; save();
+  }
   function handFxSet(on, automatic = false) {
     if (!L.v9Shows('handfx') || (on && handsSetupOpen())) return;
     if (!automatic) { deferredHands=null; handHeld = null; handManual = true; }
     if (!automatic) claim();
     settings.handFx = !!on;
+    if (on && !automatic) settings.handsOff = false;
     if (!on) { handMode = 'off'; customHands = false; HANDS.test = null; }
     else if (handMode === 'off') handMode = 'flow';
     if (handHeld === null) save();
     sendAvatar(); renderGalaxy();
   }
   function wireGalaxy() {
-    $('handFx').addEventListener('click', () => { handHeld = null; handFxSet(!settings.handFx); $('handFx').blur(); });
+    $('handFx').addEventListener('click', () => { pickHands(settings.handFx ? 'off' : 'flow'); $('handFx').blur(); });
     for (const b of $('handFxKind').children) b.addEventListener('click', () => { claim(); settings.handFxKind = b.dataset.kind === 'particle' ? 'particle' : 'powers'; save(); sendAvatar(); renderGalaxy(); b.blur(); });      // DEC 9 HANDS v2
     if (window.VTHandsCard && $('handsCard')) { let ready = false; HANDS.card = window.VTHandsCard.mount($('handsCard'), { send: (msg) => { if (typeof msg.test === 'string') HANDS.test = { action: msg.test, n: ++HANDS.testN }; if (ready) { claim(); sendAvatar(); } } }); ready = true; }      // DEC 9 HANDS v2: the Hands card
     $('gxOn').addEventListener('click', () => { galaxySet({ on: !settings.galaxy.on }); $('gxOn').blur(); });
@@ -2323,7 +2420,7 @@
   {
     const H = window.VTDeckHooks = window.VTDeckHooks || {};
     if (L.v9Shows('galaxy')) H.galaxy = { press: () => { if (!settings.mask || !live.on) return; if (!settings.galaxy.on) galaxySet({ on: true }); galaxyTap('galaxy'); }, out: () => { const k = gxAck(); return k && k.form && k.form !== 'none' ? (k.leaving || k.phase === 'out' ? 'leaving' : 'out') : ''; }, why: () => (!settings.mask ? '' : !live.on ? GXT.off : !gxAck() ? GXT.wait : '') };
-    if (L.v9Shows('handfx')) H.handFx = { get: () => settings.handFx === true, set: (on) => handFxSet(on) };
+    if (L.v9Shows('handfx')) H.handFx = { get: () => settings.handFx === true, set: (on) => pickHands(on ? 'flow' : 'off') };
   }
   // V9 SHOW SIGN + LIVE OVERLAY: the cards get this page's settings, its send and its news (S and H never while a puppet-show key is being changed; a puppet-show key on S or H wins)
   if (EXT) EXT.mount({ settings, live, st, save, sendAvatar, claim, keyBusy: () => !!v8.keyWait, puppetKey: (code) => (!KILL.v8 && settings.v8 && settings.v8.on ? L.keyAction(settings.v8Keys, code) : '') });
@@ -2344,6 +2441,8 @@
   function smartCamKeyTaken() { return !KILL.v8 && settings.v8 && settings.v8.on ? L.keyAction(settings.v8Keys, 'KeyK') : ''; }
   function smartCamKeyName(a) { return a === 'fight' ? 'Boss fight' : a === 'vote' ? 'Start a vote' : (window.VTShow && window.VTShow.MOVE_LABEL && window.VTShow.MOVE_LABEL[a]) || a; }
   const setSmartCam = (v) => { if (!L.v9Shows('smartcam')) return; claim(); settings.maskCam = !!v; save(); sendAvatar(); render(); };
+  /** BACK LIGHTS: the one setter behind every "Back lights" switch of the desk */
+  const setBackLights = (v) => { claim(); settings.backLights = v !== false; save(); sendAvatar(); render(); };
   $('smartCam').addEventListener('click', () => { setSmartCam(!settings.maskCam); $('smartCam').blur(); });
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyK' || e.ctrlKey || e.altKey || e.metaKey || e.repeat || !settings.mask || v8.keyWait) return;
@@ -2385,16 +2484,21 @@
     if (fresh) { st.srv = fresh; st.removeNote = REMOVE.done; } else st.removeNote = REMOVE.failed;
     render();
   });
-  // Space = ON / OFF while this window is in front
+  // Space = ON / OFF while this window is in front, also right after a mouse click: it is the quick way off screen.
+  // Only a button reached with the Tab key keeps Space for itself.
+  let walked = false;
+  window.addEventListener('pointerdown', () => { walked = false; }, true);
+  window.addEventListener('keydown', (e) => { if (e.code === 'Tab') walked = true; }, true);
+  const ownSpace = (e) => walked && !!e.target?.closest?.('button,summary');
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.target?.closest?.('#rvStreamTimer,#rvColors')) return;
+    if (e.code !== 'Space' || ownSpace(e) || e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.target?.closest?.('#rvStreamTimer,#rvColors')) return;
     const tag = e.target && e.target.tagName;
     if (tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type !== 'range')) return;
     e.preventDefault();
     setOn(!live.on);
     if (document.activeElement && document.activeElement.blur && tag !== 'BODY') document.activeElement.blur();
   });
-  window.addEventListener('keyup', (e) => { if (e.code === 'Space' && !e.target?.closest?.('#rvStreamTimer,#rvColors') && !(e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range')) e.preventDefault(); });
+  window.addEventListener('keyup', (e) => { if (e.code === 'Space' && !ownSpace(e) && !e.target?.closest?.('#rvStreamTimer,#rvColors') && !(e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range')) e.preventDefault(); });
   // closing the window: the avatar goes off at once (the server also notices by itself within 3 s)
   window.addEventListener('pagehide', () => { if (st.reloading || !panel.active) return; try { navigator.sendBeacon('/api/vt/bye', new Blob(['{}'], { type: 'text/plain' })); } catch (e) { /* the server notices anyway */ } });
   if (fitting) {
@@ -2428,8 +2532,8 @@
   requestAnimationFrame(drawStage);
   setInterval(() => { if (shuffleOn() && live.on) render(); }, 1000);   // while shuffle runs the buttons follow what shows
   loadGifts();
-  window.__vt = { setHostWorld, setLeanAssist, setMirror, cueDance, cancelGuided:()=>T()?.cancelGuided?.(), automaticHands, followHands, resumeHands, deferHands, drawingOff, handsPending:()=>!!deferredHands, chooseHandMode, handsHold, handMode: () => settings.handFx ? (customHands ? "custom" : handMode) : "off", v8, v8Down, v8Up, v8Fight, v8Vote, v8Set, v8Ack, settings, live, st, panel, SAY, NOTE, FACE, REMOVE, SOUND, MODE, MASK, setMode, setMaskBg, setMaskViz, setGiftSounds, tryEffect, saveGifts, giftRows, onMaskRest, setOn, setCharacter, setBg, readFace, setPlace, resetPlace, setMaskColour, setColourMusic, setShuffle, shown, placeNow, who, atCard, touchCard, KILL, PLACE, COLOUR, SHUFFLE, sentence: () => sentence()[1], cls: () => sentence()[0], notes, tracker: tstate,
+  window.__vt = { byItself, hostOff, pickHands, showPart, setHostWorld, setLeanAssist, setMirror, cueDance, cancelGuided:()=>T()?.cancelGuided?.(), automaticHands, followHands, resumeHands, wantedHands, hostHands, deferHands, drawingOff, handsPending:()=>!!deferredHands, chooseHandMode, handsHold, handMode: () => groupOn() ? "off" : settings.handFx ? (customHands ? "custom" : handMode) : "off", v8, v8Down, v8Up, v8Fight, v8Vote, v8Set, v8Ack, settings, live, st, panel, SAY, NOTE, FACE, REMOVE, SOUND, MODE, MASK, setMode, setMaskBg, setMaskViz, setGiftSounds, tryEffect, saveGifts, giftRows, onMaskRest, setOn, setCharacter, setBg, readFace, setPlace, resetPlace, setMaskColour, setColourMusic, setShuffle, shown, placeNow, who, atCard, touchCard, KILL, PLACE, COLOUR, SHUFFLE, sentence: () => sentence()[1], cls: () => sentence()[0], notes, tracker: tstate,
     // V9 CONTROL DECK (js/v9-deck.js): the window's own functions, so the deck sends exactly what this window sends
     bindHypeBar, deskTracking, handsShown, handDrops,
-    v8Eat, v8Cmd, hostReq, rollcallAck, themeCmd, showAck, showCmd, setMaskStyle, setHypeStyle, setCamMode, camAlignDo, setSmartCam, smartCamKeyTaken, claim, sendAvatar, save, render, renderV8, startMic, stopMic };
+    v8Eat, v8Cmd, hostReq, rollcallAck, themeCmd, showAck, showCmd, setMaskStyle, setHypeStyle, setCamMode, setGroupCam, camAlignDo, setSmartCam, setBackLights, smartCamKeyTaken, claim, sendAvatar, save, render, renderV8, startMic, stopMic };
 })();

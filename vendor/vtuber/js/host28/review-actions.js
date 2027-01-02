@@ -41,7 +41,7 @@ window.RVReviewActions=(function(){
   const rollcall=async()=>{
     if(preview())return sample;
     const key=document.getElementById('dkRollcall');
-    if(!key||key.disabled)return {ok:false,note:'Roll call is not ready yet. Check the LIVE Link pairing.'};
+    if(!key||key.disabled)return {ok:false,note:window.__vt?.settings?.rollcall===false?'Names and roll call are off. Turn them on under Setup, What is on my show.':'Roll call is not ready yet. Check the LIVE Link pairing.'};
     key.click();
     return {ok:true,note:'Roll call requested from LIVE Link.'};
   };

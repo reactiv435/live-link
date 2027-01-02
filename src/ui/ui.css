@@ -70,6 +70,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .error { color: #ffb3bd; margin: 0; font-size: 13px; }
 
 /* settings drawer */
+.aihelp { flex: none; border: 1px solid rgba(245,197,66,.35); border-radius: 14px; background: linear-gradient(160deg, rgba(245,197,66,.09), rgba(224,38,63,.05)); padding: 14px 16px 16px; margin-bottom: 6px; }
+.aihelp h3 { margin: 0 0 4px; font-size: 14.5px; }
+.aihelp p { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
+.aihelp div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.aihelp button { min-height: 46px; padding: 6px 10px; font-size: 13px; line-height: 1.25; }
 .drawer { position: absolute; inset: 0; background: rgba(10,10,10,.97); padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 4px; z-index: 5; overflow-y: auto; }
 .drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .drawer-head h2 { margin: 0; font-size: 18px; }

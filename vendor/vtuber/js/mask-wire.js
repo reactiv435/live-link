@@ -335,6 +335,7 @@
     if(GRADES.includes(m.word))v.word=m.word;
     if(m.kind==='gold'&&m.replay===true)v.replay=true;
     if(m.forSong===true&&['pass','award','gold'].includes(m.kind))v.forSong=true;
+    if(['pass','award'].includes(m.kind)&&typeof m.instead==='string'&&/^[a-f0-9]{32}$/.test(m.instead)&&m.instead!==m.id)v.instead=m.instead;
     if((m.kind==='arrive'||m.kind==='placed')&&['song','film','video'].includes(m.media))v.media=m.media;
     if(m.kind==='boost')v.tier=['moment','next','serious','production','tip','spark'].includes(m.tier)?m.tier:'boost';
     for(const k of ['badgeImage','face','cover']){

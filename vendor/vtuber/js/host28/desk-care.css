@@ -61,7 +61,8 @@
 #rdLive .mx-care .mx-help{flex:1 0 auto;display:grid;grid-template-columns:minmax(17.6em,.73fr) minmax(0,1.42fr);gap:var(--gap)}
 #rdLive .mx-care .mx-problems{gap:.48em}
 #rdLive .mx-care .mx-problems h2{padding-bottom:.37em}
-#rdLive .mx-care .mx-problems button{justify-content:flex-start;text-align:left;gap:.88em;flex:1 0 auto;min-height:2.76em}
+/* Nine faults share the height there is. At 1536 by 864 the old fixed height pushed Safe mode under the footer. */
+#rdLive .mx-care .mx-problems button{justify-content:flex-start;text-align:left;gap:.88em;flex:0 0 auto;min-height:clamp(2.3em,4.1vh,3.2em);padding-block:.3em}
 #rdLive .mx-care .mx-problems button:not([aria-pressed=true]){background:#1d1f29;border-color:#313341;box-shadow:none}
 #rdLive .mx-care .mx-problems button svg{color:#c2c6d8}
 #rdLive .mx-care .mx-problems button[aria-pressed=true]{box-shadow:inset 3px 0 var(--red)}
@@ -199,12 +200,15 @@
 #rdLive .rd-main #rdSoundOn small{display:none}
 #rdLive .rd-main #rdSoundOn[data-on=true]{color:#a1f8e7;border-color:#439b8c;background:linear-gradient(#153934,#112524)}
 #rdLive .rd-main #rdSoundOn:hover{filter:brightness(1.18)}
+/* Off, "Sound on" read like a lamp that is already lit. The key now says what a press does: "Turn sound on". */
+#rdLive #rdSoundOn b{display:inline-block}
+#rdLive #rdSoundOn[data-on=false]:not([data-busy=true]) b{text-transform:lowercase}
+#rdLive #rdSoundOn[data-on=false]:not([data-busy=true]) b::before{content:"Turn "}
+#rdLive #rdSoundOn[data-on=false]:not([data-busy=true]) b::first-letter{text-transform:uppercase}
+/* Dec 31: the header holds still. The wordmark used to leave only on the pages that carry the sound key, which slid every
+   page key 90 px under the mouse. Now one rule for all pages: below this width the atom stands alone. */
 @media(max-width:1460px){
- #rdLive .rd-main:has(>#rdSoundOn) .rd-word div{display:none}
- #rdLive .rd-main:has(>#rdSoundOn) [data-do=mirror] span{display:none}
-}
-@media(max-width:1280px){
- #rdLive .rd-main:has(>#rdSoundOn) [data-do=advanced] span{display:none}
+ #rdLive .rd-main .rd-word div{display:none}
 }
 
 #rdLive .mx-care .mx-switches button{min-height:36px}

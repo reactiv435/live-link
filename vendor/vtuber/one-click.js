@@ -37,7 +37,8 @@ const obsControl = require('./obs-control.js');
 const win = require('./win-windows.js');
 const Wire = require('./js/mask-wire.js');
 const HostRest = require('./js/host28/rest.js');
-const { VENUES, wantsMaskHands } = require('./js/logic.js');
+const HostScans = require('./js/host28/host-scans.js');
+const { VENUES, wantsMaskHands, isGroupCam } = require('./js/logic.js');
 const { createSound } = require('./sound.js');
 const { createPracticeSong } = require('./practice-song.js');
 
@@ -45,6 +46,7 @@ const ROOT = __dirname;
 const PAGE_TITLE = 'VTuber';
 const GENERIC_NEEDLE = 'Projector - Source:';        // how OBS 32 (English) starts the title of a source's window
 const PAGE_GONE_MS = 2000;                            // no sign of the page for this long = the avatar goes off in OBS
+const DESK_GONE_MS = 30000;                           // Show 3.1: a desk that is only frozen (a first look loading on a busy PC) never costs the picture; closing it says so itself
 const SHOT_REQUESTS = new Set(['GetVersion', 'GetInputList', 'GetSourceScreenshot', 'GetCurrentProgramScene', 'GetSceneItemId', 'GetSceneItemTransform']);
 const AVATAR_SENDS = new Set(['avatar-ack', 'avatar-hello', 'v9-showpack-ack', 'camera-menu']);   // all an avatar page in OBS may say on the relay
 // V9 ROLL CALL: what the VTuber window may ask of LIVE Link (the parent), by name. { t: 'host-req', req } on the relay
@@ -306,7 +308,7 @@ async function startOneClick(opts = {}) {
   // alone. The portrait may read approved assets but cannot act as Show.
   function privateFaceCam() {
     return !!(privatePreview && S.on && !S.stopping && S.lastAvatar?.on && S.lastAvatar?.mask &&
-      S.lastAvatar?.camMode && S.setup === 'launched' && (Date.now() - S.pageSeenAt < 4500 || Date.now() < S.restartUntil));   // restartUntil: a desk that crashed is on its way back
+      S.lastAvatar?.camMode && S.setup === 'launched' && (Date.now() - S.pageSeenAt < DESK_GONE_MS || Date.now() < S.restartUntil));   // restartUntil: a desk that crashed is on its way back
   }
   function privateAccess(req, socket) {
     const h = req.headers, url = req.url || '', [route, query] = url.split('?');
@@ -329,7 +331,7 @@ async function startOneClick(opts = {}) {
       url === '/tracking/tracker.html?embed=1' && (!h['sec-fetch-dest'] || h['sec-fetch-dest'] === 'iframe');
     // Never seed this fitting from an owner-specific checkout calibration.
     const decoded = decodeURIComponent(route);
-    if (/\.html(?:[. \/\\:]|$)|(?:calib-owner|calib-saved|mask-rest)\.json/i.test(decoded)) return false;
+    if (/\.html(?:[. \/\\:]|$)|(?:calib-owner|calib-saved|mask-rest[^/\\]*)\.json/i.test(decoded)) return false;
     if (board) return true;
     if (url === '/api/vt/phone?portrait=1') return req.method==='GET' && privateFaceCam();
     return ['GET','HEAD'].includes(req.method) && (!route.startsWith('/api/') ||
@@ -410,6 +412,18 @@ async function startOneClick(opts = {}) {
     return { rows: Wire.cleanGiftRows([{ upTo: 9, effect: 'chip' }, { upTo: 199, effect: 'barrage' }, { upTo: 999, effect: 'grow' }, { effect: 'shatter' }]), mine: false };
   }
   S.giftsRev = stampOf(giftsOwner) || 1; S.restRev = stampOf(restFile);
+  // Everybody's own scan is in a second file: an older LIVE Link writes the first one whole (js/host28/host-scans.js).
+  const restPeople = restFile.replace(/(?:\.json)?$/i, '-people.json');
+  const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+  const readRest = () => HostScans.join(readJson(restFile), readJson(restPeople));
+  const facesOf = (rest) => ({ ...HostScans.stamps(rest, S.restRev), old: HostScans.guessed(rest) });
+  // A file that cannot be read is copied aside before it is written over: it may still be somebody's only scan.
+  const keepDamaged = (file, good) => {
+    let text; try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+    let n = null; try { n = JSON.parse(text); } catch { /* damaged */ }
+    if (!good(n)) fs.copyFileSync(file, file.replace(/(?:\.json)?$/i, '.damaged-' + stampOf(file) + '.json'));
+  };
+  S.faces = facesOf(readRest());      // whose face scans this computer has (times only)
   const link = new ObsLink({ url: obsUrl || undefined, configFile: obsConfig || undefined });
   const OBS_31 = {scene:'LIVE Link · Show 3.1', input:'LIVE Link · Picture 3.1', window:'Show 3.1 · Picture:Chrome_WidgetWin_1:electron.exe'};
   const sceneNames = show31 ? [OBS_31.scene, OBS_31.input] : ['LIVE Link · Private 2.9', 'LIVE Link · Picture 2.9'];
@@ -759,6 +773,8 @@ async function startOneClick(opts = {}) {
   async function applyOn(on) {
     if (on && S.on) return;
     if (privatePreview) {
+      // A busy PC can miss a beat of the chosen camera just as the host presses Start. It gets a few seconds; no camera at all is refused at once.
+      for (const end = Date.now() + 8000; on && S.pageSeenAt && !S.stopping && !probing && S.lastAvatar?.on && deskCamera.near?.() && !outputState().sceneReady && Date.now() < end;) await sleep(150);
       if (on && (!S.pageSeenAt || S.stopping || probing || !outputState().sceneReady)) return declineStart();
       pictureAt = 0; S.on = !!on;
       return;
@@ -822,7 +838,7 @@ async function startOneClick(opts = {}) {
   function sceneIssue(){
     if(!privateScene||S.stopping||!S.pageSeenAt||Date.now()-S.pageSeenAt>=4500||
       S.setup!=='launched'||!S.on||!S.lastAvatar?.on)return 'launch';
-    if(!S.tracking)return 'tracking';
+    if(!S.tracking&&!(S.lastAvatar?.groupCam===true&&privateFaceCam()))return 'tracking';      // GROUP CAMERA: nobody is scanned, its camera is checked below
     if(!pictureAt||!privateFrameAt||privateFrameAt>Date.now()||Date.now()-privateFrameAt>=2600)return privateFaceCam()?S.lastAvatar.deskCam?'camera':'phone':'picture';
     if(privateFaceCam()&&S.lastAvatar?.deskCam){if(!deskCamera.live())return 'camera';}
     else if(privateFaceCam()){
@@ -1461,7 +1477,7 @@ async function startOneClick(opts = {}) {
       // none: wait (no camera yet, or the page's Chrome is about to restart with the window's real name)
       // the Mask: where its music comes from ('pc' | 'obs' | 'voice' | 'none'), the stamps of its gift list and of the
       // saved resting face (the page passes them on; a change = the avatar page reads the file again), LIVE Link seen
-      mask: { sound: sound.state(), gifts: S.giftsRev, rest: S.restRev, liveLink: !!S.eventsSeenAt && Date.now() - S.eventsSeenAt < 120000 },
+      mask: { sound: sound.state(), gifts: S.giftsRev, rest: S.restRev, faces: S.faces, liveLink: !!S.eventsSeenAt && Date.now() - S.eventsSeenAt < 120000 },
       capture: {
         mode: p === 'failed' || p === 'gone' || p === 'skipped' || shotsOnly() || (p === 'open' && S.noChild && !embedded) ? 'shots' : windowReady() ? 'window' : 'none',
         title: S.projector.title, hwnd: S.projector.hwnd,
@@ -1564,14 +1580,9 @@ async function startOneClick(opts = {}) {
         obsControl.listScenes(link).then((r) => send(200, { ...base, ...r }), () => send(200, { ...base, obs: link.state === 'ok' ? 'busy' : link.state }));
       }
       else if (what === 'mask-rest') {
-        let n = null;
-        try { n = JSON.parse(fs.readFileSync(restFile, 'utf8')); } catch { n = null; }
-        if (new URLSearchParams(query).get('native') === '1') {
-          send(200, HostRest.merge(n?.nativeRest, null));
-        } else {
-          if (n && typeof n === 'object') delete n.nativeRest;
-          send(200, n && typeof n === 'object' && Array.isArray(n.lm) ? n : null);
-        }
+        const n = readRest(), ask = new URLSearchParams(query);
+        if (ask.get('native') === '1') send(200, HostRest.merge(n?.nativeRest, null));
+        else send(200, HostScans.pick(n, Number(ask.get('host'))));      // one person's face; without a name the newest, as before
       } else send(404, { error: 'unknown' });
       return true;
     }
@@ -1697,17 +1708,20 @@ async function startOneClick(opts = {}) {
           const n = body && body.neutral;
           if (!n || typeof n !== 'object' || !Array.isArray(n.lm) || n.lm.length !== 1434 || !n.lm.every((v) => typeof v === 'number' && Number.isFinite(v))) { send(400, { error: 'not a resting face' }); return; }
           // Preserve other hosts and the inactive camera across classical Mask captures.
-          let prior = null;
-          try { prior = JSON.parse(fs.readFileSync(restFile, 'utf8')); }
-          catch (e) { if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; }
-          const incoming = HostRest.merge(null, body.nativeFit);
-          n.nativeRest = HostRest.merge(prior?.nativeRest, body.nativeFit);
           fs.mkdirSync(path.dirname(restFile), { recursive: true });
-          fs.writeFileSync(restFile + '.tmp', JSON.stringify(n)); fs.renameSync(restFile + '.tmp', restFile);
+          keepDamaged(restFile, HostScans.face); keepDamaged(restPeople, HostScans.list);
+          const prior = readRest();
+          const incoming = HostRest.merge(null, body.nativeFit);
+          const host = [1, 2, 3].includes(body.host) ? body.host : Number(Object.keys(incoming)[0]?.[0]) || 0;
+          const kept = HostScans.save(prior, stampOf(restFile), n, host, Date.now());      // everybody else keeps their own face
+          kept.nativeRest = HostRest.merge(prior?.nativeRest, body.nativeFit);
+          const two = HostScans.split(kept);
+          for (const [file, data] of [[restPeople, two.book], [restFile, two.top]]) { fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); }
           S.restRev = Math.max(S.restRev + 1, stampOf(restFile) || Date.now());
+          S.faces = facesOf(kept);
           if (privatePreview && body.nativeFit?.source === 'phone' && Object.keys(incoming).length === 1) phoneRelay.upright.lock();
           log("the Mask's resting face saved");
-          send(200, { ok: true, rev: S.restRev, hostFitted: Object.keys(incoming).length === 1 });
+          send(200, { ok: true, rev: S.restRev, faces: S.faces, hostFitted: Object.keys(incoming).length === 1 });
         } else if (what === 'bye') {
           if (lookBoard(req)) opts.timerPulse?.(true);
           S.pageSeenAt = 0; S.goneAt = Date.now(); await forceOff('the page closed'); send(200, { ok: true });
@@ -1963,7 +1977,7 @@ async function startOneClick(opts = {}) {
       if (ownPhone) ownPhone.setHandsNeeded(needed);
       if (opts.onHost) host({ t: 'phone-hands', needed });
     }
-    if ((privatePreview&&show31&&S.lastAvatar?.on!==msg.on) || S.lastAvatar?.mask !== msg.mask || S.lastAvatar?.character !== msg.character || !!S.lastAvatar?.camMode !== !!msg.camMode ||
+    if ((privatePreview&&show31&&S.lastAvatar?.on!==msg.on) || S.lastAvatar?.mask !== msg.mask || S.lastAvatar?.character !== msg.character || !!S.lastAvatar?.camMode !== !!msg.camMode || !!S.lastAvatar?.groupCam !== !!msg.groupCam ||
         (privatePreview&&show31&&msg.mask&&!msg.camMode&&(S.lastAvatar?.maskStyle||'classic')!==(msg.maskStyle||'classic'))) {
       pictureAt = privateFrameAt = 0;
       if(privatePreview&&show31)S.pictureSince=Date.now();
@@ -2178,7 +2192,7 @@ async function startOneClick(opts = {}) {
     const slower = shotsOnly();
     if (S.wasSlower && !slower && link.state === 'ok') { log('trying the camera window again'); queue(() => ensureProjector()); }
     S.wasSlower = slower;
-    if (S.pageEver && S.pageSeenAt && now - S.pageSeenAt > PAGE_GONE_MS && now >= S.restartUntil) { S.pageSeenAt = 0; forceOff('no sign of the page for ' + PAGE_GONE_MS + ' ms'); S.goneAt = now; }
+    if (S.pageEver && S.pageSeenAt && now - S.pageSeenAt > (privatePreview && show31 ? DESK_GONE_MS : PAGE_GONE_MS) && now >= S.restartUntil) { S.pageSeenAt = 0; forceOff('no sign of the page for ' + (privatePreview && show31 ? DESK_GONE_MS : PAGE_GONE_MS) + ' ms'); S.goneAt = now; }
     if (S.pageSeenAt) S.goneAt = 0;
     if (link.state === 'ok' && now - lastProgramCheck >= 2000) {
       lastProgramCheck = now;
@@ -2439,6 +2453,7 @@ if (require.main === module) {
 // suppress hands while the fitter, camera overlay or hand puppets are active.
 function needsPhoneHands(a) {
   if (!a || typeof a.on !== 'boolean') return true;
+  if (isGroupCam(a)) return false;
   if (a.fitHands===true||a.fitWrists===true) return true;
   if (!a.on) return false;
   // With a live paired pose camera, its hand model is already providing

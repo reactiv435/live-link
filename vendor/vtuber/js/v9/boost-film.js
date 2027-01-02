@@ -43,5 +43,18 @@ function draw(g,key,age,face){
  return true
 }
 function rest(){if(film&&!film.paused)try{film.pause()}catch{}}
-root.RVBoostFilm=Object.freeze({prepare,draw,rest,drop,LONG,state:()=>({on:ON,ready,bad,held:!!film,side})});
+// Before the show (js/host28/first-use.js), where nobody sees it: the first clip of a page makes the browser start its whole video
+// machinery, and the picture stood still for up to a second for that (Jan 1). So the rocket flies once unseen and is let go again.
+let first=0,began=0;
+function rehearse(g){
+ if(!ON||bad||first>2||turn!==null&&first<2)return null;
+ if(!first){first=1;began=root.performance.now();prepare();clearTimeout(idle);idle=setTimeout(drop,LET_GO);return true}
+ if(first===1){
+   if(!film)return null;
+   if(!ready)return root.performance.now()-began>6000?(drop(),null):false;
+   first=2;try{film.play()?.catch?.(()=>{})}catch{}return true
+ }
+ first=3;if(turn===null&&film&&ready){g.drawImage(film,0,0,72,128);drop()}return true
+}
+root.RVBoostFilm=Object.freeze({prepare,draw,rest,drop,rehearse,LONG,state:()=>({on:ON,ready,bad,held:!!film,side})});
 })(typeof window==='undefined'?globalThis:window);

@@ -87,6 +87,8 @@
 #rdLive #mxFaceSlot,#rdLive [data-bankbody] :is(#mxWardrobe,#mxExpressions,[data-context=adult]){flex:none}
 #rdLive [data-tray] .mx-travel{flex:1 0 max-content}
 #rdLive #mxFaceSlot button{width:100%;min-height:var(--tap)}
+#rdLive .mx-group{display:grid;gap:2px;width:100%;min-height:var(--tap);margin:7px 0;padding:.45em .8em;text-align:left}
+#rdLive .mx-group small{font-weight:400;opacity:.85}
 #rdLive .mx-travel{flex-shrink:0}
 #rdLive .mx-wall{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5em;grid-auto-rows:minmax(var(--tap),1fr);flex:1}
 #rdLive .mx-moods{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -1073,8 +1075,7 @@ html:not([data-rv-ui]):has(#rdLive.rd-refined:not(.rd-sections)) #shTab .rv-mode
 #rdLive.rd-refined:not(.rd-sections) .rd-main button.rd-chip{min-height:24px;border:0;cursor:pointer;color:var(--gold);font:700 .86em RDLabel}
 #rdLive.rd-refined:not(.rd-sections) .rd-main button.rd-chip[data-on=no]{color:#aeb6cc}
 #rdLive.rd-refined:not(.rd-sections) .rd-main button.rd-chip[data-on=yes]{color:var(--teal)}
-/* F6: on Setup the Camera input card carries Camera check, so the header copy steps aside there */
-#rdLive.rd-refined:not(.rd-sections)[data-page=setup] .rd-main [data-do=mirror]{display:none}
+/* F6 (Dec 31): Camera check stays in the header on Setup too. Stepping aside there slid Practice and Check my show on every visit. */
 /* F9: an instruction is gold, a confirmed pairing stays green */
 #rdLive.rd-refined:not(.rd-sections) #mxPairCheck[data-todo=true]{color:var(--c-gold)}
 /* S5: Close site stands apart from Browser and turns gold while it waits for the second press */
@@ -1495,11 +1496,25 @@ html:not([data-rv-ui]):has(#rdLive.rd-refined:not(.rd-sections)) #shTab .rv-mode
 #rdLive .bk-help li b{color:#fff}
 #rdLive .bk-help li span{color:#c3c8d8}
 #rdLive .bk-help header{flex-wrap:wrap;gap:6px}
-#rdLive .bk-help.reading>ol{display:none}
-#rdLive .bk-guide{padding:14px 22px 22px}
-#rdLive .bk-guide>div{display:flex;align-items:center;gap:10px;margin-bottom:12px}
-#rdLive .bk-guide>div b{flex:1;color:#fff;font-size:16px}
-#rdLive .bk-guide>div button{min-height:34px;padding:0 16px}
+#rdLive .bk-help.reading>:is(ol,header,.bk-ai){display:none}
+#rdLive .bk-ai{margin:16px 22px 4px;padding:16px 18px;border:1px solid #f5c54259;border-radius:14px;background:linear-gradient(160deg,#f5c54217,#ff49630d);box-shadow:inset 0 1px 0 #ffffff14}
+#rdLive .bk-ai h3{margin:0 0 6px;color:#fff;font:700 16px/1.3 "Segoe UI",system-ui,sans-serif;letter-spacing:0;text-transform:none}
+#rdLive .bk-ai p{margin:0 0 12px;color:#c3c8d8;font-size:14.5px;line-height:1.45}
+#rdLive .bk-ai div{display:flex;flex-wrap:wrap;gap:10px}
+#rdLive .bk-ai button{min-height:38px;min-width:232px;padding:0 16px;font-size:14.5px}
+#rdLive .bk-ai button:first-child{background:#f5c542;border-color:#f5c542;color:#15161d;font-weight:700}
+#rdLive .bk-ai button:first-child:enabled:hover{filter:none;background:#ffd666;border-color:#ffd666;color:#15161d}
+#rdLive .bk-guide{padding:0 22px 22px}
+#rdLive .bk-guide>div:first-child{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;margin:0 -22px 14px;padding:12px 22px;background:#1b1e26;border-bottom:1px solid #ffffff17}
+#rdLive .bk-guide .bk-toc{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:18px}
+#rdLive .bk-guide .bk-toc[hidden]{display:none}
+#rdLive .bk-guide .bk-toc button{min-height:36px;padding:5px 13px;justify-content:flex-start;text-align:left;font-size:13.5px;white-space:normal;border:1px solid #ffffff1a;border-radius:9px;background:#ffffff0b;box-shadow:none;color:#e4e7f1}
+#rdLive .bk-guide .bk-toc button:hover{border-color:#f5c54299;background:#f5c5421a;color:#fff}
+#rdLive .bk-guide .bk-toc small{grid-column:1/-1;margin:8px 0 0;color:#8f96aa;font-size:12.5px}
+#rdLive .bk-guide pre span{scroll-margin-top:72px}
+#rdLive .bk-guide [data-bk=guidecopy]{min-width:118px}
+#rdLive .bk-guide>div:first-child b{flex:1;color:#fff;font-size:16px}
+#rdLive .bk-guide>div:first-child button{min-height:34px;padding:0 16px}
 #rdLive .bk-guide pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:14.5px/1.55 "Segoe UI",system-ui,sans-serif;color:#dfe3ee;user-select:text}
 @media (max-width:1700px){#rdLive .rd-main .bk-helpkey span{display:none} #rdLive .rd-main .bk-helpkey{min-width:34px;justify-content:center}}
 @media (max-width:1500px){#rdLive .bk-allhead button span{display:none} #rdLive .bk-allhead button[data-bk=classic] span{display:inline}}
@@ -1546,7 +1561,7 @@ html:not([data-rv-ui]):has(#rdLive.rd-refined:not(.rd-sections)) #shTab .rv-mode
 @media (max-width:995px){#rdLive .mx-performance{overflow:hidden auto;scrollbar-width:thin;scrollbar-color:#4b4e59 #0b0d12} #rdLive .mx-performance>*{flex:none} #rdLive .mx-performance [data-bankbody]:not([hidden]){flex:none;overflow:visible;max-height:none}}
 /* header: tabs and wordmark keep their width; the setup reminder stays the compact "Setup N" chip and How it works its "?" until the bar truly has room */
 #rdLive .rd-main .rd-word{flex-shrink:0}
-@media(max-width:2300px){
+@media(max-width:2559px){
 #rdLive.rd-31:not(.rd-sections) .rd-nudge{flex:none}
 #rdLive.rd-31:not(.rd-sections) .rd-nudge [data-nudge=open][data-n]{font-size:0;overflow:visible}
 #rdLive.rd-31:not(.rd-sections) .rd-nudge [data-nudge=open][data-n]:before{margin-right:6px;vertical-align:middle}
@@ -1639,6 +1654,11 @@ html:not([data-rv-ui]):has(#rdLive.rd-refined:not(.rd-sections)) #shTab .rv-mode
 /* Let the track name give up space before the director buttons.
    A long show title or high zoom should never cover a tap target. */
 #rdLive .rd-bottom #rvDirector :is(.dr-energy,.dr-skip,.dr-allowbtn){flex:none;min-width:max-content}
+/* Pause/Start and "Allowed · 7 of 8" keep the width they rest at: they stood in one row with the -10, play and +10 keys and pushed those along. */
+#rdLive .rd-bottom #rvDirector .dr-allowbtn{min-width:9.4em;text-align:center}
+#rdLive .rd-bottom #rvDirector .dr-run{min-width:212px}
+@media(max-width:1500px){#rdLive .rd-bottom #rvDirector .dr-run{min-width:190px}}
+@media(max-width:995px){#rdLive .rd-bottom #rvDirector .dr-run{min-width:0}}
 #rdLive .rd-bottom #rvDirector{flex:none}
 #rdLive .rd-bottom #rvDirector .dr-live{flex:none;width:clamp(144px,10vw,225px)}
 #rdLive .rd-bottom>.rd-badge{flex:none}
@@ -1661,29 +1681,44 @@ html:not([data-rv-ui]):has(#rdLive.rd-refined:not(.rd-sections)) #shTab .rv-mode
 #rdLive.rd-31 .rd-main{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#53566b #111219}
 #rdLive.rd-31 .rd-main nav button{line-height:1.12;white-space:nowrap}
 #rdLive.rd-31 .rd-main .mx-layout button{white-space:nowrap}
-@media(max-width:1850px){
+/* Dec 31: the words leave one by one, each at the width where the fullest header (Performance, Mic Stop and Mute Mochi up,
+   feed lost) no longer fits, and by window width only: a word that came and went with Mic Stop moved Check my show.
+   Measured: tests/swarm-desk-header-fit.job.cjs. */
+@media(max-width:2270px){
  #rdLive.rd-31 .rd-main .mx-layout button span{display:none}
  #rdLive.rd-31 .rd-main .mx-layout button{padding-inline:.59em}
  #rdLive.rd-31 .rd-main .mx-layout svg{width:1.6em;height:1.6em}
  #rdLive.rd-31 .rd-main nav button{padding-inline:.67em}
 }
-@media(max-width:1640px){
+@media(max-width:1980px){#rdLive.rd-31 .rd-main .mx-layout::before{display:none}}
+@media(max-width:1919px){
  #rdLive.rd-31 .rd-main [data-do=mirror] span{display:none}
  #rdLive.rd-31 .rd-main>[data-do=mirror]{min-width:35px}
- #rdLive.rd-31 .rd-main{gap:.49em;padding-inline:.75em}
 }
-@media(max-width:1450px){
- #rdLive.rd-31 .rd-main nav button{padding-inline:.56em}
- #rdLive.rd-31 .rd-main .mx-layout::before{display:none}
-}
-@media(max-width:1320px){
+@media(max-width:1810px){
  #rdLive.rd-31 .rd-main>[data-do=advanced] span{display:none}
  #rdLive.rd-31 .rd-main>[data-do=advanced]{min-width:35px}
+}
+@media(max-width:1640px){#rdLive.rd-31 .rd-main{gap:.49em;padding-inline:.75em}}
+@media(max-width:1450px){
+ #rdLive.rd-31 .rd-main nav button{padding-inline:.56em}
 }
 @media(max-width:1190px){
  #rdLive.rd-31 .rd-main .rd-word>div{display:none}
  #rdLive.rd-31 .rd-main .rd-brand-slot{max-width:44px}
 }
+/* The feed chip keeps one width for all its words. While Mute Mochi or Mic Stop is up, a linked feed is a dot, so both fit. */
+#rdLive.rd-31 .rd-main #rdLink{min-width:10.9em;justify-content:center;box-sizing:border-box}
+@media(min-width:1431px) and (max-width:2100px){
+ #rdLive.rd-31 .rd-main:has([data-do=micstop]:not([hidden]),.mx-mute:not([hidden])) #rdLink[data-on=yes]{min-width:0;width:26px;padding-inline:0;gap:0;font-size:0}
+}
+/* The setup reminder makes room for the safety keys: for both at once, and in a smaller window also for one of them beside a
+   lost feed. !important, because a finished setup holds the reminder's empty place with an !important rule. */
+@media(max-width:2100px){#rdLive.rd-31 .rd-main:has([data-do=micstop]:not([hidden])):has(.mx-mute:not([hidden])) #rdSetupNudge{display:none!important}}
+@media(max-width:1700px){#rdLive.rd-31 .rd-main:has([data-do=micstop]:not([hidden]),.mx-mute:not([hidden])):has(#rdLink[data-on=no]) #rdSetupNudge{display:none!important}}
+/* The Site console is open: a dot on the Review tab. Words would change the tab's width. */
+#rdLive .rd-main nav button{position:relative}
+#rdLive .rd-main nav [data-do=review][data-open=yes]::after{content:"";position:absolute;top:4px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--teal,#7ff0cf);box-shadow:0 0 6px currentColor}
 @media(max-width:1090px){
  #rdLive.rd-31 .rd-main{gap:4px;padding-inline:4px}
  #rdLive.rd-31 .rd-main nav button{font-size:.94em;padding-inline:.48em}

@@ -2052,7 +2052,9 @@ app.whenReady().then(async () => {
       ipcMain.handle('private-board-pc', async event => {
         try {
           if (!fromDesk(event)) return null;
-          return { pc: await pcCheck(), freezes: freezes.recent() };
+          const s = show?.getState() || {};
+          const room = s.storage?.freeBytes >= 0 && Number.isFinite(s.storage?.freeBytes) ? Math.floor(s.storage.freeBytes / 1024 ** 3) : null;
+          return { pc: await pcCheck(), freezes: freezes.recent(), freeGb: room };      // whole GB on the recording drive, never its path
         } catch { return null; }
       });
     }
@@ -2633,6 +2635,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('open', (_e, which) => {
     // The written guides travel with the picture's files; Windows opens them in Notepad.
     if (which === 'hostguide' || which === 'aiguide') { shell.openPath(path.join(vtuberDir(), 'guides', which === 'aiguide' ? 'AI-GUIDE.txt' : 'HOST-GUIDE.txt')); return true; }
+    // The short text a host pastes into Skydive once.
+    if (which === 'skydive') { try { clipboard.writeText(fs.readFileSync(path.join(vtuberDir(), 'guides', 'SKYDIVE-START.txt'), 'utf8')); return true; } catch { return false; } }
     if (which === 'logs') { shell.openPath(path.join(app.getPath('userData'), 'logs')); return true; }
     if (which === 'source') { shell.showItemInFolder(path.join(process.resourcesPath || '', 'source', 'SOURCE.md')); return true; }
     if (which === 'license') { shell.openPath(path.join(process.resourcesPath || '', 'LICENSE.txt')); return true; }

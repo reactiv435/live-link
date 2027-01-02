@@ -1,0 +1,28 @@
+/* WHAT IS ON MY SHOW, on Setup: three keys and Undo, the single parts behind a fold. Same metal as "Who is hosting tonight?". */
+#rdLive #rdMyShow {display:grid; gap:9px; color:#f8f9fe; font:500 clamp(13px,.96vw,15px)/1.35 "Segoe UI",sans-serif}
+#rdLive #rdMyShow .rd-my-head {margin:0; padding:0; border:0; background:none; min-height:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 14px}
+#rdLive #rdMyShow h2 {margin:0; font:700 1.07em/1.3 RDHead,"Segoe UI",sans-serif}
+#rdLive #rdMyShow p {margin:0; color:#c3c6d4}
+#rdLive #rdMyShow .rd-my-mixes {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px}
+#rdLive #rdMyShow button {
+  min-height:clamp(44px,5.6vh,52px); margin:0; padding:7px 13px; cursor:pointer; color:#e9eaf2; border:1px solid #474b5c; border-radius:4px; text-align:left;
+  font:700 .97em/1.15 RDLabel,"Segoe UI",sans-serif; background:linear-gradient(#2a2c37,#191a22 55%,#14151b); box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 1px 2px rgba(0,0,0,.6);
+  display:grid; grid-template-columns:minmax(0,1fr); gap:3px; align-content:start; justify-items:start; text-transform:none; letter-spacing:normal; white-space:normal;
+}
+#rdLive #rdMyShow button b {font-size:1.06em}
+#rdLive #rdMyShow button small {font:500 .86em/1.25 "Segoe UI",sans-serif; color:#b9bccb}
+#rdLive #rdMyShow [data-my-mix][aria-pressed=true] {
+  border-color:#dcae58; color:#fff2d8; background:radial-gradient(120% 150% at 50% -20%,#b32640,#6b1225 55%,#3f0915);
+  box-shadow:inset 0 1px 0 rgba(255,214,150,.45),inset 0 -8px 14px rgba(20,0,5,.45),0 0 9px rgba(179,30,56,.35);
+}
+#rdLive #rdMyShow [data-my-mix][aria-pressed=true] small {color:#ffe3c9}
+#rdLive #rdMyShow button:enabled:hover {border-color:#c99d52}
+#rdLive #rdMyShow button:disabled {opacity:.5; cursor:default}
+#rdLive #rdMyShow :is(button,summary):focus-visible {outline:2px solid var(--gold); outline-offset:1px}
+#rdLive #rdMyShow summary {cursor:pointer; padding:5px 2px; font:700 .97em/1.3 RDLabel,"Segoe UI",sans-serif; color:#d6d8e3; text-transform:none; letter-spacing:normal}
+#rdLive #rdMyShow .rd-my-rows {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding-top:6px}
+#rdLive #rdMyShow [data-my-row] {grid-template-columns:minmax(0,1fr) auto; justify-items:stretch; align-items:center; align-content:center; gap:10px}
+#rdLive #rdMyShow [data-my-row] span {display:grid; gap:2px}
+#rdLive #rdMyShow [data-my-row] i {min-width:58px; padding:5px 8px; border-radius:3px; text-align:center; font-style:normal; color:#a9adbd; background:#0c0d12; border:1px solid #3a3d4c}
+#rdLive #rdMyShow [data-my-row][aria-checked=true] i {color:#fff2d8; background:#6b1225; border-color:#dcae58}
+@media (max-width:900px){#rdLive #rdMyShow .rd-my-mixes {grid-template-columns:repeat(2,minmax(0,1fr))} #rdLive #rdMyShow .rd-my-rows {grid-template-columns:minmax(0,1fr)}}

@@ -74,7 +74,8 @@
   vec3 hyLava(vec3 at, float t) { float ln = vnoise(at * vec3(2.6, 1.7, 2.6) + vec3(0.0, t * 0.55, 0.0)) * 0.6 + 0.4 * vnoise(at * 6.0 + vec3(0.0, t * 0.9, 1.0)); return mix(vec3(0.9, 0.07, 0.02), mix(uHyC, vec3(1.0, 0.9, 0.55), 0.4), smoothstep(0.35, 0.75, ln)) * (0.35 + 2.4 * ln * ln); }
   `;
   const FACE_VS = COMMON + `
-  in vec3 aPos, aNrm, aRest; in vec4 aMask; in vec2 aMask2; in float aAct;
+  layout(location = 0) in vec3 aPos; layout(location = 1) in vec3 aNrm; layout(location = 2) in vec3 aRest; layout(location = 3) in vec4 aMask; layout(location = 4) in vec2 aMask2; layout(location = 5) in float aAct; layout(location = 6) in vec3 aUv; layout(location = 7) in vec3 aTan;
+  out vec3 vUv; out vec3 vTan;
   out vec3 vWorld, vNrm, vRest; out vec4 vMask; out vec2 vMask2; out float vAct;
   uniform float uRipple, uShrink;
   void main() {
@@ -84,9 +85,10 @@
     for (int i = 0; i < 8; i++) { float age = uKick[i].x, x = r - age * 4.2; d += cos(x * 9.0) * exp(-x * x * 9.0) * uKick[i].y * exp(-age * 2.4); }
     p += aNrm * (d * uRipple - uShrink);
     vec4 w = uModel * vec4(p, 1.0);
-    vWorld = w.xyz; vNrm = mat3(uModel) * aNrm; vRest = aRest; vMask = aMask; vMask2 = aMask2; vAct = aAct;
+    vWorld = w.xyz; vNrm = mat3(uModel) * aNrm; vRest = aRest; vMask = aMask; vMask2 = aMask2; vAct = aAct; vUv = aUv; vTan = mat3(uModel) * aTan;
     gl_Position = uViewProj * w;
   }`;
+  const MAT = (root.RVMaterial && root.RVMaterial.MARK) || '';      // the shared material (js/v9/mask-material.js); its program is made beside the picture, and without it the heads are drawn as before
 
   // ------------------------------------------------------------------------------------------------ LIQUID CHROME
   // A mirror shows only its surroundings, so the look is the room: black, with one long white soft box overhead
@@ -387,7 +389,7 @@
   const PART2_VS = COMMON + `
   in vec3 aTri; in vec3 aBary; in vec4 aRnd; in vec3 aRest; in float aFeat; in vec4 aM;
   uniform sampler2D uPosTex, uNrmTex; uniform float uPx, uFocus, uDof; uniform int uMode;
-  uniform float uKey, uAmb, uRim, uLine, uLineWhite, uBurst, uKickAmt, uSparkle, uWave;
+  uniform float uKey, uAmb, uRim, uLine, uLineWhite, uBurst, uKickAmt, uSparkle, uWave, uQuiet;
   uniform vec3 uEyeC, uGaze; uniform float uEyeR, uEyeOpen;
   out vec4 vCol; out float vSoft;
   vec4 fetch(sampler2D t, float id) { int i = int(id + 0.5); return texelFetch(t, ivec2(i & 127, i >> 7), 0); }
@@ -754,9 +756,16 @@
     float flying = clamp((move + impMove * 0.7 + uShatter * 0.6) * 2.2 - 0.12, 0.0, 1.0);
     // colour IS light: the key colour where the key falls, the shade colour in the shade and on the rim
     vec3 col = SH * (uAmb + uRim * rim + 0.5 * act + uWave * wave) + CHROME * (uKey * kd * (0.55 + 0.75 * bone + 0.4 * feat));
+    if (uMode == 0) col *= mix(1.0, clamp(0.10 + 0.8 * feat + 0.7 * bone + 1.8 * rim + line + 0.5 * act + 0.5 * wave, 0.0, 1.0), uQuiet);      // over the solid head the flat skin stays clean: gold gathers on brows, nose, cheekbones and rim
     col *= 0.70 + 0.5 * feat + 0.5 * bone;
-    vec3 lineCol = mix(SH * 1.6, uAccent, uLineWhite * (0.55 + 0.45 * kd));
+    float clearK = 1.0, quiet2 = 1.0; vec3 lineCol = mix(SH * 1.6, uAccent, uLineWhite * (0.55 + 0.45 * kd));
     col += lineCol * line * uLine * (0.75 + 0.45 * uBeat + 0.3 * act) * (lLip >= lBrow ? 1.0 : 0.8);
+    if (uMode == 0 && uQuiet > 0.9) {      // the maps are on: the skin belongs to the material. Points live on the outline, on the broken crown and in the air; the music throws them up from there, never off his skin. Only a gift or a tap may cross the face, and it stays off his eyes and lips
+      float q2 = clamp((uQuiet - 0.9) * 10.0, 0.0, 1.0), side = smoothstep(-0.16, -0.42, at0.z) * smoothstep(0.42, 0.78, rim), top = smoothstep(0.60, 0.74, at0.y), an = atan(at0.y + 0.2, at0.x), wisp = smoothstep(0.35, 1.30, sin(an * 3.0 + t * 0.21) + 0.8 * sin(an * 7.0 - t * 0.17 + 1.7)), few = step(aRnd.x, 0.0015 + 0.040 * wisp * wisp), rimK = max(side * few, top * step(aRnd.x, 0.30)), hit = clamp(1.6 * (impMove * 1.5 + uShatter * 1.3 - 0.12), 0.0, 1.0);
+      vec2 ey = (vec2(abs(at0.x) - 0.50, at0.y)) / vec2(0.50, 0.37), li = (at0.xy - vec2(0.0, -1.05)) / vec2(0.63, 0.36); clearK = smoothstep(0.90, 1.25, min(length(ey), length(li)));
+      float wake = clamp((1.6 * flying + min(0.30 * wave, 0.10) + 0.03 * uBeat) * rimK + hit * mix(0.25, 1.0, clearK) + 0.9 * tapRing * clearK, 0.0, 1.0); quiet2 = mix(1.0, max(rimK, hit), q2);      // a few embers in loose wisps that come off him here and there and leave most of his edge bare: a row of dots all round read as a drawn outline
+      gl_Position += uViewProj * vec4(normalize(Nw.xy + vec2(0.0, 0.45) + 0.5 * (aRnd.zw - 0.5)) * (few * side * wisp * q2 * (0.02 + 0.55 * aRnd.y * aRnd.y) * (0.7 + 0.3 * sin(t * (0.6 + aRnd.z) + aRnd.w * 40.0))), 0.0, 0.0); col *= mix(vec3(1.0), vec3(1.15, 0.70, 0.45) * max((0.20 + 0.55 * aRnd.z * aRnd.z) * rim * few * side * (1.0 - 0.75 * aRnd.y), wake), q2); col = min(col, vec3(mix(9.0, 0.45, q2 * (1.0 - wake))));
+    }
     if (uMode == 4) {
       if (part < 0.5) col = (SH * (uAmb * 0.28 + uRim * 1.0 * rim) + CHROME * (uKey * kd * 0.40)) * (0.45 + 0.8 * aFeat);                       // the head: quieter than the face, so the face stays the picture
       else if (part < 1.5) col = (SH * (0.45 + 1.3 * rim) + CHROME * (kd * 1.5 + 0.10)) * (0.5 + 2.2 * aFeat * aFeat) * (0.8 + 0.6 * aBary.x);                // hair: strands with their own sheen
@@ -765,9 +774,9 @@
     }
     if (uMode == 1) col = mix(SH * 1.6, uAccent, eyeW) * eyeB * 2.5 * (0.80 + 0.5 * uBeat + 0.25 * uBass) * smoothstep(0.02, 0.22, uEyeOpen);
     float sp = step(0.955, aRnd.x) * (uHigh * uSparkle + 2.5 * uPulse) * (0.5 + 0.5 * sin(t * (9.0 + aRnd.y * 14.0) + aRnd.z * 60.0));
-    col += uAccent * sp * 1.6;
+    col += uAccent * sp * (uMode != 2 ? 1.6 * mix(1.0, uMode == 0 ? quiet2 : 0.1, clamp((uQuiet - 0.9) * 10.0, 0.0, 1.0)) : 1.6);
     col *= 1.0 + 0.55 * uPulse;
-    col += uAccent * tapRing * 4.0 + SH * (rim * 1.3 + 0.10) * uStreak;      // the tap ring; a streak of taps makes the rim glow
+    col += uAccent * tapRing * 4.0 * mix(1.0, 0.45 * clearK, clamp((uQuiet - 0.9) * 10.0, 0.0, 1.0)) + SH * (rim * 1.3 + 0.10) * uStreak * quiet2;      // the tap ring; a streak of taps makes the rim glow
     col = mix(col, SH * (dot(col, vec3(0.5, 0.3, 0.2)) * 1.6 + 0.25), flying);            // what flies takes the shade colour
     col += impCol * (2.2 + 2.0 * aRnd.x);
     if (crk > 0.0) col = col * (1.0 - 0.5 * crk) + mix(uV8Fire, vec3(1.0, 0.96, 0.88), crk * crk * 0.7) * (crk * (1.6 + 2.6 * uV8.z + 1.2 * uBeat));
@@ -800,7 +809,7 @@
     if (dmg > 0.0) { float keep = uMode == 0 ? 0.42 * line : 0.0; col = col * (1.0 - dmg * (1.0 - keep)) + uV8Fire * (dmg * (1.0 - dmg) * 1.5 * (0.5 + 0.5 * uBeat + uV8.z)); }
     if (uLockCol.a > 0.0) { float dl = (length(at0 - uLock.xyz) - uLock.w) / 0.045; col += uLockCol.rgb * (exp(-dl * dl) * uLockCol.a * 3.2); }      // lock-on: a ring closing on the face                                                    // the flash of an impact, in the gift's own colour
     float lum = dot(col, vec3(0.45, 0.35, 0.20));
-    col = mix(col, uFlash.rgb * (lum * 1.9 + 0.05), uFlash.a);
+    col = mix(col, uFlash.rgb * (lum * 1.9 + 0.05 * quiet2), uFlash.a);
     // a shatter is HEAT, not a rainbow: white-hot as it bursts, gold as it flies, crimson as it comes home
     float ht = clamp(uRainbow + (aRnd.y - 0.5) * 0.30, 0.0, 1.0);
     vec3 heatCol = ht > 0.6 ? mix(vec3(1.0, 0.62, 0.16), vec3(1.0, 0.96, 0.90), (ht - 0.6) / 0.4) : mix(CRIM, vec3(1.0, 0.62, 0.16), ht / 0.6);
@@ -816,21 +825,158 @@
     vec3 vizCol = (vcol + uAccent * spv * 1.6) * (0.7 + 0.5 * aRnd.x) * (1.0 + 0.55 * uPulse) + impCol * 2.5 + uAccent * tapRing;
     col = mix(col, vizCol, vm);
     col *= uGain * mix(nv < 0.0 && part < 2.5 ? 0.0 : 1.0, 1.0, vm) * (1.0 - 0.80 * smoothstep(0.15, 0.9, rimM) * (1.0 - vm)) * (0.92 + 0.12 * sin(t * (1.5 + aRnd.y * 3.0) + aRnd.z * 40.0));
-    if (uMode == 3 && vm < 0.5) { float f = 1.0 - tail / 1.25; col = (SH * (0.30 + 0.9 * rim) + CHROME * kd * 0.35) * f * f * (0.6 + 0.5 * uBass) * (dot(Nw, V) < -0.2 ? 0.25 : 1.0) * uGain; }
+    if (uMode == 3 && vm < 0.5) { float f = 1.0 - tail / 1.25; col = (SH * (0.30 + 0.9 * rim) + CHROME * kd * 0.35) * f * f * (0.6 + 0.5 * uBass) * (dot(Nw, V) < -0.2 ? 0.25 : 1.0) * uGain;
+      float q3 = clamp((uQuiet - 0.9) * 10.0, 0.0, 1.0); if (q3 > 0.0) { float an = atan(at0.y + 0.2, at0.x), wisp = smoothstep(0.35, 1.30, sin(an * 3.0 + t * 0.21) + 0.8 * sin(an * 7.0 - t * 0.17 + 1.7)), few = step(aRnd.y, 0.003 + 0.075 * wisp * wisp), out1 = 0.03 + 0.50 * aRnd.x * aRnd.x; col *= mix(1.0, few * 2.4 * (1.0 - 0.7 * aRnd.x), q3); gl_Position += uViewProj * vec4(normalize(Nw.xy + vec2(0.0, 0.55) + 0.6 * (aRnd.zw - 0.5) + 1e-3) * (few * q3 * out1 * (0.75 + 0.25 * sin(t * (0.5 + aRnd.z) + aRnd.w * 40.0))), 0.0, 0.0); }      // with the maps on: a few embers in loose wisps, most of his edge bare
+    }
     float dist = clip.w, base = uPx * (0.70 + 0.9 * aRnd.x * aRnd.x) * (1.0 + 0.45 * line) * mix(1.0, vpsz, vm) / dist;
     float coc = abs(dist - uFocus) * uDof / dist, size = max(base + coc, 1.8);
     col *= (base * base) / (size * size);
     if (max(col.r, max(col.g, col.b)) < 0.035) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vCol = vec4(0.0); vSoft = 0.0; return; }   // too dark to matter: not drawn
     gl_PointSize = size; vSoft = clamp(coc / size, 0.0, 1.0); vCol = vec4(col, 1.0);
   }`;
-  const SKIN_FS = COMMON + `
-  in vec3 vWorld, vNrm, vRest; in vec4 vMask; in vec2 vMask2; in float vAct; out vec4 o; uniform float uSkin;
+  const SKIN_FS = COMMON + MAT + `
+  in vec3 vWorld, vNrm, vRest; in vec4 vMask; in vec2 vMask2; in float vAct; out vec4 o; uniform float uSkin, uEnamel, uSkull, uBody; uniform vec4 uSeatCut, uOrb[4];
+  // THE SOLID HEAD (Dec 31): under the points stands polished ruby enamel, so the head has a form, a mouth and a back of its
+  // own whatever world is behind it. One soft window up and left, one strip on the right, the shade colour on the edge.
+  vec3 enamelOf(vec3 N, vec3 V, vec3 at, vec3 SH) {
+    vec3 K = normalize(vec3(-0.50, 0.52, 0.70)), R = reflect(-V, N);
+    float nv = clamp(dot(N, V), 0.0, 1.0), d = max(dot(N, K), 0.0), fr = pow(1.0 - nv, 3.5);
+    float w1 = max(dot(R, K), 0.0), win = 0.42 * pow(w1, 9.0) + 0.75 * pow(w1, 60.0), strip = pow(max(dot(R, normalize(vec3(0.90, 0.12, 0.42))), 0.0), 18.0);
+    float lip = uSkull > 0.5 ? 0.0 : smoothstep(0.30, 0.75, vMask.x), sock = uSkull > 0.5 ? 0.0 : clamp(vMask.y, 0.0, 1.0);
+    // the light keeps its warmth whatever colour the mood gives the points: ruby under a pale light turned mauve
+    float kl = dot(uKeyCol, vec3(0.30, 0.59, 0.11)), sl = max(SH.r, max(SH.g, SH.b)); vec3 warm = mix(uKeyCol, vec3(1.0, 0.70, 0.46) * kl, 0.70), edge = mix(vec3(1.0, 0.20, 0.035) * sl, SH, smoothstep(0.55, 0.90, 1.0 - min(SH.r, min(SH.g, SH.b)) / max(sl, 1e-4)));      // a pale shade gives a warm edge, a rich one keeps its own colour
+    vec3 c = CRIM * (0.008 + 0.15 * d * d + 0.02 * nv) * (1.0 - 0.45 * sock);
+    c += warm * win * 0.30 * (1.0 - 0.7 * sock) + mix(edge, warm, 0.4) * strip * 0.16;
+    c += edge * (fr * 0.80 + 0.025 * pow(1.0 - nv, 1.6));
+    if (uSkull < 0.5) {
+      // engraved gold laid into the enamel: two fine lines from each cheekbone to the chin, and a small ruby in gold under the lid
+      float r = (length((at.xy - vec2(0.0, -0.42)) / vec2(0.80, 1.18)) - 1.0) * 0.92, aa = fwidth(r) + 1e-5, run = smoothstep(-0.16, -0.36, at.y) * smoothstep(0.10, 0.17, abs(at.x));
+      float g = max(smoothstep(0.0095 + aa, 0.0095 - aa, abs(r)), 0.8 * smoothstep(0.0040 + aa, 0.0040 - aa, abs(r - 0.040))) * run;
+      float k = abs(at.x) / 0.050 + abs(at.y - 0.50) / 0.105 - 1.0, ka = fwidth(k) + 1e-5, ax = fwidth(at.x) + 1e-5;
+      g = max(g, smoothstep(0.0050 + ax, 0.0050 - ax, abs(at.x)) * smoothstep(0.60, 0.63, at.y));
+      c = mix(c, vec3(1.6, 0.045, 0.020) * (0.35 + 0.65 * smoothstep(0.02, -0.02, at.x + 0.3 * (at.y - 0.50))) * (0.8 + 0.6 * uBeat), smoothstep(ka, -ka, k + 0.28));
+      g = max(g, smoothstep(ka, -ka, k) * smoothstep(-ka, ka, k + 0.28));
+      c = mix(c, vec3(1.0, 0.47, 0.085) * (0.30 + 0.75 * d + 1.3 * win + 0.6 * strip) + edge * fr * 0.4, g);
+    }
+    return c * (0.90 + 0.15 * uBass + 0.15 * uBeat);
+  }
+  // Reactiv Core's body: black chrome under its gold points. It is nearly black and shows its form only by what it mirrors
+  vec3 chromeOf(vec3 N, vec3 V) {
+    vec3 R = reflect(-V, N), gold = vec3(1.0, 0.50, 0.13); float nv = clamp(dot(N, V), 0.0, 1.0), up = max(dot(R, normalize(vec3(-0.42, 0.60, 0.68))), 0.0), hz = (R.y + 0.18) / 0.15;
+    float sock = uSkull > 0.5 ? 0.0 : clamp(vMask.y, 0.0, 1.0);
+    vec3 c = vec3(0.007, 0.0045, 0.0035) + (vec3(1.0, 0.60, 0.28) * 0.050 * pow(up, 7.0) + vec3(1.0, 0.70, 0.38) * 0.16 * pow(up, 90.0)) * (1.0 - 0.7 * sock);
+    c += gold * (0.050 * exp(-hz * hz) + 0.14 * pow(max(dot(R, normalize(vec3(0.92, 0.05, 0.38))), 0.0), 16.0) + 0.45 * pow(1.0 - nv, 3.5));
+    // the large orbs that pass close by: a soft shadow away from the key light, and their warm light slides over the chrome (js/v9/mask-orbits.js lamps)
+    const vec3 KEY = vec3(-0.4199, 0.5999, 0.6809); float sh = 1.0;
+    for (int i = 0; i < 4; i++) { vec3 l = uOrb[i].xyz - vWorld; float t = max(dot(l, KEY), 0.0); sh *= 1.0 - 0.62 * min(1.0, uOrb[i].w * 6.0) * smoothstep(0.11 + 0.10 * t, 0.03, length(l - KEY * t)) * smoothstep(1.3, 0.3, t); }
+    c *= sh;
+    for (int i = 0; i < 4; i++) { vec3 l = uOrb[i].xyz - vWorld; float d2 = dot(l, l), k = uOrb[i].w / (1.0 + 14.0 * d2); if (k > 0.002) { l /= sqrt(d2) + 1e-4; c += vec3(1.0, 0.36, 0.07) * k * (0.16 * max(dot(N, l), 0.0) + 0.9 * pow(max(dot(R, l), 0.0), 24.0)); } }
+    return c * (0.85 + 0.25 * uBass + 0.20 * uBeat);
+  }
+  float crownTri(float x) { return 1.0 - abs(2.0 * fract(x) - 1.0); }
+  float crownEdge(float ph) { float t = ph / 6.2831853; return 0.800 + 0.030 * cos(ph) + 0.036 * sin(2.0 * ph + 0.6) + 0.022 * sin(3.0 * ph + 2.1) + 0.050 * (crownTri(t * 5.0 + 0.13) - 0.5) + 0.034 * (crownTri(t * 11.0 + 0.47) - 0.5) + 0.014 * (crownTri(t * 26.0 + 0.2) - 0.5); }
+  vec3 crownPolar(vec3 h) { vec3 u = (h - vec3(0.0, 0.12, -0.92)) / vec3(1.0835, 1.3987, 1.2411); u = vec3(u.x, u.y * 0.9743701 + u.z * 0.2249511, u.z * 0.9743701 - u.y * 0.2249511); float r = max(length(u), 1e-6); return vec3(r, acos(clamp(u.y / r, -1.0, 1.0)), atan(u.x, u.z)); }
+  float crownCut(vec3 h) { vec3 p = crownPolar(h); return p.y > 1.2 ? -1.0 : crownEdge(p.z) + 0.062 * smoothstep(0.30, 0.95, cos(p.z)) - p.y; }
+  // where the wires and nerves end on his brow and temples they go on as fine veins under the skin, and the same pulse runs on through them (js/v9/mask-crown.js NERVES): x the vein, y the pulse, z the shadow under the wire's last stretch
+  vec3 crownVein(vec3 h, float time, float beat) {
+    const vec4 way[6] = vec4[6](vec4(0.50, -0.34, 1.16, -0.60), vec4(0.56, 0.36, 1.14, 0.56), vec4(0.52, -0.85, 1.18, -0.99), vec4(0.54, 0.82, 1.18, 1.00), vec4(0.60, -1.30, 1.16, -1.42), vec4(0.58, 1.28, 1.16, 1.46));
+    vec3 v = vec3(0.0); if (h.y < -0.95 || h.y > 1.0) return v; vec3 p = crownPolar(h); if (p.y < 0.9 || p.y > 2.5 || abs(p.z) < 0.2) return v; float si = max(sin(p.y), 0.5);
+    for (int i = 0; i < 6; i++) {
+      float id = float(i), s = (p.y - way[i].x) / (way[i].z - way[i].x); if (s < 0.55 || s > 2.6 || abs(p.z - way[i].w) > 0.9) continue;
+      float ph = way[i].y + (way[i].w - way[i].y) * s + ((sin(s * 4.3 + id * 1.7) - sin(id * 1.7)) * 0.060 + (sin(s * 9.5 + id * 2.9) - sin(id * 2.9)) * 0.016) / si, d = abs(p.z - ph) * si;
+      float d2 = abs(p.z - ph + (mod(id, 2.0) > 0.5 ? -0.40 : 0.40) * max(s - 1.12, 0.0) + 0.02 * sin(s * 13.0 + id)) * si, live = smoothstep(0.70, 0.95, s) * smoothstep(2.6, 1.3, s), w = 0.0080 * max(1.45 - 0.42 * s, 0.35);
+      float line = max(smoothstep(w * 1.9, w * 0.4, d), 0.7 * smoothstep(w * 1.6, w * 0.3, d2) * step(1.12, s)), halo = exp(-min(d, s > 1.12 ? d2 * 1.3 : 9.0) * 26.0);
+      float run = fract(s * 0.85 - time * (0.42 + 0.05 * mod(id, 3.0)) - id * 0.37), e = (run - 0.5) / 0.055, fire = exp(-e * e) * (0.55 + 0.9 * beat);
+      float sh = (p.z - ph) * si - 0.010; v = max(v, vec3(live * vec2(line, fire * (line + 0.30 * halo)), exp(-sh * sh * 1500.0) * smoothstep(1.02, 0.80, s)));
+    }
+    return v;
+  }
+#ifdef RV_MAT
+  in vec3 vUv; in vec3 vTan;      // vUv.z: how far inside the outline (0 = on it), in head units
+  float gLip = -1.0;      // how near the broken edge of the skull (0 = at it)
+  float lipShade() { return mix(0.22, 1.0, smoothstep(-0.040, -0.170, gLip)); }
+  vec3 backN(vec3 at) { return normalize(mat3(uModel) * ((at - vec3(0.0, 0.12, -0.92)) / vec3(1.174, 1.956, 1.540))); }
+  // CLASSIC'S FACE (js/v9/mask-material.js, maps classic-face): ruby enamel poured between raised gold, over dark iron. Fire glows
+  // through the glass where it is thin and rises with the music.
+  uniform vec4 uMatGold, uMatGlow, uMatFire;      // the mood's colour of the gold + the light of the kick (never more than three a second: RVMaterial.life); what glows in it; the fire's colour + the bass
+  vec3 glassFire(float thin, float glow, vec3 base, float nv) { float b = 0.60 + 0.35 * uMatFire.a; return base * thin * (0.64 + 0.92 * nv) * (b + 2.3 * uMatGold.a) + uMatFire.rgb * (glow * glow * (0.42 * b + 0.95 * uMatGold.a)); }
+  /** the broken glass of the back (detail-metal's fourth part, a height), laid on from the side w and its slopes there */
+  vec3 shellAt(vec2 p) { vec2 e = vec2(1.0 / 512.0, 0.0); float h = texture(uMatDet, p).a; return vec3(texture(uMatDet, p + e.xy).a - h, texture(uMatDet, p + e.yx).a - h, h); }
+  // the back of the head has no maps of its own: the same enamel without gold, its fine relief laid on from three sides
+  Surf backMat(vec3 at, vec3 Ng, vec3 Lr, vec3 V, float broken) {      // broken: how much of the cracks and chips shows. None where the face begins: a chip half faded in is a drawn outline on his forehead
+    Ng = backN(at); broken *= smoothstep(0.16, 0.50, dot(Ng, V));      // the round head's own normal: the face runs into it without a step. Seen from the edge a crack is a pen stroke: there it is gone
+    bool lite = uMatK.z < 0.01; vec3 broad = lite ? vec3(0.0) : textureLod(uMatDet, at.xy * 0.19 + at.z * 0.13, 5.0).xyz - 0.502, d = vec3(0.0); float dr = 0.0, med = 0.0, age = 2.2 * broad.z, dust = sat(0.5 + 3.0 * (textureLod(uMatDet, at.yx * 0.41 + 0.37, 4.0).z - 0.502));
+    float ht = 0.75, gild = 0.0; vec3 w = pow(abs(Lr), vec3(6.0)); w /= w.x + w.y + w.z; vec2 pz = at.zy * 0.62, py = at.xz * 0.62 + 0.31, px = at.xy * 0.62 + vec2(0.31, 0.83);
+    if (!lite) {      // three sizes: broad waves in the glass, cracks and broken places, the fine grain
+      vec3 a = vec3(0.0), b = a, e = a, sh = vec3(0.0); ht = 0.0;
+      if (w.x > 0.04) { vec3 q = shellAt(pz); d += vec3(0.0, -q.y, -q.x) * w.x; ht += q.z * w.x; } if (w.y > 0.04) { vec3 q = shellAt(py); d += vec3(-q.x, 0.0, -q.y) * w.y; ht += q.z * w.y; } if (w.z > 0.04) { vec3 q = shellAt(px); d += vec3(-q.x, -q.y, 0.0) * w.z; ht += q.z * w.z; }
+      ht /= dot(w, step(vec3(0.04), w)); d *= 5.5 * broken; ht = mix(0.75, ht, broken);
+      if (uMatK.y > 0.003) { a = texture(uMatDet, pz * 1.7).xyz; b = texture(uMatDet, py * 1.7).xyz; e = texture(uMatDet, px * 1.7).xyz; d += (vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(e.x, e.y, 0.0) * w.z - 0.502 * (1.0 - w)) * uMatK.y; dr = (dot(vec3(a.z, b.z, e.z), w) - 0.502) * uMatK.y; }
+      gild = smoothstep(0.56, 0.70, textureLod(uMatDet, at.yx * 0.23 + 0.11 + at.z * 0.09, 5.0).z + 0.08) * smoothstep(0.24, 0.12, ht); }
+    if (uMatShow.y == 2) ht = 0.75; if (uMatShow.y == 3) d = vec3(0.0);
+    float deep = smoothstep(0.50, 0.42, ht), thick = smoothstep(0.55, 1.0, ht), iron = deep * (1.0 - gild);
+    Surf q = surf(); q.base = mix(vec3(0.060, 0.0032, 0.0060), vec3(0.190, 0.0066, 0.0084), sat(0.35 + age * 1.2 + 0.55 * (1.0 - thick))); q.base = mix(q.base, vec3(0.016, 0.0085, 0.0075), 0.92 * iron); q.base = mix(q.base, vec3(0.915, 0.540, 0.175), gild); q.metal = gild;      // thick glass is dark, thin glass burns; under it lies iron, and somebody has mended a few of the cracks with gold
+    Ng = normalize(Ng + mat3(uModel) * vec3(broad.xy, 0.0) * 8.0); q.Ng = Ng; q.N = normalize(Ng + mat3(uModel) * d); q.T = normalize(cross(vec3(0.0, 1.0, 0.13), Ng)); q.rough = mix(clamp(0.48 + 0.20 * dust + dr + 0.25 * iron, 0.1, 0.85), 0.34, gild); q.f0 = 0.022; q.coatR = clamp(0.12 + 0.20 * dust + dr, 0.08, 0.6); q.coat = 0.85 * (1.0 - deep) * (1.0 - 0.55 * smoothstep(0.35, 0.80, dust));
+    q.ao = lipShade() * mix(0.55, 1.0, smoothstep(-1.9, -0.9, at.y)) * (1.0 - 0.60 * iron); q.shade = 1.0 - 0.45 * iron; return q;      // dark under the broken edge, in the cracks and at the neck
+  }
+  // the long shadow the key lamp throws over the face (baked): true while he looks ahead, gone as he turns away from that
+  float sunOf(float sun) { return mix(1.0, sun, smoothstep(0.70, 0.96, dot(normalize(transpose(mat3(uModel)) * K_DIR), K_DIR)) * step(0.01, uMatK.x)); }
+  float gPlain = 1.0;      // 0 on gold: no vein shows through it
+  // (faceSurf and coreSurf say what the surface is; headMat lights it, once)
+  Surf faceSurf(vec3 at, vec3 Ng, vec3 V, bool mapped, out vec3 fire, out vec3 nt, out Maps m) {
+    vec3 Lr = normalize(transpose(mat3(uModel)) * Ng); fire = vec3(0.0); nt = vec3(0.0, 0.0, 1.0); m = Maps(vec3(0.0), 1.0, 0.5, 0.0, 0.5, 0.0, 0.0, 1.0); Surf q;
+    if (mapped) {
+    float in1 = vUv.z, run = smoothstep(0.34, 0.0, in1); Ng = normalize(mix(Ng, backN(at), run)); Lr = normalize(transpose(mat3(uModel)) * Ng);      // no seam at the temples: long before the outline the face takes on the curve of the whole head
+    vec3 T = tangentOf(vTan, Ng); float spread, dr; m = mapsAt(vUv.xy, 0.0); gFine = mix(mix(0.25, 2.3, smoothstep(0.20, 0.58, m.rough)), 1.5, m.metal); vec3 N = normalOf(vUv.xy, Ng, T, vUv.xy * 7.0, 1.0, 0.0, spread, dr); float nv = max(dot(N, V), 0.0);
+    q = surf(); q.base = mix(pow(m.col, vec3(1.0 + 0.45 * (1.0 / max(nv, 0.34) - 1.0))), m.col, m.metal); q.base *= mix(vec3(1.45, 1.0, 1.10), vec3(1.0), m.metal);      // glass swallows more light the longer the way through it: that gives the head its roundness
+    q.N = N; q.Ng = Ng; q.T = T; q.metal = m.metal; q.rough = roughOf(m.rough, spread, dr); float sun = sunOf(m.sun); q.ao = m.ao * m.ao * lipShade() * mix(0.62, 1.0, sun); q.f0 = mix(0.022, 0.045, m.metal); q.coat = (1.0 - m.metal) * smoothstep(0.86, 0.38, m.rough); q.coatR = clamp(0.06 + 0.60 * (m.rough - 0.14) + 0.6 * dr, 0.06, 0.60); q.coat *= 1.0 - 0.75 * smoothstep(0.24, 0.52, q.coatR);      // worn glass has no clear layer left: a dull white veil over red looked like dried mud
+   
+    q.aniso = 0.35 * m.metal; q.shade = heightShade(vUv.xy, Ng, T, m.ht, 0.014, 8.0) * mix(0.10, 1.0, sun);
+    float pit = hollow(vUv.xy, m.ht, 5.0), deep = 0.70 * smoothstep(0.0, 0.110, pit), crest = sat(-pit * 14.0);      // the glass lies thick and dark in the hollows and beside the gold; gold is polished on its crests and black in its grooves
+    q.base *= mix(vec3(1.0), mix(vec3(0.42, 0.26, 0.30), vec3(0.40, 0.30, 0.24), m.metal), deep); q.base = mix(q.base, q.base * vec3(1.12, 1.16, 1.22), crest * m.metal); q.rough = clamp(q.rough + m.metal * (0.16 * deep - 0.09 * crest), 0.16, 0.95); q.shade *= 1.0 - 0.45 * deep; q.ao *= 1.0 - 0.30 * deep;
+    q.rough = min(q.rough + m.metal * 0.10 * clamp(length(fwidth(vUv.xy)) * 720.0 - 0.8, 0.0, 1.4), 0.95);      // far away one dot covers several dots of the map: thin gold answers softer there, so its shine does not crawl when the head moves
+    q.base *= mix(vec3(1.0), uMatGold.rgb, m.metal); float near = textureLod(uMatOrm, vUv.xy, 4.6).b * (1.0 - m.metal);      // near: gold close by. Its light falls on the glass beside it
+    gPlain = 1.0 - m.metal; fire = (glassFire(m.thin, m.glow, m.col, nv) + m.metal * (uMatGlow.rgb * 1.5 + vec3(1.70, 0.90, 0.26) * uMatGold.rgb * uMatGold.a) * mix(0.18, 1.0, crest) * (1.0 - 0.9 * deep) * (0.25 + 0.95 * sat(dot(N, K_DIR))) + near * (vec3(0.95, 0.20, 0.042) * uMatGold.rgb * uMatGold.a + 0.25 * uMatGlow.rgb)) * mix(0.35, 1.0, m.ao); nt = normalize(vec3(dot(N, T), dot(N, cross(Ng, T)), dot(N, Ng)));
+    if (in1 < 0.27) { float k = smoothstep(0.27, 0.05, in1 + 0.30 * smoothstep(0.02, 0.14, in1) * (textureLod(uMatDet, at.xy * 0.23, 4.0).z - 0.502)); q = blend(q, backMat(at, Ng, Lr, V, smoothstep(0.55, 0.96, k)), k); fire *= 1.0 - k; gPlain = mix(gPlain, 1.0, k); }
+    } else q = backMat(at, Ng, Lr, V, 1.0);
+    return q;
+  }
+  // REACTIV CORE'S FACE (maps core-face): plates of black chrome over the bones, worn bright on their edges, a gold wire in the joints, fire in the cuts
+  Surf coreSurf(vec3 at, vec3 Ng, vec3 V, bool mapped, out vec3 fire, out vec3 nt, out Maps m) {
+    vec3 Nh = backN(at), Lr = normalize(transpose(mat3(uModel)) * Ng); fire = vec3(0.0); nt = vec3(0.0, 0.0, 1.0); m = Maps(vec3(0.0), 1.0, 0.5, 0.0, 0.5, 0.0, 0.0, 1.0); Surf q, b; float in1 = mapped ? vUv.z : 0.0, k = mapped ? smoothstep(0.20, 0.03, in1) : 1.0;
+    if (k > 0.001) {      // the back: one plain shell of the same steel, its fine relief from the side it looks to
+      vec2 p = (abs(Lr.x) > 0.6 ? at.zy : abs(Lr.y) > 0.6 ? at.xz : at.xy) * 1.05; vec3 d = (texture(uMatDet, p).xyz - 0.502) * uMatK.y; float age = textureLod(uMatDet, at.xy * 0.19 + at.z * 0.13, 5.0).z - 0.502;
+      b = surf(); b.Ng = Nh; b.N = normalize(Nh + mat3(uModel) * vec3(d.xy, 0.0) * 0.5); b.T = normalize(cross(vec3(0.0, 1.0, 0.13), Nh)); b.metal = 0.9; b.base = mix(vec3(0.085, 0.070, 0.064), vec3(0.130, 0.072, 0.095), sat(0.5 + 4.0 * age)); b.rough = clamp(0.30 + 1.2 * age + d.z, 0.16, 0.7); b.ao = lipShade() * mix(0.45, 1.0, smoothstep(-1.9, -0.9, at.y)); b.f0 = 0.04; }
+    if (k < 0.999) {
+      Ng = normalize(mix(Ng, Nh, smoothstep(0.30, 0.0, in1))); vec3 T = tangentOf(vTan, Ng); float spread, dr; m = mapsAt(vUv.xy, 0.0); gFine = 0.35 + 1.6 * smoothstep(0.20, 0.60, m.rough); vec3 N = normalOf(vUv.xy, Ng, T, vUv.xy * 8.0, 1.0, 0.0, spread, dr); float sun = sunOf(m.sun);
+      q = surf(); q.base = m.col * mix(1.35, 1.0, smoothstep(0.25, 0.60, m.col.r)); q.N = N; q.Ng = Ng; q.T = T; q.metal = m.metal; q.f0 = 0.04; q.rough = clamp(roughOf(m.rough, spread, dr) + 0.08 * clamp(length(fwidth(vUv.xy)) * 720.0 - 0.8, 0.0, 1.4), 0.10, 0.95); q.aniso = 0.30 * m.metal;
+      q.ao = m.ao * mix(1.0, m.ao, 0.4) * lipShade() * mix(0.62, 1.0, sun); q.shade = heightShade(vUv.xy, Ng, T, m.ht, 0.014, 8.0) * mix(0.08, 1.0, sun);
+      float pit = hollow(vUv.xy, m.ht, 5.0); q.base *= mix(vec3(1.0), vec3(0.45, 0.38, 0.36), 0.70 * smoothstep(0.0, 0.110, pit)); gPlain = 1.0 - smoothstep(0.1, 0.5, m.glow);
+      float beat = 0.60 + 0.45 * uMatFire.a + 1.1 * uMatGold.a; fire = (uMatFire.rgb * vec3(1.0, 0.73, 0.73) * (m.glow * 1.10 + 0.20 * m.thin * m.thin) + vec3(1.0, 0.62, 0.22) * 1.3 * m.glow * m.glow * m.glow) * beat; nt = normalize(vec3(dot(N, T), dot(N, cross(Ng, T)), dot(N, Ng)));
+      if (k > 0.001) { q = blend(q, b, k); fire *= 1.0 - k; }
+    } else q = b;
+    return q;
+  }
+  vec3 headMat(bool core, vec3 at, vec3 Ng, vec3 V) {
+    vec3 fire, nt; Maps m; Surf q; bool mapped = uSkull < 0.5; if (core) q = coreSurf(at, Ng, V, mapped, fire, nt, m); else q = faceSurf(at, Ng, V, mapped, fire, nt, m);
+    gRim = rimOf(backN(at), V); vec3 c = material(q, V); if (core) {
+    // the large orbs that pass close by: their soft shadow away from the key lamp, and their warm light on the steel (js/v9/mask-orbits.js lamps)
+    vec3 R = reflect(-V, q.N); float sh = 1.0; for (int i = 0; i < 4; i++) { vec3 l = uOrb[i].xyz - vWorld; float t = max(dot(l, K_DIR), 0.0); sh *= 1.0 - 0.62 * min(1.0, uOrb[i].w * 6.0) * smoothstep(0.11 + 0.10 * t, 0.03, length(l - K_DIR * t)) * smoothstep(1.3, 0.3, t); } c *= sh;
+    for (int i = 0; i < 4; i++) { vec3 l = uOrb[i].xyz - vWorld; float d2 = dot(l, l), w = uOrb[i].w / (1.0 + 14.0 * d2); if (w > 0.002) { l /= sqrt(d2) + 1e-4; c += vec3(1.0, 0.36, 0.07) * w * q.ao * (0.10 * max(dot(q.N, l), 0.0) + (q.base * 3.0 + 0.1) * sq(sq(sq(sq(max(dot(R, l), 0.0)))))); } }
+    } c += fire; if (mapped) showMap(m, nt, c); return c;
+  }
+#endif
   void main() {
+    float lip = uSeatCut.w > 0.0 && vRest.y > 0.2 ? crownCut(vRest) : -1.0;      // (below the brows nothing is cut, so nothing is worked out)
+    if (lip > -0.045) discard;      // (his skull is broken open, the brain lies inside: js/v9/mask-crown.js)
     vec3 N = normalize(vNrm); if (!gl_FrontFacing) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec3 V = normalize(uCam - vWorld);
     vec3 SH = mix(uShade, uShade2, smoothstep(-1.5, 0.8, vRest.y + 0.30 * sin(vRest.x * 1.7 + uTime * 0.35)));
     float kd = pow(max(dot(N, normalize(vec3(-0.50, 0.52, 0.70))), 0.0), 1.3), rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
     vec3 col = SH * (0.10 + 0.60 * kd + 0.9 * rim) * uSkin * uGain * (0.8 + 0.4 * uBass + 0.3 * uBeat) * (1.0 - clamp(uShatter * 1.6, 0.0, 1.0));
+#ifdef RV_MAT
+    gLip = lip; if (uEnamel > 0.0) col *= 1.0 - uMatK.x;                              // the mood lights the edge, it never paints the enamel
+#endif
     float hole = 0.0;                                                     // where a gift has blasted the points off, the surface under them is gone too
     for (int i = 0; i < 10; i++) { if (i >= uNImp) break; float age = uImpT[i].x; if (uImpT[i].y > 0.0 && age >= 0.0 && age < 6.0) { vec3 dv = vRest - uImp[i].xyz; hole += uImpT[i].y * exp(-dot(dv, dv) / (uImp[i].w * uImp[i].w)) * exp(-age * uImpT[i].z); } }
     float lum = dot(col, vec3(0.45, 0.35, 0.20));
@@ -870,6 +1016,36 @@
     }
     col = col * (1.0 - dmgS) + v8c * (1.0 - dmgS);
     // no edge: the surface is gone before the outline, and at grazing angles
+    if (uEnamel > 0.0) {
+      vec3 under = vec3(0.0); float dusk = 1.0; if (uSeatCut.w > 0.0) { vec3 vn = crownVein(vRest, mod(uTime, 300.0), uBeat) * max(smoothstep(0.30, 0.42, vRest.y), smoothstep(0.72, 0.86, abs(vRest.x))) * (1.0 - clamp(vMask.y, 0.0, 1.0));
+#ifdef RV_MAT
+      { float sv = (crownPolar(vRest).y - 0.55) / 0.62 + 90.0 * max(length(fwidth(vRest)) - 0.0022, 0.0); vn.xy *= mix(1.0, smoothstep(2.05, 1.20, sv), uMatK.x); }      // they thin out and sink into the glass; where a vein would be thinner than a dot it is gone, instead of breaking into a dotted line
+#endif
+      dusk = 1.0 - 0.62 * vn.z; under = vec3(0.50, 0.085, 0.016) * vn.x + (vec3(1.0, 0.22, 0.045) + vec3(1.0, 0.70, 0.36) * vn.x) * vn.y * 2.4 + vec3(1.0, 0.13, 0.022) * exp(lip * 15.0) * (0.16 + 0.26 * uBeat + 0.10 * uBass); }      // (the last part: the brain's light spills over the broken edge)
+      vec3 paint = vec3(0.0), body = vec3(0.0);
+#ifdef RV_MAT
+      bool core = uBody > 0.02;      // (which mask's maps are on: Core's from here on, Classic's paint is as good as gone by then)
+      if (uGain > 0.001 && (core || uMatK.x < 0.999)) paint = enamelOf(N, V, vRest, SH);
+      if (uBody > 0.0 && (!core || uMatK.x < 0.999)) body = chromeOf(N, V); if (uMatK.x > 0.001 && (core || uGain > 0.001)) { vec3 lit = headMat(core, vRest, N, V); if (core) body = mix(body, lit, uMatK.x); else paint = mix(paint, lit, uMatK.x); }
+      under *= mix(1.0, 0.62 * gPlain, uMatK.x);
+#else
+      paint = enamelOf(N, V, vRest, SH); if (uBody > 0.0) body = chromeOf(N, V);
+#endif
+      vec3 en = dusk * ((paint + under) * uEnamel * uGain + (uBody > 0.0 ? (body + under * 0.8) * uBody : vec3(0.0))) * (1.0 - clamp(uShatter * 1.6, 0.0, 1.0)) * (1.0 - clamp(hole * 1.4, 0.0, 1.0)) * (1.0 - dmgS) * (1.0 - 0.9 * uV8.y);
+      if (uHyW.w > 0.0) { float hb2; vec4 s = mix(uHyA, uHyB, hyFront(vRest, hb2)); en *= 1.0 - 0.8 * clamp(max(s.z, s.w), 0.0, 1.0); }      // molten and shards bring their own surface
+#ifdef RV_MAT
+      float fl = uFlash.a * (1.0 - 0.75 * uMatK.x);      // a flash of the music lights enamel, it does not repaint it (a sung aah turned the whole face mauve-grey)
+#else
+      float fl = uFlash.a;
+#endif
+      en = mix(en, uFlash.rgb * dot(en, vec3(0.45, 0.35, 0.20)) * 1.9, fl);
+      if (uSkull > 0.5) { o = vec4(en, 1.0); return; }
+      float old = 1.0 - smoothstep(0.0, 0.11, vMask.w);
+#ifdef RV_MAT
+      old *= 1.0 - uMatK.x;      // (the old skin's rim light drew a line where the face runs into the head)
+#endif
+      o = vec4(en + scorch + col * (1.0 - clamp(hole * 1.4, 0.0, 1.0)) * old, 1.0); return;
+    }
     o = vec4((col * (1.0 - clamp(hole * 1.4, 0.0, 1.0)) + scorch) * (1.0 - smoothstep(0.0, 0.11, vMask.w)) * smoothstep(0.05, 0.45, dot(N, V)), 1.0);
   }`;
   // missiles and comment streaks: plain points with a colour and a size, made on the CPU each frame (a few hundred)
@@ -1165,22 +1341,34 @@
     const prog = (v, f) => G.program(hlCut(v), hlCut(f));
     const hlU = (q, X) => (HL_ON ? q.uv('uHL', 4, X ? X.pos : HL0).uv('uHLc', 3, X ? X.col : HLC0).u('uHLA', G.W / G.H) : q);
     const progs = { chrome: prog(FACE_VS, CHROME_FS), obsidian: prog(FACE_VS, OBS_FS), clay: prog(FACE_VS, CLAY_FS), occlude: prog(FACE_VS, OCCLUDE_FS) };
-    progs.skin = prog(FACE_VS, SKIN_FS);
+    progs.skin = prog(FACE_VS, SKIN_FS); if (root.RVMaterial) root.RVMaterial.on(G).twin(progs.skin, FACE_VS, SKIN_FS);
     const pEye = prog(EYE_VS, EYE_FS), pMouth = prog(MOUTH_VS, MOUTH_FS), pPart = prog(PART_VS, PART_FS), pPart2 = prog(PART2_VS, PART_FS), pFx = prog(FXP_VS, PART_FS), pBg = prog(G.FS_TRI, BG_FS);
     // ---- the face mesh
     const bPos = G.buffer(core.pos, true), bNrm = G.buffer(core.nrm, true), bAct = G.buffer(core.act, true), bRest = G.buffer(M.rest);
     const mask4 = new Float32Array(nF * 4), mask2 = new Float32Array(nF * 2);
     for (let i = 0; i < nF; i++) { mask4[i * 4] = M.mask.lip[i]; mask4[i * 4 + 1] = M.mask.lid[i]; mask4[i * 4 + 2] = M.mask.brow[i]; mask4[i * 4 + 3] = M.mask.rim[i]; mask2[i * 2] = M.mask.lipIn[i]; mask2[i * 2 + 1] = M.mask.feature[i]; }
     const bMask = G.buffer(mask4), bMask2 = G.buffer(mask2);
+    const FUV = root.RVMaterial && root.VTMaskV9 && root.VTFaceCanonical ? root.VTMaskV9.fineUV(M, root.VTFaceCanonical.UV) : null, bUv = FUV && G.buffer(root.RVMaterial.withEdge(FUV, M.rest, M.mask.rim)), bTan = FUV && G.buffer(root.RVMaterial.tangents(M.rest, M.restN, FUV, M.index));      // where each point lies on the maps
     const ibo = gl.createBuffer();
     const faceVao = {};
     for (const k in progs) {
       const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-      G.attrib(progs[k], 'aPos', bPos, 3); G.attrib(progs[k], 'aNrm', bNrm, 3); G.attrib(progs[k], 'aRest', bRest, 3); G.attrib(progs[k], 'aMask', bMask, 4); G.attrib(progs[k], 'aMask2', bMask2, 2); G.attrib(progs[k], 'aAct', bAct, 1);
+      G.attrib(progs[k], 'aPos', bPos, 3); G.attrib(progs[k], 'aNrm', bNrm, 3); G.attrib(progs[k], 'aRest', bRest, 3); G.attrib(progs[k], 'aMask', bMask, 4); G.attrib(progs[k], 'aMask2', bMask2, 2); G.attrib(progs[k], 'aAct', bAct, 1); if (FUV && k === 'skin') { G.attrib({ a: () => 6 }, '', bUv, 3); G.attrib({ a: () => 7 }, '', bTan, 3); }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
       if (!faceVao._filled) { gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, M.index, gl.STATIC_DRAW); faceVao._filled = true; }
       faceVao[k] = vao;
     }
+    // ---- the back of the head: the cranium the points' head and Reactiv Core have too, a little inside them (skin program)
+    const SKULL = { c: [0, 0.12, -0.92], r: [1.10 * 0.985, 1.42 * 0.985, 1.26 * 0.985] }, skull = (() => {
+      const p = [], n = [], ix = [], A = 40, B = 24;
+      for (let j = 0; j <= B; j++) for (let i = 0; i <= A; i++) { const a = j / B * Math.PI, b = i / A * Math.PI * 2, u = [Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)], hy = Math.min(1, Math.max(0, (SKULL.c[1] + u[1] * SKULL.r[1] - 0.66) / 0.24)), flat = u[2] > 0 ? 0.42 + 0.58 * hy * hy * (3 - 2 * hy) : 1, r = [SKULL.r[0], SKULL.r[1], SKULL.r[2] * flat], m = u.map((x, k) => x / r[k]), l = Math.hypot(...m); p.push(...u.map((x, k) => SKULL.c[k] + x * r[k])); /* flat behind the face: the round skull came out through the eye sockets and drew a hard dark wedge under each eye */ n.push(...m.map((x) => x / l)); }
+      for (let j = 0; j < B; j++) for (let i = 0; i < A; i++) { const a = j * (A + 1) + i, b = a + A + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
+      const own = root.RVMaterial && root.RVMaterial.backOfHead(SKULL, M.rest, M.mask.rim); if (own) { p.length = 0; n.length = 0; ix.length = 0; for (const x of own.p) p.push(x); for (const x of own.n) n.push(x); for (const x of own.ix) ix.push(x); }      // the one that meets his own face
+      const vao = gl.createVertexArray(), bp = G.buffer(new Float32Array(p)); gl.bindVertexArray(vao);
+      G.attrib(progs.skin, 'aPos', bp, 3); G.attrib(progs.skin, 'aRest', bp, 3); G.attrib(progs.skin, 'aNrm', G.buffer(new Float32Array(n)), 3);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW); gl.bindVertexArray(null);
+      return { vao, n: ix.length };
+    })();
     // ---- an eyeball
     const sv = [], si = [], SEG = 28, RINGS = 18;
     for (let j = 0; j <= RINGS; j++) for (let i = 0; i <= SEG; i++) { const a = j / RINGS * Math.PI, b = i / SEG * 2 * Math.PI; sv.push(Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)); }
@@ -1257,7 +1445,7 @@
       particlesB: { count: 30000, tail: 6000, px: 0.0400, key: 0.85, amb: 0.26, rim: 2.30, line: 2.4, lineWhite: 0.45, burst: 1.50, kick: 0.060, wave: 1.8, sparkle: 1.8, skin: 0.105, bloom: 0.55, dof: 0.0040 },
     };
     // round 3: Bolder as the base for the colour system, the particle eyes and the gift / chat effects
-    V2.particlesC = { ...V2.particlesB };
+    V2.particlesC = { ...V2.particlesB, line: 1.7, lineWhite: 0.22 };      // brows of gold, not burnt out to white
     const part2 = {};
     const FXMAX = 24000, fxData = new Float32Array(FXMAX * 7), fxBuf = G.buffer(fxData, true), fxVao = gl.createVertexArray();
     gl.bindVertexArray(fxVao); G.attrib(pFx, 'aPos', fxBuf, 3, { stride: 28, offset: 0 }); G.attrib(pFx, 'aCol', fxBuf, 4, { stride: 28, offset: 12 }); gl.bindVertexArray(null);
@@ -1409,7 +1597,7 @@
       return { vao, n: cnt };
     }
 
-    const kickU = new Float32Array(16), hitU = new Float32Array(8);
+    let LIFE = null; const kickU = new Float32Array(16), hitU = new Float32Array(8);
     const CRIM3 = [1.0, 0.045, 0.03], CHROME3 = [1.0, 0.93, 0.86], IMP0 = new Float32Array(40), IMPT0 = new Float32Array(40).fill(0), IMPC0 = new Float32Array(30);
     for (let i = 0; i < 10; i++) IMPT0[i * 4] = 99;
     const TAP0 = new Float32Array(24); for (let i = 0; i < 6; i++) TAP0[i * 4 + 3] = 99;
@@ -1504,11 +1692,23 @@
       }
       return n;
     }
-    const mind = root.VTMaskBrain && root.VTMaskBrain.light ? root.VTMaskBrain.light(G, 'mask/v9/') : null;      // Classic's brain of light (js/v9/mask-brain.js)
+    const mind = root.VTMaskBrain && root.VTMaskBrain.light ? root.VTMaskBrain.light(G, 'mask/v9/') : null;      // Classic's brain (js/v9/mask-brain.js)
+    const calm = root.VTMaskOrbits && root.RVMaskParts && root.RVMaskParts.classicOrbits === true ? root.VTMaskOrbits.on(G, { quiet: true }) : null; let calmAt = null;      // an option, off by itself: two quiet orbits round Classic (js/v9/mask-orbits.js)
     const jewel = root.VTMaskEyes ? root.VTMaskEyes.on(G) : null;
+    // in the melt his lids are where the bent face has them: the coarse point each fine one stands for carries the place over
+    let own = null, bentCo = null;
+    const bent = () => {
+      if (!own) { own = new Int32Array(M.nCoarse).fill(-1); for (let f = Math.min(M.nCoarse, M.nFine) - 1; f >= 0; f--) { let c = -1, w = 0; for (let k = M.ptr[f]; k < M.ptr[f + 1]; k++) if (M.wgt[k] > w) { w = M.wgt[k]; c = M.col[k]; } if (c >= 0) own[c] = f; } }
+      if (!bentCo || bentCo.length !== core.coarse.length) bentCo = new Float32Array(core.coarse.length); bentCo.set(core.coarse);
+      for (let v = 0; v < M.nCoarse; v++) if (own[v] >= 0) for (let k = 0; k < 3; k++) bentCo[v * 3 + k] = core.pos[own[v] * 3 + k];
+      return bentCo;
+    };
+    // and the open head comes down with his hairline (corner 10), or the brain would hang in the air
+    const sunk = (m) => { const at = bent(), d = [30, 31, 32].map((i) => at[i] - core.coarse[i]), o = Array.from(m); for (let r = 0; r < 3; r++) o[12 + r] += m[r] * d[0] + m[4 + r] * d[1] + m[8 + r] * d[2]; return o; };
+    const lips = root.VTMaskMouth ? root.VTMaskMouth.on(G) : null;      // the solid mouth (js/v9/mask-mouth.js); without it the lit opening
     const VIEW = { fov: 19.5 * Math.PI / 180, dist: 14, targetY: -0.60, halfH: 2.405 };
     const LASTV = { vp: null, model: null, R: null, sc: 0, hx: 0, hy: 0, at: -9 };      // V9 GIFT MISSILES: the last picture's camera, for mask.headState() (read only)
-    const DMG0 = new Float32Array(64), V80 = [0, 0, 0, 0], V8FIRE0 = [1.0, 0.55, 0.12], HYW0 = [-1, 0, 0, 0];
+    const ORB0 = new Float32Array(16), DMG0 = new Float32Array(64), V80 = [0, 0, 0, 0], V8FIRE0 = [1.0, 0.55, 0.12], HYW0 = [-1, 0, 0, 0];
     function draw(look, S) {
       const { time: t, audio: A } = S;
       for (let i = 0; i < 8; i++) { const k = S.kicks[i] || [99, 0]; kickU[i * 2] = k[0]; kickU[i * 2 + 1] = k[1]; }
@@ -1556,7 +1756,7 @@
       const hs = [(vp[0] * hc[0] + vp[4] * hc[1] + vp[8] * hc[2] + vp[12]) / cw, (vp[1] * hc[0] + vp[5] * hc[1] + vp[9] * hc[2] + vp[13]) / cw];
       const headR = 1.15 * sc * ps / VIEW.halfH;
 
-      gl.bindBuffer(gl.ARRAY_BUFFER, bPos); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.pos);
+      gl.bindBuffer(gl.ARRAY_BUFFER, bPos); gl.bufferSubData(gl.ARRAY_BUFFER, 0, lips && lips.skin && V2[look] && !(S.pts && S.pts.n > 0) ? lips.skin(core) : core.pos);      // (the skin fastened to the lips, or a gap opens beside them)
       gl.bindBuffer(gl.ARRAY_BUFFER, bNrm); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.nrm);
       gl.bindBuffer(gl.ARRAY_BUFFER, bAct); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.act);
       // mouth geometry
@@ -1569,6 +1769,7 @@
       mouthPos[NR * 6] = cx; mouthPos[NR * 6 + 1] = cy; mouthPos[NR * 6 + 2] = cz - 0.34;
       gl.bindBuffer(gl.ARRAY_BUFFER, bMouth); gl.bufferSubData(gl.ARRAY_BUFFER, 0, mouthPos);
 
+      if (root.RVMaterial) { try { root.RVMaterial.on(G).frame(t, { camera: !!G.alpha, mask: G.alpha || !V2[look] ? '' : V9 && V9.body > 0 ? 'core' : !V9 || V9.fade > 0 ? 'classic' : '' }); } catch (e) { root.RVMaskParts = Object.assign(root.RVMaskParts || {}, { material: false }); console.warn('mask material switched off: ' + String(e && e.message || e).slice(0, 160)); } }      // the maps, the studio light and the room's colours (js/v9/mask-material.js)
       G.beginScene();
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
       const bgStyle = look === 'chrome' ? 0 : look === 'particles' || V2[look] ? 1 : look === 'obsidian' ? 2 : 1;
@@ -1597,8 +1798,16 @@
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
       const v2 = V2[look] || null;
       const style = v2 ? 2 : look === 'obsidian' ? 1 : look === 'particles' ? 2 : 0;
+      const melting = !!(S.pts && S.pts.n > 0), wax = melting && !!v2 && !(V9 && V9.body > 0.02) && gainK > 0.02 && !!root.RVMaterial && root.RVMaterial.on(G).pick(progs.skin, 'classic-face', { part: 'Face' }) !== progs.skin;      // with the maps on, his enamel and his gold themselves go soft and run
+      const enamel = v2 && (!melting || wax) ? Math.max(0, 1 - VIZ * 25) : 0;      // the solid head: Classic's own (another style fades it with uGain); a melting face is wax and keeps its points
+      const body = enamel > 0 && V9 && V9.body ? V9.body * FK * (FX ? 1 - 0.42 * FX.brace : 1) : 0;      // (Reactiv Core: black chrome in place of the ruby, which left with the classic points)
+      const open = v2 && enamel > 0 && !melting && root.VTMaskBrain && (body > 0.5 ? V9.bodyCut : mind && mind.stats().shown > 0.6);
       const faceProg = v2 ? 'skin' : look === 'particles' ? 'occlude' : look;
-      common(progs[faceProg]).u('uRipple', look === 'chrome' ? 0.022 : look === 'obsidian' ? 0.006 : 0).u('uShrink', look === 'particles' || v2 ? 0.03 : 0).u('uSkin', v2 ? v2.skin : 0);
+      const RM = root.RVMaterial, faceMaps = RM ? RM.faceSet(faceProg === 'skin' && enamel > 0, gainK, body) : '', skinP = RM && faceMaps ? RM.on(G).pick(progs.skin, faceMaps, { part: 'Face' }) : progs[faceProg];
+      common(skinP).u('uRipple', look === 'chrome' ? 0.022 : look === 'obsidian' ? 0.006 : 0).u('uShrink', look === 'particles' || v2 ? 0.03 : 0).u('uSkin', v2 ? v2.skin : 0).u('uEnamel', enamel).u('uBody', body).uv('uOrb', 4, body > 0.02 && V9.orbs ? V9.orbs(model, sc) || ORB0 : ORB0).u('uSkull', 0).u('uSeatCut', open ? root.VTMaskBrain.SEAT : V80);
+      const hue = PAL ? PAL.shade : null, hm = hue ? Math.max(hue[0], hue[1], hue[2], 1e-3) : 1;      // the mood colours the kicker only
+      const matK = faceProg === 'skin' && RM ? RM.on(G).bind(skinP, faceMaps, { part: 'Face', detail: 'detail-metal', detailK: 1.0, kick: hue ? hue.map((x, i) => 0.5 * RM.KICK[i] + 0.15 * x / hm) : RM.KICK }) : 0;
+      if (matK > 0) { LIFE = LIFE || RM.life(); const L = LIFE.step(t, A, PAL ? PAL.hype : 0, PAL, { bs: core.bs, names: core.bsNames }); skinP.u('uMatGold', [...L.gold, L.kick * L.power]).u('uMatGlow', [...L.glow, 0]).u('uMatFire', [...L.fire, L.bass]); }      // the kick and his mood stand in the gold
       const solid = VIZ < 0.04 && !(V8U && V8U.gone) && FH;                     // in the visualizer there is no head to hide points behind (V8: nor after the boss has exploded)
       // DEC 11 (owner bug: a BLACK disc round the rabbit's chin and jaw): a host model (the Hatter, Conjure, Neon, Toxic) owns the head and is smaller
       // than his tracked face, so the dark face under it showed past its jaw. Its hook's seeThrough (0..1) fades this dark face, its eyeballs and its
@@ -1607,9 +1816,10 @@
       if (seeK >= 0.999) gl.colorMask(false, false, false, false);
       else if (seeK > 0) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - seeK); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
       if (solid) { gl.bindVertexArray(faceVao[faceProg]); gl.drawElements(gl.TRIANGLES, M.index.length, gl.UNSIGNED_INT, 0); }
+      if (solid && enamel > 0 && !melting && (gainK > 0.02 || body > 0.02) && !seeK) { skinP.u('uShrink', 0).u('uRipple', 0).u('uSkull', 1); gl.bindVertexArray(skull.vao); gl.drawElements(gl.TRIANGLES, skull.n, gl.UNSIGNED_SHORT, 0); }
       common(pEye).ui('uStyle', style); gl.bindVertexArray(eyeVao);
-      if (solid) for (const e of core.eyes) { pEye.u('uCenter', e.c).u('uRadius', look === 'particles' ? e.r * 0.94 : e.r).u('uGaze', e.gaze); gl.drawElements(gl.TRIANGLES, si.length, gl.UNSIGNED_SHORT, 0); }
-      common(pMouth).ui('uStyle', v2 ? 3 : style).u('uOpen', core.mouth.open); gl.bindVertexArray(mouthVao); if (solid && !(V9 && V9.solo)) gl.drawElements(gl.TRIANGLES, mi.length, gl.UNSIGNED_SHORT, 0);
+      if (solid) for (const e of core.eyes) { pEye.u('uCenter', e.c).u('uRadius', look === 'particles' ? e.r * 0.94 : e.r * (1 - 0.60 * matK)).u('uGaze', e.gaze); gl.drawElements(gl.TRIANGLES, si.length, gl.UNSIGNED_SHORT, 0); }
+      common(pMouth).ui('uStyle', v2 ? 3 : style).u('uOpen', core.mouth.open); gl.bindVertexArray(mouthVao); if (solid && !(V9 && V9.solo) && !(matK > 0.999 && lips && lips.full && lips.full())) gl.drawElements(gl.TRIANGLES, mi.length, gl.UNSIGNED_SHORT, 0);      // (the new lips bring an inside of their own)
       if (seeK > 0) { gl.colorMask(true, true, true, true); if (!seeBlend) gl.disable(gl.BLEND); }      // (the state as it was: what follows sets its own blend)
 
       if (look === 'particles') {
@@ -1643,7 +1853,7 @@
         }
         common(pPart2); G.bindTex(0, pt.posTex.tex); G.bindTex(1, pt.nrmTex.tex);
         pPart2.ui('uPosTex', 0).ui('uNrmTex', 1).u('uPx', G.H * v2.px).u('uFocus', VIEW.dist - 0.35 * sc).u('uDof', G.H * v2.dof)
-          .u('uKey', v2.key).u('uAmb', v2.amb).u('uRim', v2.rim).u('uLine', v2.line).u('uLineWhite', v2.lineWhite).u('uBurst', v2.burst).u('uKickAmt', v2.kick).u('uSparkle', v2.sparkle).u('uWave', v2.wave);
+          .u('uKey', v2.key).u('uAmb', v2.amb).u('uRim', v2.rim).u('uLine', v2.line).u('uLineWhite', v2.lineWhite).u('uBurst', v2.burst).u('uKickAmt', v2.kick).u('uSparkle', v2.sparkle).u('uWave', v2.wave).u('uQuiet', (0.9 + 0.1 * matK) * enamel);
         pPart2.ui('uMode', 2).u('uViewProj', vp0).u('uModel', M4.trs([1, 0, 0, 0, 1, 0, 0, 0, 1], 1, [0, 0, 0])); gl.bindVertexArray(pt.dust.vao); if (!(V9 && V9.dust === false)) gl.drawArrays(gl.POINTS, 0, pt.dust.n);      // (V9 INTEGRATION: only a style that says dust: false hides the dust; Quantum Flow says nothing and keeps it, as built)
         pPart2.u('uViewProj', vp).u('uModel', model).u('uPx', G.H * v2.px * ps).u('uDof', G.H * v2.dof * ps);
         if (!(V9 && V9.solo) && FH) {
@@ -1651,13 +1861,16 @@
         pPart2.ui('uMode', 4);
         for (const k of HEADP) { const hs = headSets[k] || (headSets[k] = buildHeadSet(k)); gl.bindVertexArray(hs.vao); gl.drawArrays(gl.POINTS, 0, hs.n); }
         pPart2.ui('uMode', 0); gl.bindVertexArray(pt.face.vao); gl.drawArrays(gl.POINTS, 0, pt.face.n);
-        if (mind) mind.draw({ t, audio: A, kicks: S.kicks, model, vp, cam, key: PAL ? PAL.key : null, px: G.H * 0.0105 * ps, fade: Math.min(1, Math.max(0, gainK)) * Math.max(0, 1 - VIZ * 3), gain: (PAL ? PAL.gain : 1) * (FX ? 1 - 0.42 * FX.brace : 1) });
+        if (mind) mind.draw({ core: wax ? {} : core, t, audio: A, kicks: S.kicks, model: wax && core.coarse ? sunk(model) : model, vp, cam, key: PAL ? PAL.key : null, px: G.H * 0.0105 * ps, fade: Math.min(1, Math.max(0, gainK)) * Math.max(0, 1 - VIZ * 3), gain: (PAL ? PAL.gain : 1) * (FX ? 1 - 0.42 * FX.brace : 1) });
         const eyeSetNow = pt.eyes[S.eyeStyle === 2 ? 2 : 1];
         pPart2.use().ui('uMode', 1); gl.bindVertexArray(eyeSetNow.vao);      // (use: the brain drew with its own program)
+        // the ruby lips: not on a melting face, whose mouth runs with the wax
+        if (lips && core.coarse && (!melting || wax)) { lips.draw({ look: 'classic', co: wax ? bent() : core.coarse, bs: core.bs, names: core.bsNames, t, audio: A, model, vp, cam, fade: Math.min(1, Math.max(0, gainK)) * Math.max(0, 1 - VIZ * 3), gain: (PAL ? PAL.gain : 1) * (FX ? 1 - 0.42 * FX.brace : 1) }); pPart2.use(); gl.bindVertexArray(eyeSetNow.vao); }
         // the amber eyes (js/v9/mask-eyes.js): solid, so they leave with the Visualizer as well; without them the eyes of points
-        if (!(jewel && core.coarse && jewel.draw({ look: 'classic', co: core.coarse, eyes: core.eyes, t, audio: A, kicks: S.kicks, model, vp, fade: Math.min(1, Math.max(0, gainK)) * Math.max(0, 1 - VIZ * 3), gain: (PAL ? PAL.gain : 1) * (FX ? 1 - 0.42 * FX.brace : 1), mood: PAL ? PAL.key : null })))
+        if (!(jewel && core.coarse && jewel.draw({ look: 'classic', cam, co: wax ? bent() : core.coarse, eyes: core.eyes, t, audio: A, kicks: S.kicks, model, vp, fade: Math.min(1, Math.max(0, gainK)) * Math.max(0, 1 - VIZ * 3), gain: (PAL ? PAL.gain : 1) * (FX ? 1 - 0.42 * FX.brace : 1), mood: PAL ? PAL.key : null })))
           for (const e of core.eyes) { pPart2.u('uEyeC', e.c).u('uEyeR', e.r).u('uGaze', e.gaze).u('uEyeOpen', e.open); gl.drawArrays(gl.POINTS, 0, eyeSetNow.n); }
         }
+        if (calm && enamel > 0 && !(V9 && V9.solo) && FH) { calm.step(calmAt === null ? 0 : t - calmAt, A, S.hits); calmAt = t; calm.draw({ vp, model, cam, sc, core }, { k: Math.min(1, Math.max(0, gainK)), gain: PAL ? PAL.gain : 1 }); }
         if (veiled) G.worldVeil.lay(away, S.tear);      // VANISH: a gift on its way is drawn after this and stays
         if (FX && (FX.missiles.length || FX.bursts.length || FX.glints.length || FX.taps[3] < 0.3)) {
           // A missile is light: a white-hot core inside a wide glow (it blooms), and a thick tail of points along the

@@ -65,7 +65,7 @@
   // supports, needs an audience, needs tracking, visual or audio) · press / hold / magic = HOW it is carried out: always the
   // control that is already on the deck (a selector of the deck's own button), never a re-implementation.
   // HARD RULE: no moment may name an avatar, host, mask-face or Face Cam control. AVATAR_LOCK is tested against every selector.
-  const AVATAR_LOCK = /data-(char|host|mask|legacy|face|cast|tray|avatar)\b|dkChars|dkFaces|rvCast|cast-|#rdLive \[data-do="face"\]|setMode|setChar|setHost|pickMask/i;
+  const AVATAR_LOCK = /data-(char|host|mask|legacy|face|cast|tray|avatar)\b|dkTransform|showFire|bdTransform|dkChars|dkFaces|rvCast|cast-|#rdLive \[data-do="face"\]|setMode|setChar|setHost|pickMask/i;
   const CATS = Object.freeze([['world', 'Worlds'], ['lights', 'Lights'], ['effects', 'Effects & dances'], ['mischief', 'Mochi mischief'], ['chatter', 'Mochi chatter'], ['boss', 'Boss moments'], ['gift', 'Gift moments'], ['sounds', 'Sounds']]);
   const CAT_OF = Object.freeze({ world: 'world', lights: 'lights', hype: 'lights', strobe: 'lights', drop: 'effects', viz: 'effects', shuffle: 'effects', pop: 'mischief', pile: 'mischief', goo: 'mischief', vote: 'mischief', boss: 'boss', scoreHigh: 'score', scoreLow: 'score' });
   const CAT_WEIGHT = Object.freeze({ world: 1, lights: 1.5, effects: 1.7, mischief: 1.4, chatter: 1.6, boss: 0.3, sounds: 0.7, gift: 0, score: 0 });
@@ -103,7 +103,7 @@
     M('gshift', 'Gradient shift', 'S', 30, C3(700, 420, 240), { cat: 'lights', phases: ALLP, needs: { mask: true }, stop: true, press: { sel: '#dkGShift', toggle: true } }),
     M('stagelights', 'Stage lights', 'S', 24, C3(520, 240, 120), { cat: 'lights', phases: ALLP, needs: { hero: true }, stop: true, press: { sel: '#rdLive button[data-do="lights"]', toggle: true } }),
     // ---- effects, transforms, dances
-    M('transform', 'Transform', 'M', 6, C3(0, 420, 200), { phases: ['intro', 'playing'], needs: { mask: true }, press: { sel: '#dkTransform' }, weight: 1.1 }),
+    // no Transform here: it takes the mask off and shows the host's real face. Only the host's own press may do that (AVATAR_LOCK)
     M('galaxy', 'Galaxy', 'M', 25, C3(0, 600, 300), { needs: { mask: true, quiet: true }, stop: true, press: { sel: '#dkGalaxy', toggle: true }, weight: 0.9 }),
     M('journey', 'Journey', 'M', 25, C3(0, 720, 360), { needs: { mask: true, quiet: true }, stop: true, press: { sel: '#dkJourney', toggle: true }, weight: 0.8 }),
     M('meltwave', 'Melt', 'M', 30, C3(0, 0, 600), { needs: { mask: true }, press: { sel: '#dkMelt30' }, weight: 0.5 }),
@@ -396,7 +396,7 @@
       if (need.mask && s.mode !== 'mask') return 'needs a mask';
       if (need.hero && s.mode !== 'hero') return 'needs a 3D host';
       if (need.cam && s.mode !== 'cam') return 'needs Face Cam';
-      if (need.tracking && s.tracking === false) return 'no tracking';
+      if (need.tracking && (s.tracking === false || s.group)) return 'no tracking';
       if (need.lines && !lineCount()) return 'no lines';
       if (m.fam && t - (lastFam[m.fam] ?? -1e9) < VAR.famCool[m.fam][energy]) return 'cooldown';
       if (need.stage && s.mode === 'cam') return 'not on Face Cam';
@@ -461,7 +461,7 @@
             if (allowed.sounds && !song) l.push(a('press', { id: m.id === 'giftL' ? 'snd-airhorn' : 'snd-cheer' }));     // never a sound over the song under review
             if (allowed.mischief && crowd) l.push(a('mochi', { kind: m.id === 'giftL' ? 'pile' : 'pop', practice: !!s.practice }));
           }
-          if (m.id === 'giftL' && allowed.effects && s.mode !== 'cam') l.push(a('press', { id: mask ? 'transform' : 'kiss' }));
+          if (m.id === 'giftL' && allowed.effects && s.mode !== 'cam' && !mask) l.push(a('press', { id: 'kiss' }));      // a mask stays on, whatever the gift
           if (gf && gf.name && crowd) l.push(a('chatter', { text: THANKS[thanksI++ % THANKS.length].replace('{name}', gf.name), spice: 1, practice: !!s.practice, thanks: true }));
           return l;
         }
@@ -754,7 +754,7 @@
         goo: !!(v && v.v8Down), vote: usable($('dkVote')) && !lit($('dkVote')) && !lit($('dkVoteRand')), boss: mode==='hero'?heroFightReady(v,win.performance.now()):usable($('dkFight')) && !lit($('dkFight')),
         scoreHigh: true, scoreLow: usable($('dkMelt30')),
       });
-      return { ...review, t, started: (portrait && tracking) || !!(song && song.playing), portrait, mode, puppet, tracking, song, level: a ? a[6] : undefined, bass: a ? a[0] : undefined,
+      return { ...review, t, group: !!(set.mask && set.camMode && set.groupCam), started: (portrait && tracking) || !!(song && song.playing), portrait, mode, puppet, tracking, song, level: a ? a[6] : undefined, bass: a ? a[0] : undefined,
         hype, grade, score, reveal, crowd, crowdReal: show31 && !sample && crowd > 0, practice, rollcall, fight: mode==='hero'?!!(fresh&&ack?.v8?.fight):lit($('dkFight')), voting: lit($('dkVote')),
         gifts: R.gifts, speaking: !!(v && v.st && v.st.level > 0.14), magic, caps,
         watch: !!(win.RVWatchParty && typeof win.RVWatchParty.watching === 'function' && win.RVWatchParty.watching()) };
@@ -803,7 +803,7 @@
             const want = a.arg && a.arg.prefer ? list.find((b) => b.dataset.place === a.arg.prefer) : null;
             const b = want && a.r < 0.7 ? want : list[Math.floor(a.r * list.length) % list.length];
             worldsSeen.push(b.dataset.place); while (worldsSeen.length > Math.max(1, Math.min(6, places().length - 2))) worldsSeen.shift();
-            return press(b);
+            return v && v.byItself ? v.byItself(() => press(b)) : press(b);      // no pick of the host: never ends the Outro or Transform
           }
           case 'lights': { const b = q('#dkThemes button[data-theme="' + a.arg.theme + '"]'); return lit(b) ? true : press(b); }
           case 'strobe': if (lit($('dkStrobe'))) return true; mine.strobe = press($('dkStrobe')); return mine.strobe;
@@ -847,13 +847,12 @@
       win.addEventListener('resize', shut);
       box.addEventListener('click', (e) => {
         const b = e.target.closest('button'); if (!b) return;
-        if (b.dataset.dr === 'run') { pref.on = !D.on; D.setOn(pref.on); keep(); if (!pref.on) for (const k of Object.keys(mine)) if (mine[k]) carry({ do: k, phase: 'stop' }); }
-        else if (b.dataset.drEnergy) { pref.energy = b.dataset.drEnergy; D.setEnergy(pref.energy); keep(); }
+        if (b.dataset.dr === 'run') choose({ run: !D.on });
+        else if (b.dataset.drEnergy) choose({ energy: b.dataset.drEnergy });
         else if (b.dataset.dr === 'skip') { const r = D.notNow(now()); for (const a of r.actions) carry(a); }
         else if (b.dataset.dr === 'allow') { if (pop.hidden) { place(); pop.hidden = false; b.setAttribute('aria-expanded', 'true'); } else shut(); }
-        else if (b.dataset.drCat) { const id = b.dataset.drCat, v = !D.allowed[id]; D.setAllowed(id, v); pref.allow[id] = v; keep(); }
-        else if (b.dataset.drSpice) { pref.spice = Number(b.dataset.drSpice); D.setSpice(pref.spice); keep(); }
-        if (!pref.on) { for (const id of Object.keys(held)) carry({ do: 'press', phase: 'stop', arg: { id } }); for (const name of Object.keys(holds)) carry({ do: 'hold', phase: 'stop', arg: { name } }); }
+        else if (b.dataset.drCat) choose({ cat: b.dataset.drCat, on: !D.allowed[b.dataset.drCat] });
+        else if (b.dataset.drSpice) choose({ spice: Number(b.dataset.drSpice) });
         paint();
       });
       paint();
@@ -894,9 +893,20 @@
         const gag = q('#rdLive button[data-do="burst"]');
         put(pop.querySelector('[data-dr="gag"]'), 'Gifts: under 100 coins a flourish · 100+ a hype moment · 1,000+ a big moment.' + (gag ? ' The 20-gift costume gag is ' + (lit(gag) ? 'ON' : 'OFF') + ' for this host (Reactions → 20 gifts).' : ''));
       }
-      const ab = strip.querySelector('[data-dr="allow"]'), offs = CATS.filter(([id]) => D.allowed[id] === false).length; put(ab, offs ? 'What’s allowed · ' + (CATS.length - offs) + ' of ' + CATS.length : 'What’s allowed');
+      const ab = strip.querySelector('[data-dr="allow"]'), offs = CATS.filter(([id]) => D.allowed[id] === false).length; put(ab, offs ? 'Allowed · ' + (CATS.length - offs) + ' of ' + CATS.length : 'What’s allowed');
     }
 
+    /** the host's own choice, from the keys here or from "What is on my show" (my-show.js): switched, kept, and what runs is stopped */
+    function choose(c) {
+      if (typeof c.run === 'boolean') { pref.on = c.run; D.setOn(pref.on); if (!pref.on) for (const k of Object.keys(mine)) if (mine[k]) carry({ do: k, phase: 'stop' }); }
+      if (ENERGY[c.energy]) { pref.energy = c.energy; D.setEnergy(pref.energy); }
+      if (c.cat && c.cat in D.allowed) { D.setAllowed(c.cat, c.on === true); pref.allow[c.cat] = c.on === true; }
+      if ([1, 2, 3].includes(c.spice)) { pref.spice = c.spice; D.setSpice(pref.spice); }
+      keep();
+      if (!pref.on) { for (const id of Object.keys(held)) carry({ do: 'press', phase: 'stop', arg: { id } }); for (const name of Object.keys(holds)) carry({ do: 'hold', phase: 'stop', arg: { name } }); }
+      paint();
+    }
+    D.choose = choose;
     function step() {
       hookMagic();
       if (!strip) { const box = $('rvDirector'); if (box) mount(box); }

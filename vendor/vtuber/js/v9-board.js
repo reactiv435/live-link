@@ -917,7 +917,7 @@
     document.body.appendChild(root); root.appendChild(deep);      // inside #bd: the board's styles reach its pads
     document.body.appendChild(pickBox); document.body.appendChild(back);
     connect(); sheetWatch();
-    timer = setInterval(refresh, SYNC_MS);
+    timer = setInterval(() => { if (!html.classList.contains('rd-over')) refresh(); }, SYNC_MS);      // the desk covers this board (host28/live-desk.js): nothing to draw
     const obsTimer = setInterval(obsPoll, OBS_MS); obsPoll();      // reads only: the list and the scene on air
     if (pref.view === 'board') { C(html, 'bd-on', true); setAway(html.classList.contains('dk-on') ? '' : 'deck'); }
     else { C(html, 'bd-on', true); setAway('deck'); }

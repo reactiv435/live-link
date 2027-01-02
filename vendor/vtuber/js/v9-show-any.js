@@ -68,7 +68,7 @@
     return s.toUpperCase();
   }
   // THE CALL (Dec 25): what a viewer can do, always, until the zero
-  const GIFTS = 'GIFTS CHARGE IT FASTER', SHARE = 'SHARE THE LIVE. MORE PEOPLE, MORE POWER';
+  const GIFTS = 'GIFTS LIGHT IT UP', SHARE = 'SHARE THE LIVE. MORE PEOPLE, MORE POWER';
   const callNow = () => S.state !== 'card' || S.fired || !S.cd ? null : ['TAP TO POWER UP ' + (S.host ? S.host.kind === 'cam' ? S.who || 'THE SHOW' : S.host.name : 'YOUR HOST').replace(/ +/g, ' '), S.f && S.f.callout && S.f.callout.title === 'BRING YOUR PEOPLE' ? SHARE : GIFTS];
   // where the face is in each style's picture (198 x 352: eyes x, y, half the side of the square): the same framing the live head gets
   const FACES = Object.freeze({ classic: [96, 136, 118], core: [98, 146, 95], ethereal: [98, 93, 43], matrix: [98, 94, 48], quantum: [98, 94, 45], scarecrow: [98, 153, 79] });

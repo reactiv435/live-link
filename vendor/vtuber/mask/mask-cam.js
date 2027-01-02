@@ -81,7 +81,7 @@
   function create(opts = {}) {
     let trace = opts.trace === true;
     let canvas = null, ctx = null, on = false, tSet = -99, k0 = 0, al = { ...DEFAULT_ALIGN }, alignUntil = -99, alignFrom = -99;
-    let raw = null, A = null, drew = false, ms = 0, sprites = 0;
+    let still = null, raw = null, A = null, drew = false, ms = 0, sprites = 0;
     const cache = new Map(), ops = [], hooks = [];
     const st = { lastT: 0 };
 
@@ -171,6 +171,12 @@
       // (his TRACKED mouth: the middle of the inner lips, the face model's points 13 and 14; without them the middle of the lip line)
       const mouth = raw && raw.lm.length >= 474 * 3 ? M.to((raw.lm[13 * 3] + raw.lm[14 * 3]) / 2, (raw.lm[13 * 3 + 1] + raw.lm[14 * 3 + 1]) / 2) : proj(mc);
       return { x: c[0], y: c[1], unit, R, rx: unit * 1.2, ry: unit * 1.55, top: top[1], proj, zones, zh, HC, W, H, sx: M.sx, to: M.to, ph: pic.height * M.s, iris, mouth, safe, clearK };
+    }
+    /** GROUP CAMERA: nobody is followed. The boss battle gets a fixed place on the page (js/v9/group-stage.js), never a person's face */
+    function stillAnchor() {
+      const W = canvas.width, H = canvas.height, s = still(W, H), unit = s.unit, proj = (p) => [s.x + unit * p[0], s.y - unit * (p[1] + 0.35)];
+      return { still: true, over: s.over, x: s.x, y: s.y, unit, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], rx: unit * 1.2, ry: unit * 1.55, top: s.y - unit * 1.8, proj, zones: [], zh: [], HC: [0, -0.35, 0.05], W, H, sx: 1,
+        to: (u, v) => [u * W, v * H], ph: H, iris: [proj([-0.3, -0.2, 0]), proj([0.3, -0.2, 0])], mouth: proj([0, -0.5, 0]), safe: (p) => p, clearK };
     }
     /** a hit is steered off his eyes and mouth (the same answer for the missile and for its landing) */
     function safe(p) {
@@ -306,12 +312,13 @@
       if (k <= 0 && t - tSet > 0.85) { if (drew) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); drew = false; } return k; }
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      A = core && pic && pic.width ? anchorOf(core, pic) : null;
+      A = still ? stillAnchor() : core && pic && pic.width ? anchorOf(core, pic) : null;
       if (A && fx) {
         ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         const kx = fx.kick[0] * A.unit * 0.22, ky = fx.kick[1] * A.unit * 0.22;      // a landing shakes the effects (his camera cannot shake)
         ctx.setTransform(1, 0, 0, 1, kx, ky);
-        if (k > 0) { giftLight(fx, k); lockOn(fx, k); glints(fx, k); missiles(fx, k); bursts(fx, k); }
+        if (k > 0) giftLight(fx, k);
+        if (k > 0 && !still) { lockOn(fx, k); glints(fx, k); missiles(fx, k); bursts(fx, k); }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (k > 0) edgeFlash(fx, k);
 
@@ -347,7 +354,9 @@
       showAlign(t, seconds = 8) { alignFrom = t; alignUntil = t + Math.max(0, seconds); },
       face(lm, w, h) { if (!lm || !w || !h) return; if (!raw || raw.lm.length !== lm.length) raw = { lm: new Float32Array(lm.length), w, h }; raw.lm.set(lm); raw.w = w; raw.h = h; },
       frame, hooks,
-      anchor: () => (A ? { x: A.x, y: A.y, unit: A.unit, R: A.R, rx: A.rx, ry: A.ry, top: A.top, zones: A.zones, to: A.to, ph: A.ph, sx: A.sx, iris: A.iris, mouth: A.mouth } : null),
+      /** GROUP CAMERA: place(w, h) -> { x, y, unit }, or null for one tracked host */
+      still(fn) { still = typeof fn === 'function' ? fn : null; raw = A = null; },
+      anchor: () => (A && !A.still ? { x: A.x, y: A.y, unit: A.unit, R: A.R, rx: A.rx, ry: A.ry, top: A.top, zones: A.zones, to: A.to, ph: A.ph, sx: A.sx, iris: A.iris, mouth: A.mouth } : null),
       /** for tests and tools: where a head-space point is on the page now, the steered hit, what was drawn last frame */
       debug: { trace(v) { trace = !!v; }, project: (p) => (A ? A.proj(p) : null), safe: (p) => (A ? safe(p) : p), ops, clearK },
       stats: () => ({ on, k: kAt(st.lastT), ms, drawn: sprites, align: { ...al }, ...(st.hookError ? { hookError: st.hookError } : null) }),

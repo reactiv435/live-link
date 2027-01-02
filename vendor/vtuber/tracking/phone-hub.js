@@ -30,7 +30,11 @@
     rFace: new Rate(), rHands: new Rate(), inferF: new Window(300), inferH: new Window(300), delay: new Window(600), latency: new Window(300),
     wallMinusEpoch: null, wallSamples: [],
   };
-  const live = () => cfg.phone !== false && epoch() - P.faceAt < LIVE_MS;
+  // GROUP CAMERA: the phone is only the camera. Its points are not read at all: one glance at the kind of packet keeps
+  // "the phone is there" true for the desk, and the next packet after it goes on as if the phone had just been plugged in.
+  let heardAt = -1e12;
+  const heard = (now) => cfg.rest === true && cfg.phone !== false && P.open && now - heardAt < 1100;
+  const live = () => cfg.rest !== true && cfg.phone !== false && epoch() - P.faceAt < LIVE_MS;
   // Phone results go straight to F, outside the desktop frame dispatcher.
   // A restart requires sustained, fresh work with no matching completion.
   // Suppress retries across source changes and replacement attempts
@@ -463,6 +467,12 @@
     }
     const buf = ev.data, u8 = new Uint8Array(buf), now = epoch();
     const type = u8[0];
+    if (cfg.rest === true && (type === PS.T.FACE || type === PS.T.HANDS)) {
+      const h = type === PS.T.FACE && PS.head(u8);
+      if (h) { heardAt = now; if (h.w && h.h) { P.w = h.w; P.h = h.h; } }
+      return;
+    }
+    if (type === PS.T.BYE) heardAt = -1e12;
     if (type === PS.T.FACE) onFaceMsg(u8, buf, now);
     else if (type === PS.T.HANDS) onHandsMsg(u8, now);
     else if (type === PS.T.STATUS) {
@@ -571,7 +581,7 @@
     const now = epoch(), on = live();
     if (!on && P.wasLive) goDark('no face message for ' + LIVE_MS + ' ms');
     const s = baseStats();
-    if (!P.hello && !P.faces && !P.status) return s;      // no phone was ever heard: the numbers are the tracker's own, to the letter
+    if (!P.hello && !P.faces && !P.status && !heard(now)) return s;      // no phone was ever heard: the numbers are the tracker's own, to the letter
     const st = P.status || {};
     const handsFresh = on && !phoneWithDesktop && now >= lastHandAt && now - lastHandAt < 390;
     s.phone = {
@@ -580,7 +590,7 @@
       // An old greeting may still say false after repair. Always require the latest wire detail too.
       canEnablePoints:!!(on && P.faceDetail==='scores' && P.hello?.app==='rv-phone-tracker' &&
         P.hello?.settings?.mesh===false && P.hello?.features?.mesh===false),
-      on: cfg.phone !== false, relay: P.open, live: on, faceDetail: on ? P.faceDetail : 'unknown', revision: P.revision, turn: P.turn || 0,
+      on: cfg.phone !== false, relay: P.open, live: on || heard(now), faceDetail: on ? P.faceDetail : 'unknown', revision: P.revision, turn: P.turn || 0,
       handCount: handsFresh ? P.handCount : null, handDetail: handsFresh ? P.handDetail : 'unknown',
       device: P.hello ? String(P.hello.device || '').slice(0, 40) : '', app: P.hello ? String(P.hello.version || '').slice(0, 20) : '',
       camFps: typeof st.camFps === 'number' ? st.camFps : null, faceFps: P.rFace.get(now), handFps: P.rHands.get(now),
@@ -608,7 +618,7 @@
   ladder.update = function (x) { return live() && !phoneWithDesktop ? false : ladderUpdate(x); };
 
   connect();
-  self.VTPhoneHub = { live, syncPose, resetFaceWatch, faceCompleted, takeFaceStall, onPose:m=>lane?.accept(m),
+  self.VTPhoneHub = { live, rest: () => goDark('group camera'), syncPose, resetFaceWatch, faceCompleted, takeFaceStall, onPose:m=>lane?.accept(m),
     ownsPose:legs=>!!legs && legs===phoneLegs && !!poseSession(),
     state: () => ({ ...P, ws: null, wallSamples: null }) };
 })();

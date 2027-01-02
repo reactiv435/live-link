@@ -30,6 +30,11 @@
   const ONE = ['browInnerUp', 'jawOpen', 'mouthPucker', 'mouthFunnel', 'mouthShrugLower', 'mouthRollLower', 'mouthRollUpper'];
   const TWO = ['mouthSmile', 'mouthFrown', 'browDown', 'browOuterUp', 'eyeWide', 'eyeSquint', 'mouthPress', 'noseSneer', 'mouthUpperUp', 'eyeLookDown'];
   const NAMES = [...ONE, ...TWO.flatMap(k => [k + 'Left', k + 'Right'])];
+  // Dec 31: the first resting brows are a GUESS: he may be greeting with lifted brows or laughing just then. They are KNOWN
+  // once they were quiet long enough, longer when the guess holds raised brows or a smile. Until then brows that go down only
+  // find the place where they sit, and that is learned at once; it is a frown only if mouth or nose clearly join in, and the
+  // further the face came down out of the guess, the more of them it takes. Once known, brows below their place are a frown.
+  const HEAVY = /browDown|eyeSquint/, UP = /browInnerUp|browOuterUp/, knowAfter = high => 4 + 15 * high, joins = fell => .07 + .42 * fell;
   const median = a => { const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
   /** the few shapes the phone does not score, in eye distances, free of head roll */
   function shapes(lm, aspect) {
@@ -48,9 +53,9 @@
     };
   }
   function create() {
-    let rest, first, since, last, hits, on, level, jaw, words, talkUntil, out;
+    let rest, first, since, calm, known, last, hits, on, level, jaw, words, talkUntil, out;
     function reset() {
-      rest = null; first = []; since = last = -1; hits = []; on = Object.create(null); level = Object.create(null);
+      rest = null; first = []; since = last = -1; calm = 0; known = false; hits = []; on = Object.create(null); level = Object.create(null);
       jaw = {dir: 0, ext: NaN}; words = []; talkUntil = -9;
       for (const k of KINDS) { on[k] = {is: false, off: -1}; level[k] = 0; }
       out = {kind: '', level, calm: false, talking: false, ready: false, near: 0};
@@ -85,7 +90,7 @@
         if (since < 0) since = t;
         if (both < .4) first.push({now, s});
         if (first.length < 5 || t - since < .30) return out;
-        rest = Object.create(null); for (const n of NAMES) rest[n] = min(median(first.map(f => f.now[n])), /browDown|eyeSquint/.test(n) ? .55 : /mouthSmile/.test(n) ? .40 : .30);
+        rest = Object.create(null); for (const n of NAMES) rest[n] = min(median(first.map(f => f.now[n])), /browDown|eyeSquint/.test(n) ? .55 : /mouthSmile/.test(n) ? .40 : /browInnerUp|mouthFrown|mouthShrugLower/.test(n) ? .75 : .30);   // Dec 31: brows that sit high and a mouth that turns down are how some faces are built, not sorrow
         const g = first.map(f => f.s).filter(Boolean);
         rest.s = g.length > 2 ? {corner: median(g.map(f => f.corner)), puff: median(g.map(f => f.puff)), turn: median(g.map(f => f.turn)), nod: median(g.map(f => f.nod))} : null;
         first = [];
@@ -99,12 +104,24 @@
       const inner = d.browInnerUp, outer = lo('browOuterUp'), smile = lo('mouthSmile'), low = lo('browDown'), wide = lo('eyeWide');
       const skew = d.browOuterUpLeft - d.browOuterUpRight, smirk = d.mouthSmileLeft - d.mouthSmileRight;
       const tight = mid('eyeSquint') + .9 * mid('mouthPress') + 1.2 * mid('noseSneer') + .4 * max(d.mouthRollLower, d.mouthRollUpper);
+      const lifted = max(inner, outer) > .10;
+      let guess = false, left = false;                                     // both brows only find their place, or just left it
+      if (!known) {
+        const was = k => (rest[k + 'Left'] + rest[k + 'Right']) / 2, is = k => (now[k + 'Left'] + now[k + 'Right']) / 2;
+        const fell = max(0, rest.browInnerUp - now.browInnerUp, was('browOuterUp') - is('browOuterUp'), was('mouthSmile') - is('mouthSmile'));
+        guess = low > .04 && max(mid('mouthPress'), 1.3 * mid('noseSneer')) < joins(fell);
+        const off = is('browDown') - was('browDown');
+        left = off < -.10;
+        if (!lifted && !out.kind) calm = max(0, calm + (abs(off) > .10 ? -dt : dt));
+        known = calm > knowAfter(max(rest.browInnerUp, was('browOuterUp'), was('mouthSmile')));
+      }
       // 1 = the bar. Each asks for two parts of the face that belong together.
       const raw = {
         smile: abso('mouthSmile') > .27 && mid('mouthFrown') < .12 ? min(smile / .19, 1.6) : 0,
         sad: smile > .12 || now.jawOpen > .42 || wide > .22 ? 0 :
-          min(inner / .15, max(mid('mouthFrown') / .065, talking ? 0 : d.mouthShrugLower / .20, corner / .028), (inner - .75 * outer) / .09),
-        angry: smile > .16 || abso('eyeLookDown') > .45 || inner > .20 ? 0 : min(low / .155, max(tight / .14, low / .34)),
+          // Dec 31: 1.35 times the first bar. A mild real one gives 1.6 to 2 of those, listening closely or a "not bad" nod 1.1 to 1.3.
+          min(inner / .15, max(mid('mouthFrown') / .065, talking ? 0 : d.mouthShrugLower / .20, corner / .028), (inner - .75 * outer) / .09) / 1.35,
+        angry: guess || smile > .16 || abso('eyeLookDown') > .45 || inner > .20 ? 0 : min(low / .155, max(tight / .14, low / .34)),
         wow: smile > .28 || shut > .42 ? 0 : min(wide / (talking ? .17 : .075), (outer + inner) / 2 / .19, outer / .13),
         wink: abs(bl - br) > .32 && shut > .46 && both < .34 && facing ? min(shut / .46, abs(bl - br) / .32) : 0,
         puff: now.jawOpen > .16 || voiced || smile > .15 || s && s.gap > .05 ? 0 : max(puffed / .055, sat(+get('cheekPuff') || 0) / .40),
@@ -117,18 +134,20 @@
       const blink = both > .40 && !(raw.smile >= 1);
       if (!blink) hits.push({t, raw});
       while (hits.length && t - hits[0].t > .9) hits.shift();
-      const bar = talking ? 1.10 : 1;
+      const loud = talking ? 1.10 : 1;
       let kind = '';
       for (const k of KINDS) {
+        const bar = k === 'sad' ? 1 : loud;                                // sad already asks for more
         const span = HOLD[k][(k === 'puff' ? voiced : talking) ? 1 : 0], q = on[k];
         if (!q.is) {
-          let n = 0, good = 0, whole = false;
+          let n = 0, good = 0, sum = 0, whole = false;
           for (let i = hits.length - 1; i >= 0; i--) {
-            n++; if (hits[i].raw[k] >= bar) good++;
+            n++; sum += hits[i].raw[k]; if (hits[i].raw[k] >= bar) good++;
             if (t - hits[i].t >= span - 1e-6) { whole = true; break; }
           }
           // Nearly every packet, the newest one, and never fewer than three.
-          if (whole && good >= 3 && good >= n - (n >= 6 ? 1 : 0) && raw[k] >= bar && !blink) { q.is = true; q.off = -1; }
+          if (whole && good >= 3 && good >= n - (n >= 6 ? 1 : 0) && raw[k] >= bar && !blink &&
+            (k !== 'sad' || sum >= n * 1.12)) { q.is = true; q.off = -1; }
         } else if (!blink) {
           if (raw[k] >= .55) q.off = -1; else if (q.off < 0) q.off = t; else if (t - q.off >= GONE[k]) q.is = false;
         }
@@ -142,7 +161,14 @@
       // His resting face follows him: quickly to a calmer face, slowly to a busier one, and
       // hardly at all while a face is held. A long sad song does not become his rest.
       const slow = kind || near > .8 ? 60 : talking ? 25 : 9;
-      if (!blink && dt) for (const n of NAMES) { const v = now[n] - rest[n]; rest[n] += v * (1 - exp(-dt / (v < 0 ? talking ? 3 : 1.6 : slow))); }
+      // Low brows go the other way about: a lift, a laugh or a surprise does not teach that they sit high. While they are
+      // still a guess they follow quickly both ways, and when they leave a low place the raised ones follow too.
+      const busy = kind || near > .8, find = talking ? 3 : 1.6;
+      const leave = busy || known && lifted ? 60 : known ? 12 : find, raise = left && !busy ? 1.6 : slow;
+      if (!blink && dt) for (const n of NAMES) {
+        const v = now[n] - rest[n], brow = HEAVY.test(n);
+        rest[n] += v * (1 - exp(-dt / (v < 0 ? brow ? leave : find : brow && guess ? .45 : UP.test(n) ? raise : slow)));
+      }
       if (s && rest.s && !talking && near < .6 && s.gap < .06 && now.jawOpen < .12) for (const n in rest.s) rest.s[n] += (s[n] - rest.s[n]) * (1 - exp(-dt / 4));
       else if (s && !rest.s && near < .6) rest.s = {corner: s.corner, puff: s.puff, turn: s.turn, nod: s.nod};
       return out;

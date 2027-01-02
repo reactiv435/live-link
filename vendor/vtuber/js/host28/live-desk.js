@@ -59,7 +59,8 @@ window.RVSetupNudge=(function(){
   'use strict';
   if(!['127.0.0.1:18791','127.0.0.1:8797'].includes(location.host)||!/^\?private29=[a-f0-9]{64}$/.test(location.search))return;
   const $=id=>document.getElementById(id);
-  const content=(el,value)=>{if(el&&el.textContent!==String(value))el.textContent=String(value);};
+  // A new word goes into the text that is there: taking the old text out and putting a new one in makes the page check many more styles.
+  const content=(el,value)=>{value=String(value);if(!el||el.textContent===value)return;const t=el.firstChild;if(value&&t&&t.nodeType===3&&t===el.lastChild)t.data=value;else el.textContent=value;};
   const select=(el,on)=>{if(el.getAttribute('aria-pressed')!==String(!!on))el.setAttribute('aria-pressed',String(!!on));};
 function graphic(name){
   const paths={
@@ -85,7 +86,8 @@ function graphic(name){
     dance:'M9 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0 M3 5l4 4 9-1 4-5 M11 9l2 6-6 6 M13 15l5-3 3 4',
     torch:'M3 7h18v5H3z M6 12l-2 8 M18 12l2 8 M12 12v8 M6 4h12',
     undo:'M9 5 3 11l6 6M3 11h11q7 0 7 8',
-    cue:'M7 4 20 12 7 20z'
+    cue:'M7 4 20 12 7 20z',
+    pause:'M8 5v14M16 5v14'
   };
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]||paths.cue}"/></svg>`;
 }
@@ -336,6 +338,7 @@ function website(root,visible,showOpen){
   const stamp=n=>Number.isFinite(n)&&n>=0?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'–:––';
   function timeline(){
     const p=lastSong?.playback;
+    transport(!!(p?.playing||lastSong?.stage==='playing'));
     const dt=p?.playing&&Number.isFinite(p.at)?Math.max(0,Math.min(4,(Date.now()-p.at)*.001)):0;
     const end=p&&Number.isFinite(p.duration)&&p.duration>0?p.duration:null;
     const sec=p&&Number.isFinite(p.position)?Math.min(end??Infinity,Math.max(0,p.position+dt)):null;
@@ -347,6 +350,16 @@ function website(root,visible,showOpen){
     $('rvnBar').firstElementChild.style.width=(end&&sec!=null?100*sec/end:0)+'%';
     wave.paint(lastSong,sec,end);
     root.querySelector('.rd-timeline').classList.toggle('rd-none',!p);
+  }
+  // The footer key shows what a press does, like the big one on the board: two bars while the song plays, a triangle otherwise.
+  function transport(playing){
+    for(const b of root.querySelectorAll('[data-do="rvn-player.toggle"]')){
+      if(b.dataset.playing===String(playing))continue;
+      b.dataset.playing=String(playing);
+      const icon=b.querySelector('svg'),said=playing?'Pause the live song':'Play the live song';
+      if(icon)icon.outerHTML=graphic(playing?'pause':'cue');
+      b.setAttribute('aria-label',said);if(b.dataset.wired!=='false')b.title=said;
+    }
   }
   function poll(){
     if(!showOpen())return;
@@ -404,7 +417,8 @@ function website(root,visible,showOpen){
     root.querySelector('[data-do=queueSite]').hidden=session;
     $('mxDeskAccount').hidden=!active;
     root.querySelector('[data-do=closeSite]').hidden=!session;
-    content(root.querySelector('nav [data-do=review]'),session?'Review • open':'Review');
+    // The word stays "Review": "Review • open" was wider and slid Performance, Troubleshoot and Settings under the mouse. A dot says it.
+    {const tab=root.querySelector('nav [data-do=review]');tab.dataset.open=session?'yes':'no';tab.title=session?'The Site console is open':'';}
     $('rdSiteName').textContent=active?'ReactivVibeAI  /  Live review':'Website review board';
     content($('rdSiteNote'),active?(v.state==='signin'?'Sign in to review':v.state==='loading'?'Opening website':'Real reviews • changes save to the site'):'Real show controls');
     if(v?.note)content($('rdSiteNote'),v.note);
@@ -555,6 +569,7 @@ function boot(){
   const poke=id=>{const b=$(id); if(b&&!b.disabled&&!b.hidden)b.click();};
   const nativeId=()=>v.settings.mask?null:({cat07:'07',hatter15:'15'})[v.settings.character];
   const isCam=()=>v.settings.mask&&v.settings.camMode;
+  const isGroup=()=>!!(isCam()&&v.settings.groupCam);      // GROUP CAMERA: two or more people, nobody is scanned
   const posturePaint=ui.mountPosture($('rdPostures'),false,()=>paint());
   const feedback=s=>{note=s;noteUntil=performance.now()+3800;if(root.dataset.page==='review'||(s&&root.dataset.studio==='on'&&!root.dataset.more))room?.notify(s);};
   const original=k=>{
@@ -730,7 +745,10 @@ function boot(){
   const changePage=page=>{care.show(page);room?.show(page);};
   // Show 3.1: the setup reminder chip (definition at the top of this file). Read-only; a click presses the existing Setup tab.
   let nudgeAt=0;
-  const nudge=show31&&care.pending?window.RVSetupNudge.mount(document,root.querySelector('.rd-main .rd-spacer'),{
+  // The header holds still (Dec 31): what comes and goes (sound, feed, mic, mute, layout) stands left of what stays (reminder, Practice, Check my show).
+  const gap=root.querySelector('.rd-main .rd-spacer'),mic=root.querySelector('.rd-main [data-do=micstop]');
+  if(gap&&mic)gap.after($('rdLink'),mic);
+  const nudge=show31&&care.pending?window.RVSetupNudge.mount(document,root.querySelector('.rd-main .mx-layout')||gap,{
     state:()=>care.pending(),session:window.sessionStorage,
     openSetup:()=>root.querySelector('nav button[data-do="setup"]')?.click()}):null;
   // With only the theme left to pick, the chip also opens that tile.
@@ -775,9 +793,9 @@ function boot(){
     }
     photo.hidden=!fresh; $('rdWait').hidden=fresh;
     if(!fresh){
-      const on=v.live.on;
-      held?.waiting({on,cam:isCam(),key:viewKey(),obs:$('rvObsGo')?.dataset.linked==='yes',name:$('rdMonitor').textContent});
-      action('resume').hidden=!!on;
+      const on=v.live.on,noCam=!!window.RVDeskHold?.noCamera?.(v);
+      held?.waiting({on,noCamera:noCam,cam:isCam(),key:viewKey(),obs:$('rvObsGo')?.dataset.linked==='yes',name:$('rdMonitor').textContent});
+      action('resume').hidden=!!on||noCam;
     }else held?.live();
     $('rdMonitor').dataset.on=fresh?'yes':'no';
     content($('rdFps'),fresh&&t-st.ackAt<2900&&st.ackFps>0?Math.round(st.ackFps)+' FPS':'');
@@ -796,7 +814,7 @@ function boot(){
     const classic=!s.mask&&['ryo','melanie'].includes(s.character);
     const viewReady=ready||!!(on&&(
       classic&&ack?.on&&ack.ready&&ack.character===s.character||
-      s.mask&&ack?.ok&&ack.drawn&&(cam?ack.cameraFx?.on:!ack.cam?.on&&!ack.cameraFx?.on)));
+      s.mask&&ack?.ok&&ack.drawn&&(cam?ack.cameraFx?.on||ack.cameraFx?.group:!ack.cam?.on&&!ack.cameraFx?.on)));
     const dance=!!(ready&&ack?.dance?.state==='playing');
     const pendingPad=document.querySelector('#rvDancePads button.sent')?.dataset.cue;
     for(const b of bindings){
@@ -839,7 +857,7 @@ function boot(){
       }
       if(['testburst','lights','glasses','express','tongue','kiss'].includes(k))disabled=disabled||!id;
       // A faint key says why: these four work with the two 3D hosts only.
-      if(['lights','glasses','tongue','kiss'].includes(k))b.title=!id?'Works with Melanie or Scientist. Choose one first.':orig?.title||'';
+      if(['glasses','tongue','kiss'].includes(k))b.title=!id?'Works with Melanie or Scientist. Choose one first.':orig?.title||'';
       // Stage lights says why it is grey ON the key: it needs a 3D host (Melanie or Scientist), the portrait started,
       // and one of the two venues (The Foundry, Willow Farm) loaded. Not Face Cam, masks or classic hosts.
       if(k==='lights'){
@@ -849,27 +867,27 @@ function boot(){
         content(b.querySelector('span'),value==='true'?'Stop lights':why?'Stage lights · '+why:'Stage lights');
         b.dataset.why=why?'yes':'no';
         if(why)b.title='Stage lights work with Melanie or Scientist (3D hosts) in The Foundry or Willow Farm, with the portrait started. Now: '+why+'.';
+        else if(b.title!==(orig?.title||''))b.title=orig?.title||'';
       }
       if(value!=null)select(b,value===true||value==='true');
       if(b.disabled!==!!disabled)b.disabled=!!disabled;
     }
-    select(action('face'),cam);
+    select(action('face'),cam&&!s.groupCam);
     for(const k of ['off','flow','fire','space']){
       const b=action(k);select(b,k===mode);
-      b.disabled=k!=='off'&&(!on||!(id||classic||s.mask));
-      b.title=!b.disabled?'':!on?'Start the portrait first.':'Choose a host or mask first.';
+      b.disabled=k!=='off'&&((cam&&s.groupCam)||!on||!(id||classic||s.mask));
+      b.title=!b.disabled?'':(cam&&s.groupCam)?'Off in Group camera':!on?'Start the portrait first.':'Choose a host or mask first.';
     }
     const stats=v.tracker()?.stats;
-    content($('rdMonitor'),cam?'Face Cam':id==='07'?'Melanie':id==='15'?'Scientist':classic?s.character==='ryo'?'Ryo':'Melanie':'Mask');
-    content($('rdHostLabel'),id==='07'?'Melanie':id==='15'?'Scientist':cam?'Face Cam':'');
+    content($('rdMonitor'),(cam&&s.groupCam)?'Group camera':cam?'Face Cam':id==='07'?'Melanie':id==='15'?'Scientist':classic?s.character==='ryo'?'Ryo':'Melanie':'Mask');
+    content($('rdHostLabel'),id==='07'?'Melanie':id==='15'?'Scientist':(cam&&s.groupCam)?'Group camera':cam?'Face Cam':'');
     // OBS output can be active even when the app cannot edit the scene.
     const air=$('rdAir'),srvNow=st.srv,health=portraitStatus(srvNow,window.RVPictureCondition?.());
     air.dataset.air=health.state;
     content(air.querySelector('span'),health.label);
     air.title=health.detail+' Click for picture repairs.';
-    air.setAttribute('aria-label',health.label+'. Open OBS troubleshooting');
     air.dataset.fault=health.fault?'yes':'no';
-    air.setAttribute('aria-label',health.label+'. Open picture troubleshooting');
+    {const said=health.label+'. Open picture troubleshooting';if(air.getAttribute('aria-label')!==said)air.setAttribute('aria-label',said);}
     // A classic has no foot solve. Show the hand count that actually reached its rig.
     const hands=viewReady&&Number.isInteger(ack?.trackedHands)?ack.trackedHands:null;
     const reading=v.deskTracking?.(ack,stats);
@@ -879,23 +897,27 @@ function boot(){
     const faceSeen=reading?reading.face:!!(viewReady&&(cam?ack.cameraFx?.tracking:stats?.faceFound));
     const signals=id&&on?ui.nativeSignals(v,reading&&!reading.current?null:ack,id,{stats}):null;
     if(signals&&!signals.dance&&!signals.hands&&seenHands>0&&signals.fresh)signals.Hands=['ok',seenHands>1?'Both':'One'];
+    let legs=null;
     for(const k of ['Face','Hands','Legs']){
       const dest=$('rd'+k);
       const sensed=k==='Face'?faceSeen:k==='Hands'&&seenHands>0;
       const label=k==='Face'?(faceSeen?'Tracked':'Waiting'):k==='Hands'?
         (seenHands===2?'Both':seenHands===1?'One':classic||seenHands===0?'Waiting':'—'):classic?'Upper only':'—';
-      content(dest,!on?'Off':signals?signals[k][1]:label);
-      dest.parentElement.dataset.signal=!on?'idle':signals?signals[k][0]:
+      const said=!on||(cam&&s.groupCam)?'Off':signals?signals[k][1]:label,signal=!on||(cam&&s.groupCam)?'idle':signals?signals[k][0]:
         sensed?'ok':label==='Waiting'?'find':'idle';
+      if(k==='Legs'){legs={signal,text:said};continue;}
+      content(dest,said);
+      if(dest.parentElement.dataset.signal!==signal)dest.parentElement.dataset.signal=signal;
     }
     posturePaint(v);expression.refresh();
     const tracking=stats?.lowerBody;
     const body=id&&s['fullBody'+id];
-    content($('rdPoseState'),!id?'Select a 3D host':!body?'Upper body':ui.posture(id)==='seated'?'Seated':signals?.fresh&&tracking?.host===s.character&&tracking.phonePose&&tracking.poseFps>0?'Phone · '+Math.round(tracking.poseFps)+' Hz':signals?.legs[2]||'Checking framing');
-    if(id&&(!body||ui.posture(id)==='seated')){
-      content($('rdLegs'),body?'Seated':'Upper only');
-      $('rdLegs').parentElement.dataset.signal='idle';
-    }
+    const pose=(!id?'Select a 3D host':!body?'Upper body':ui.posture(id)==='seated'?'Seated':signals?.fresh&&tracking?.host===s.character&&tracking.phonePose&&tracking.poseFps>0?'Phone · '+Math.round(tracking.poseFps)+' Hz':signals?.legs[2]||'Checking framing');
+    if(id&&(!body||ui.posture(id)==='seated'))legs={signal:'idle',text:body?'Seated':'Upper only'};
+    // LEGS: one answer per pass. desk-care.js knows the plain words (calib-scan.js); it used to write them over these four times a second.
+    {const cell=$('rdLegs').parentElement,lamp=cell.__lamp?.(legs)||legs;cell.__base=legs;
+     content($('rdLegs'),lamp.text);if(cell.dataset.signal!==lamp.signal)cell.dataset.signal=lamp.signal;
+     content($('rdPoseState'),lamp.head||pose);}
     const clipped=root.querySelector('.rd-pads [aria-pressed="true"] span');
     content($('rdDanceStatus'),!id?'Select a 3D host':clipped?clipped.textContent+(ack?.dance?.bpm?' · '+ack.dance.bpm+' BPM':''):ready?'Following you':'Waiting for avatar');
     const mochi=ack?.mochi?.prop||show31&&ack?.mochi?.n;
@@ -903,6 +925,7 @@ function boot(){
     const spellWhy=window.RVSpellDesk?.reason?.($('rdEndSpell'),on&&viewReady?ack:null,v);
     const activeSpell=window.RVSpellDesk?.paint?.($('rdEndSpell'),v,on&&viewReady?ack:null)||spellWhy;
     const help=!on?'Portrait paused':reading&&!reading.ready||!viewReady&&!cam?'Waiting for the picture':
+      reading?.group?(reading.current?'Group camera is on. Nobody is scanned':'Waiting for your camera · Setup'):
       reading&&!reading.current?'Waiting for tracking · Camera check':
       dance?'Dance active':mochi&&ack?.mochi?.held?'Holding Mochi':
       reading&&!seenHands&&['flow','space','fire'].includes(mode)?'Waiting for hands · Gestures & powers':
@@ -1009,16 +1032,17 @@ function boot(){
     }else if(k==='swap'){
       v.setMirror(!v.settings.mirror);
       feedback(v.settings.mirror?'Mirror on. Check both wrists in Camera check.':'Mirror off. Check both wrists in Camera check.');
-    }else if(k==='resume'){wakeAt=performance.now();v.setOn(true);}
+    }else if(k==='resume'){if(window.RVDeskHold?.noCamera?.(v))action('setup').click();else{wakeAt=performance.now();v.setOn(true);}}
     else if(k==='face'){
-      if(!isCam()){
+      const many=isGroup();if(many)v.setCamMode(true);      // from Group camera to one face: the same camera, and the scan starts again
+      if(!isCam()||many){
         // SHOW 3.1 (Dec 19 4 PM owner test): Face Cam no longer switches his hands Off and saves it (that left the Mochis
         // ignoring every pinch / open palm on the Mask: mochi/live.js enabled() needs Flow or Fire). Older builds unchanged.
         if(location.host!=='127.0.0.1:8797')v.chooseHandMode('off');
         if(!ui.setFaceCam(true))feedback('Open All controls to check the Face Cam connection.');
       }
     }else if(['off','flow','fire','space'].includes(k)){
-      v.chooseHandMode(k);
+      v.pickHands(k);      // Off is kept for the next start
       if(v.handMode()!==k)feedback('Effect unavailable. Check Troubleshoot.');
     }else if(k==='testburst'||k==='obs'){
       // Delegate the host's real click, retaining the original safety checks.

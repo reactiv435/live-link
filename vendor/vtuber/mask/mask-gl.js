@@ -305,7 +305,7 @@ uniform int uStyle;
       gl.blendFunc(gl.ONE,gl.ONE);gl.enable(gl.DEPTH_TEST);      // as the mask's own layers leave it
     }
     const worldVeil={warm:veilWarm,capture:veilCapture,paint:veilPaint,drop:veilDrop,keep:roomKeep,lay:roomLay};
-    return { gl, W, H, info, program, buffer, attrib, dataTex, beginScene, endScene, fsTri, bindTex, FS_TRI, target, bindScene, worldVeil, alpha: !!alpha };
+    return { gl, W, H, info, program, buffer, attrib, dataTex, beginScene, endScene, fsTri, bindTex, FS_TRI, target, bindScene, worldVeil, alpha: !!alpha, sceneFbo: scene.fbo };
   }
 
   // ---------------------------------------------------------------- small matrix helpers (column-major Float32Array(16))

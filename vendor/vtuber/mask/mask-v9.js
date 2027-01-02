@@ -48,7 +48,7 @@
   // ---------------------------------------------------------------- the points: face, cranium, sparks, glows
   const PT_VS = HEAD + `
   in vec3 aTri; in vec3 aBary; in vec4 aRnd; in vec3 aRest; in vec4 aTex;
-  uniform sampler2D uPosTex, uNrmTex; uniform int uMode; uniform float uAsp, uPx, uForm, uShatter, uPulse, uSpark, uDrop, uMinPx;
+  uniform float uMapped; uniform sampler2D uPosTex, uNrmTex; uniform int uMode; uniform float uAsp, uPx, uForm, uShatter, uPulse, uSpark, uDrop, uMinPx;
   uniform vec2 uKick[8]; uniform vec2 uHit[4];
   uniform vec4 uImp[10]; uniform vec4 uImpT[10]; uniform vec3 uImpC[10]; uniform int uNImp; uniform vec4 uFlash;
   out vec4 vCol; out vec2 vArc;
@@ -154,6 +154,11 @@
     float bright = (0.035 + 1.5 * pow(min(h, 1.0), 2.0) + 0.8 * max(h - 1.0, 0.0)) * (0.80 + 6.0 * glint) * tw * (0.86 + 0.42 * uBeat + 0.22 * uLevel) + sp * 0.9;
     vec3 col = ramp(h + 0.40 * glint + 0.25 * sp) * bright;
     col = mix(col, ramp(0.26) * (bright * 0.7 + 0.03), flying);                        // what flies cools to orange
+    if (uMode == 0) col *= mix(0.42, 1.0, clamp(1.6 * line + 1.2 * ridge + 1.3 * fres + 0.8 * wave + 0.5 * act + aBary.z + flying, 0.0, 1.0));      // over the chrome body the flat skin is quiet: the lines of the face are the picture
+    if (uMode == 0 && uMapped > 0.0) {      // the real chrome is on (js/v9/mask-material.js): the face is carried by its plates and the lamp. Points are sparks that leave its edges and what the music and the gifts throw up, not a skin and not a drawn outline
+      float few = step(aRnd.y, 0.16), edge = smoothstep(0.55, 0.95, fres) * step(aRnd.z, 0.45) * smoothstep(0.50, 0.80, length(vec2(aRest.x, 0.75 * (aRest.y + 0.2)))), an = atan(aRest.y + 0.2, aRest.x), wisp = smoothstep(0.10, 1.25, sin(an * 3.0 + t * 0.23) + 0.8 * sin(an * 7.0 - t * 0.19 + 1.7));
+      col *= mix(1.0, clamp(0.50 * edge * (0.25 + 0.75 * aBary.z) * wisp + 0.25 * wave * few * smoothstep(0.35, 0.8, line + ridge) + 0.25 * edge * aBary.z * wisp + 1.1 * max(flying - 0.09, 0.0), 0.0, 1.0), uMapped) * mix(vec3(1.0), vec3(1.30, 0.74, 0.42), uMapped * (1.0 - clamp(flying * 3.0, 0.0, 1.0)));
+    }
     col += impCol * (2.0 + 2.0 * aRnd.x);
     float lum = dot(col, vec3(0.45, 0.35, 0.20)); col = mix(col, uFlash.rgb * (lum * 1.9 + 0.05), uFlash.a);
     col *= (1.0 + 0.5 * uPulse) * uGain * seen * mix(0.35, 1.0, kf) * (1.0 - 0.55 * clamp(crown * 2.5, 0.0, 1.0));
@@ -165,7 +170,7 @@
     vec4 cf = uViewProj * vec4(w.xyz + mat3(uModel) * flow * 0.06, 1.0); vec2 fd = (cf.xy / cf.w - clip.xy / clip.w) * vec2(uAsp, 1.0);
     float flick = 0.62 + 0.38 * sin(t * (5.0 + 9.0 * aRnd.z) + aRnd.w * 50.0);
     if (curl > 0.5) vArc = vec2(1.0 + mod(floor(aRnd.w * 8.0) + floor(t * 0.7 + aRnd.z * 5.0), 8.0), atan(fd.y, fd.x) + (aRnd.z - 0.5) * 1.6);
-    float base = uPx * (0.62 + 0.80 * aRnd.x * aRnd.x + 1.5 * glint) * (1.0 + 0.30 * line) * (1.0 + (3.4 + 2.0 * aRnd.x) * curl) / clip.w, size = max(base, uMinPx);
+    float base = uPx * (0.62 + 0.80 * aRnd.x * aRnd.x + 1.5 * glint * (1.0 - 0.85 * hold)) * (1.0 + 0.30 * line) * (1.0 + (3.4 + 2.0 * aRnd.x) * curl) / clip.w, size = max(base, uMinPx);
     col *= mix(1.0, 0.30 * flick, curl);
     col *= (base * base) / (size * size);
     if (max(col.r, max(col.g, col.b)) < 0.012) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vCol = vec4(0.0); return; }
@@ -184,27 +189,6 @@
     float core = exp(-r2 * 3.5), glow = exp(-r2 * 5.0) * 0.55 + exp(-r2 * 28.0) * 1.6;      // a point; or (vCol.a) a wide soft glow with a hot heart
     vec2 aq = abs(q); float star = (exp(-aq.x * 3.4 - aq.y * 80.0) + exp(-aq.y * 3.4 - aq.x * 80.0)) * 3.2 * smoothstep(0.5, 0.9, vCol.a);      // (vCol.a near 1) a four-point star through it
     o = vec4(vCol.rgb * mix(core, (glow + star) * (1.0 - r2), step(0.1, vCol.a)), 1.0);
-  }`;
-  // ---------------------------------------------------------------- the orbit rings: thin ribbons, a comet running on each
-  const RING_VS = HEAD + `
-  in vec2 aRing; uniform vec3 uC, uU, uV; uniform float uR, uWidth, uRef; uniform vec2 uRes; out vec2 vRing;
-  vec3 at(float th) { return uC + (uU * cos(th) + uV * sin(th)) * uR; }
-  void main() {
-    float th = aRing.x * 6.2831853; vec4 c = uViewProj * vec4(at(th), 1.0), c2 = uViewProj * vec4(at(th + 0.02), 1.0);
-    vec2 d = normalize((c2.xy / c2.w - c.xy / c.w) * uRes + 1e-6), n = vec2(-d.y, d.x);
-    c.xy += n * aRing.y * (uWidth * uRef / c.w) * 2.0 / uRes * c.w;
-    gl_Position = c; vRing = aRing;
-  }`;
-  const RING_FS = HEAD + `
-  in vec2 vRing; out vec4 o; uniform vec4 uComet; uniform float uLight, uSeed;
-  void main() {
-    float s = vRing.y, th = vRing.x;
-    float prof = exp(-s * s * 40.0) * 2.6 + exp(-s * s * 4.5) * 0.42;                  // a hair-thin hot line in a soft glow
-    float c1 = fract(uComet.x - th), c2 = fract(uComet.y - th), c3 = fract(uComet.z - th);
-    float comet = exp(-c1 * 7.0) + 0.7 * exp(-c2 * 10.0) + 0.5 * exp(-c3 * 14.0);       // bright heads, tails fading behind them
-    float bead = pow(0.5 + 0.5 * sin(th * 6.2831853 * 61.0 + uSeed * 40.0 + uTime * 0.7), 24.0) * 0.5;
-    float b = 0.46 + 1.25 * comet + bead + 0.25 * uBeat;
-    o = vec4(ramp(0.56 + 0.50 * min(comet, 1.2)) * (b * prof * uLight * uGain), 1.0);
   }`;
   // ---------------------------------------------------------------- the eyes: the lid opening itself, lit from inside
   const EYE_VS = HEAD + `
@@ -315,9 +299,11 @@
 
   function create(G, { base = HERE, assets: given = null } = {}) {      // (assets: the two baked pictures already as pixels { form, lines }; tests)
     const gl = G.gl, M4 = root.VTMaskGL.M4;
-    const st = { want: 'classic', k: 0, need: 0, ready: false, failed: '', loading: null, core: null, set: null, ringT: [0.0, 0.31, 0.62, 0.17], drop: 0, lastT: null, iris: [null, null] };
+    const st = { want: 'classic', k: 0, need: 0, ready: false, failed: '', loading: null, core: null, set: null, drop: 0, lastT: null, iris: [null, null] };
     let assets = given, prog = null;
     const brain = root.VTMaskBrain ? root.VTMaskBrain.on(G, base) : null;      // the working brain on top of Reactiv Core (js/v9/mask-brain.js)
+    const lips = root.VTMaskMouth ? root.VTMaskMouth.on(G) : null;      // the ruby lips (js/v9/mask-mouth.js); without them the outline of points alone
+    const orbits = root.VTMaskOrbits ? root.VTMaskOrbits.on(G) : null;      // the centrifuge round him (js/v9/mask-orbits.js)
     const jewel = root.VTMaskEyes ? root.VTMaskEyes.on(G) : null;      // the gold eyes (js/v9/mask-eyes.js); without them the lit openings below
     const kickU = new Float32Array(16), hitU = new Float32Array(8), IMP0 = new Float32Array(40), IMPC0 = new Float32Array(30);
     const glowData = new Float32Array(20 * 7), eyeData = new Float32Array(2 * 16 * 3 * 4), mouthData = new Float32Array(20 * 3 * 3);
@@ -330,11 +316,8 @@
     }
     function programs() {
       if (prog) return prog;
-      prog = { pt: G.program(PT_VS, PT_FS), ring: G.program(RING_VS, RING_FS), eye: G.program(EYE_VS, EYE_FS), occ: G.program(OCC_VS, OCC_FS) };
-      // a ring: a ribbon of 2 x 257 corners (angle 0..1, side -1 / +1)
-      const SEG = 256, rv = new Float32Array((SEG + 1) * 4);
-      for (let i = 0; i <= SEG; i++) rv.set([i / SEG, -1, i / SEG, 1], i * 4);
-      prog.ringVao = gl.createVertexArray(); gl.bindVertexArray(prog.ringVao); G.attrib(prog.ring, 'aRing', G.buffer(rv), 2); prog.ringN = (SEG + 1) * 2;
+      if (orbits) orbits.program();
+      prog = { pt: G.program(PT_VS, PT_FS), eye: G.program(EYE_VS, EYE_FS), occ: G.program(OCC_VS, OCC_FS) };
       // a ball (the cranium, depth only)
       const sv = [], si = [], S = 24, RG = 14;
       for (let j = 0; j <= RG; j++) for (let i = 0; i <= S; i++) { const a = j / RG * Math.PI, b = i / S * 2 * Math.PI; sv.push(Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)); }
@@ -380,15 +363,14 @@
       const need = Math.max(sstep(0, 1, st.need), fx ? sstep(0.0, 0.35, fx.viz) : 0);
       const e = sstep(0, 1, st.k) * (1 - need), tone = sstep(0.0, 0.6, st.k);
       st.e = e;
-      // the rings turn with the level of the song; a drop spins them up and throws the sparks
+      // the orbits spin up with the song; a drop flings them out and throws the sparks
       let drop = 0; for (const h of hits || []) if (h[0] >= 0 && h[0] < 6) drop += h[1] * Math.exp(-h[0] * 1.3);
       st.drop = Math.min(1.5, drop);
-      const w = 0.55 + 0.9 * audio.level + 0.4 * audio.bass + 3.2 * st.drop;
-      [0.115, 0.085, 0.150, 0.100].forEach((sp, i) => { st.ringT[i] = (st.ringT[i] + dt * w * sp) % 1; });
+      if (orbits) orbits.step(dt, audio, hits);
       const pal = palette ? { ...palette, shade: lerp3(palette.shade, GOLD.shade, tone), shade2: lerp3(palette.shade2, GOLD.shade2, tone), key: lerp3(palette.key, GOLD.key, tone), accent: lerp3(palette.accent, GOLD.accent, tone) } : { ...GOLD, gain: 1 };
       const bump = 4 * e * (1 - e);                                        // the classic points leave in a burst as the new ones arrive
       const fx2 = fx ? { ...fx, shatter: Math.max(fx.shatter, 0.55 * bump) } : fx;
-      const hook = { fade: 1 - sstep(0.0, 0.55, e), dust: 1 - sstep(0.0, 0.5, e) > 0.02, solo: e >= 0.999, back: 1 + 0.40 * sstep(0, 1, st.k), post: { bloom: 0.55 + (0.25 - 0.55) * e }, render: (ctx) => render({ ...ctx, solo: e >= 0.999 }, e, t) };
+      const hook = { fade: 1 - sstep(0.0, 0.55, e), dust: 1 - sstep(0.0, 0.5, e) > 0.02, solo: e >= 0.999, body: sstep(0.45, 1, e), bodyCut: !!brain && brain.stats().shown > 0.6, back: 1 + 0.40 * sstep(0, 1, st.k), orbs: orbits ? (model, sc) => orbits.lamps(root.VTMaskOrbits.middle(model), sc, sstep(0.45, 1.0, e)) : null, post: { bloom: 0.55 + (0.25 - 0.55) * e }, render: (ctx) => render({ ...ctx, solo: e >= 0.999 }, e, t) };
       return { palette: pal, fx: fx2, hook };
     }
 
@@ -402,9 +384,10 @@
       // 1. the cranium is solid: what passes behind the head is hidden (depth only, no colour)
       gl.disable(gl.BLEND); gl.depthMask(true); gl.colorMask(false, false, false, false);
       const BR = brain ? brain.step(ctx, e, t) : 0;
-      if (BR > 0 && form > 0.5) brain.skull(ctx, SKULL.c, SKULL.r);
+      const RM = root.RVMaterial, mapped = RM && RM.allowed('Face') ? RM.on(G).shown('core-face') : 0, hz = 0.24 * mapped;      // how much of the real materials shows. Behind real plates the skull needs no front of its own: it stood before the far eye when he turned his head
+      if (BR > 0 && form > 0.5) brain.skull(ctx, [SKULL.c[0], SKULL.c[1], SKULL.c[2] - hz / 2], [SKULL.r[0], SKULL.r[1], SKULL.r[2] - hz]);
       else if (form > 0.5) { P.occ.use().u('uModel', model).u('uViewProj', vp).u('uC', SKULL.c).u('uRad', [SKULL.r[0] * 0.965, SKULL.r[1] * 0.965, SKULL.r[2] * 0.965]); gl.bindVertexArray(P.occVao); gl.drawElements(gl.TRIANGLES, P.occN, gl.UNSIGNED_SHORT, 0); }
-      if (ctx.solo) {
+      if (ctx.solo && !(lips && lips.full && lips.full())) {      // (the new lips bring an inside of their own)
         // the mouth is shut by a sheet just behind the lips (the classic look's own mouth is not drawn while the style is fully on)
         const ring = core.mouth.ring, NR = ring.length / 3; let mx = 0, my = 0, mz = 0;
         for (let k = 0; k < NR; k++) { mx += ring[k * 3] / NR; my += ring[k * 3 + 1] / NR; mz += ring[k * 3 + 2] / NR; }
@@ -419,33 +402,18 @@
       for (let i = 0; i < nF; i++) { pd[i * 4] = Pp[i * 3]; pd[i * 4 + 1] = Pp[i * 3 + 1]; pd[i * 4 + 2] = Pp[i * 3 + 2]; pd[i * 4 + 3] = act[i]; nd[i * 4] = Nn[i * 3]; nd[i * 4 + 1] = Nn[i * 3 + 1]; nd[i * 4 + 2] = Nn[i * 3 + 2]; }
       S.posTex.set(pd); S.nrmTex.set(nd);
       com(P.pt); G.bindTex(0, S.posTex.tex); G.bindTex(1, S.nrmTex.tex); G.bindTex(2, P.strands);
-      P.pt.ui('uPosTex', 0).ui('uNrmTex', 1).ui('uStrands', 2).u('uAsp', G.W / G.H).u('uPx', G.H * 0.0225 * ps).u('uMinPx', 1.35).u('uForm', form).u('uShatter', FX ? FX.shatter : 0).u('uPulse', FX ? FX.pulse : 0).u('uSpark', 0.25 + 1.1 * A.high + 0.5 * st.drop).u('uDrop', st.drop)
+      P.pt.ui('uPosTex', 0).ui('uNrmTex', 1).ui('uStrands', 2).u('uAsp', G.W / G.H).u('uPx', G.H * 0.0225 * ps).u('uMinPx', 1.35).u('uForm', form).u('uMapped', mapped).u('uShatter', FX ? FX.shatter : 0).u('uPulse', FX ? FX.pulse : 0).u('uSpark', 0.25 + 1.1 * A.high + 0.5 * st.drop).u('uDrop', st.drop)
         .uv('uKick', 2, kickU).uv('uHit', 2, hitU).ui('uNImp', FX ? FX.nImp : 0).uv('uImp', 4, FX ? FX.imp : IMP0).uv('uImpT', 4, FX ? FX.impT : IMP0).uv('uImpC', 3, FX ? FX.impC : IMPC0).u('uFlash', FX ? FX.flash : [0, 0, 0, 0]);
       gl.bindVertexArray(S.vao);
       const cut = BR > 0 ? brain.cut() : null, part = (all, n) => n + Math.round((all - n) * (1 - BR));      // the closed head's points step aside for the brain, and come back as it goes
       P.pt.ui('uMode', 1); gl.drawArrays(gl.POINTS, S.nFace, cut ? part(S.nDome, cut.dome) : S.nDome);
       P.pt.ui('uMode', 0); gl.drawArrays(gl.POINTS, 0, cut ? part(S.nFace, cut.face) : S.nFace);
       P.pt.ui('uMode', 2).u('uPx', G.H * 0.026 * ps); gl.drawArrays(gl.POINTS, S.nFace + S.nDome, S.nSparks);
-      // 3. the rings: three orbits round the middle of the head, each tilted its own way, each with comets running on it
+      // 3. the centrifuge round the head (js/v9/mask-orbits.js)
       const mw = (p) => [model[0] * p[0] + model[4] * p[1] + model[8] * p[2] + model[12], model[1] * p[0] + model[5] * p[1] + model[9] * p[2] + model[13], model[2] * p[0] + model[6] * p[1] + model[10] * p[2] + model[14]];
-      const ringK = sstep(0.45, 1.0, e);
       let ng = 0;
       const glow = (p, light, size, heat, star = 0) => { if (ng >= 20) return; glowData.set([p[0], p[1], p[2], light, size, heat, star], ng * 7); ng++; };
-      if (ringK > 0) {
-        com(P.ring).u('uRes', [G.W, G.H]).u('uRef', cam[2]).u('uWidth', G.H * 0.0040 * ps);
-        gl.bindVertexArray(P.ringVao);
-        const RINGS = [[1.50, 1.30, 0.30, 0.21, 0.25], [1.58, -1.36, -0.34, 0.57, -1.02], [1.66, 1.05, 2.95, 0.93, -0.35], [1.62, -1.22, 0.10, 0.39, 0.05]];      // radius, tilt from the picture plane, turn of that tilt, seed, the middle's height on the head
-        RINGS.forEach(([R0, tilt, turn, seed, cy0], i) => {
-          const tl = tilt + 0.07 * Math.sin(t * 0.21 + i * 2.1), tn = turn + 0.10 * Math.sin(t * 0.13 + i * 1.3), C = mw([0, cy0, -0.50]);
-          P.ring.u('uC', C);
-          // a circle in the plane spanned by U (in the picture plane, turned by tn) and V (leaning out of it by tl)
-          const U = [Math.cos(tn), Math.sin(tn), 0], Wv = [-Math.sin(tn), Math.cos(tn), 0], V = [Wv[0] * Math.cos(tl), Wv[1] * Math.cos(tl), Math.sin(tl)];
-          const R = R0 * sc * (1 + 0.035 * A.bass + 0.05 * st.drop) * (0.6 + 0.4 * ringK), ph = st.ringT[i];
-          P.ring.u('uU', U).u('uV', V).u('uR', R).u('uComet', [ph, (ph + 0.37) % 1, (ph + 0.71) % 1, 0]).u('uLight', ringK * (1.35 + 0.4 * st.drop)).u('uSeed', seed);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, P.ringN);
-          for (const [o, l] of [[0, 1], [0.37, 0.7], [0.71, 0.55]]) { const th = ((ph + o) % 1) * Math.PI * 2, cs = Math.cos(th), sn = Math.sin(th); glow([C[0] + (U[0] * cs + V[0] * sn) * R, C[1] + (U[1] * cs + V[1] * sn) * R, C[2] + (U[2] * cs + V[2] * sn) * R], 3.4 * l * ringK, 13.0, 0.80, 1); }
-        });
-      }
+      if (orbits) orbits.draw(ctx, { k: sstep(0.45, 1.0, e), gain });
       // 4. the eyes: the opening between the lids, as it is right now (it closes with a blink), lit by a white iris
       const co = core.coarse, lit = [], halo = [];
       for (let ei = 0; ei < 2; ei++) {
@@ -470,7 +438,8 @@
         lit.push({ x: ix, y: cy + ir[1], z, x0, x1, y0, y1, r: rI, open: E.open, light: open });
       }
       st.eyeDbg = lit;
-      const cut2 = !!jewel && jewel.draw({ look: 'core', co, eyes: core.eyes, t, audio: A, kicks: ctx.kicks, model, vp, fade: sstep(0.5, 1.0, e) * (ctx.faceK === undefined ? 1 : ctx.faceK), gain });
+      if (lips) lips.draw({ look: 'core', cam, co, bs: core.bs, names: core.bsNames, t, audio: A, model, vp, fade: sstep(0.5, 1.0, e) * (ctx.faceK === undefined ? 1 : ctx.faceK), gain });
+      const cut2 = !!jewel && jewel.draw({ look: 'core', cam, co, eyes: core.eyes, t, audio: A, kicks: ctx.kicks, model, vp, fade: sstep(0.5, 1.0, e) * (ctx.faceK === undefined ? 1 : ctx.faceK), gain });
       gl.bindBuffer(gl.ARRAY_BUFFER, P.eyeBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, eyeData);
       com(P.eye); gl.bindVertexArray(P.eyeVao); gl.disable(gl.DEPTH_TEST);
       lit.forEach((L, ei) => {
@@ -493,7 +462,7 @@
     }
     /** V9 TRANSFORMS (js/v9/face-tf-page.js): the style that is asked for is shown whole at once (its own slow change skipped; the page's transform covers it) */
     function snap() { st.k = st.want === 'core' && st.ready ? 1 : 0; }
-    return { setCore, setStyle, pre, load, snap, stats: () => ({ style: st.want, shown: st.e || 0, ready: st.ready, failed: st.failed, points: st.set ? st.set.n : 0, eyes: st.eyeDbg || null, rings: st.ringT.slice() }), STYLES: STYLES.slice() };
+    return { setCore, setStyle, pre, load, snap, stats: () => ({ style: st.want, shown: st.e || 0, ready: st.ready, failed: st.failed, points: st.set ? st.set.n : 0, eyes: st.eyeDbg || null, orbits: orbits ? { ...orbits.state() } : null }), STYLES: STYLES.slice() };
   }
   const api = { create, buildCore, fineUV, density, tex, STYLES: STYLES.slice(), GOLD, SKULL };
   if (typeof module === 'object' && module && module.exports) module.exports = api;

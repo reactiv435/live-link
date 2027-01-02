@@ -18,12 +18,12 @@
       if(!camera(s)){
         if(s.obs==='ok'&&s.cameraWhy==='ask')return ['Choose your camera','Pick the picture that shows you. For full body, choose a view that includes both feet.'];
         if(s.obs==='ok'&&s.camera)return ['Camera outside the scene','Choose a camera visible in the current OBS scene, or use RV Tracker for your face.'];
-        if(s.obs==='ok')return ['Waiting for a camera','Use an existing OBS camera or choose Start Phone Link in LIVE Link and connect RV Tracker.'];
+        if(s.obs==='ok')return ['Choose your camera','Press Use a camera for a webcam, DroidCam or capture card. Press Connect for a phone with RV Tracker.'];
         const hint=s.obs==='password'?'The OBS connection needs attention.':s.obs==='off'?'The OBS connection is disabled.':'Open OBS with your camera visible.';
         return ['Connect a camera or phone',hint+' To use your phone alone, choose Start Phone Link in LIVE Link and open RV Tracker.'];
       }
       if(input&&!input.feed)return [input.wasSending?'Tracking paused':'Connecting to your camera',
-        s.delivery.direct?'Check the camera card in Setup. It says what the camera needs.':input.phone||input.only?'Keep RV Tracker open and check the phone connection.':'Check that your selected camera is showing a moving picture in OBS.'];
+        s.delivery.direct?'The camera card says what your camera needs.':input.phone||input.only?'Keep RV Tracker open and check the phone connection.':'Check that your selected camera is showing a moving picture in OBS.'];
       if(s.delivery.direct)return face?['Camera connected','Sit or stand where you host. Face the lens and keep both hands in reach of the camera.']:['Look into your camera','Face your camera in good light. Keep your eyes and mouth visible.'];
       if(input?.phone&&!face)return ['Look at your phone','Keep your eyes and mouth in view of RV Tracker.'];
       if(s.delivery.phoneOnly&&s.delivery.phoneSelected)
@@ -60,17 +60,21 @@
   function choices(L,settings,masks,melanie3d){
     const style=settings?.maskStyle||'classic',more=Object.keys(L?.CHARACTERS||{}).filter(id=>!NAMES[id]);
     return [{id:'camera',name:'Just my camera',kind:'Face Cam',ok:true,pic:''},
+      {id:'group',name:'Group camera',kind:'Two or more',ok:true,pic:''},
       {id:'mask',name:masks?.find(m=>m.id===style)?.label||'Mask',kind:'Mask',ok:true,pic:'assets/ui/thumbs/style-'+style+'.webp'},
       ...[...Object.keys(NAMES),...more].filter(id=>id!=='cat07'||melanie3d!==false).map(id=>{
         const ok=L?.isCharacter?.(id)===true,[name,kind]=NAMES[id]||[L.CHARACTERS[id].label||'Host','Host'];
         return {id,name,kind:ok?kind:'Locked for now',ok,pic:ok?'assets/ui/'+id+'.jpg':''};
       })];
   }
-  const chosen=v=>v.settings.mask?v.settings.camMode?'camera':'mask':v.settings.character;
+  const chosen=v=>v.settings.mask?v.settings.camMode?v.settings.groupCam?'group':'camera':'mask':v.settings.character;
   // The page's own switches, so the pick is saved the way every other pick is.
   function choose(v,id,L){
     if(!id||chosen(v)===id)return false;
-    if(id==='camera'){
+    if(id==='group'){
+      if(!v.setGroupCam)return false;
+      v.setGroupCam(true);
+    }else if(id==='camera'){
       if(!v.setCamMode)return false;
       if(!v.settings.mask)v.setCharacter('mask');
       v.setCamMode(true);
@@ -86,6 +90,13 @@
     const srv=()=>vt()?.st.srv;
     const preview=()=>srv()?.delivery?.privatePreview===true||['127.0.0.1:18791','127.0.0.1:8797'].includes(w.location.host);
     const connected=()=>!!(camera(srv())&&(vt()?.st.srvFails||0)<2);
+    // GROUP CAMERA: nobody is scanned and nothing is calibrated. Ready = the camera that goes on the show is really there:
+    // one of this PC, held open by the desk, or the phone. A camera that is only inside OBS is no picture for this page.
+    const group=()=>{const a=vt()?.settings;return !!(a?.mask&&a.camMode&&a.groupCam)};
+    const groupReady=()=>{
+      const q=srv()?.delivery;
+      return !!(group()&&connected()&&(q?.direct?w.RVCameraDesk?.status?.().open===true:q?.phoneSelected===true||q?.phoneOnly===true));
+    };
     // In the private fitting, a camera in the OBS scene is a choice, not
     // evidence of moving video. The worker publishes its own clock every
     // 500 ms. Age that sample here too, including while the board was hidden.
@@ -107,7 +118,7 @@
       const frame=current&&q.lastFrameAgo>=0&&q.lastFrameAgo+age<(phone?700:1200);
       const direct=!!(current&&s.delivery.direct&&frame&&q.source==='cam');
       const desktop=direct||!!(selected&&(phone?legs?.paired&&legs.desktop:frame&&q.source==='obs'));
-      return {phone,only,camera,desktop,legs,desktopFit:desktopHands(),feed:phone?frame:desktop,
+      return {phone,only,camera,direct,desktop,legs,desktopFit:desktopHands(),feed:phone?frame:desktop,
         fallback:!phone&&q?.phone?.faces>0,wasSending:q?.frames?.in>0};
     }
     let sample=-1,freshAt=-1,faceSource='',since=0;
@@ -143,6 +154,7 @@
     const storageKey=()=>'rv28.fitting.'+ui()?.hostSlot?.();
     const key=()=>{
       const s=srv(),cam=s?.cameras?.find(c=>c.name===s.camera),phone=vt()?.tracker?.()?.stats?.phone;
+      if(group())return JSON.stringify(['group camera',s?.delivery?.direct?w.RVCameraDesk?.status?.().name||'':'phone']);
       // Only actual lens/device changes advance this local counter. A new
       // connection or a repeated phone greeting is still the same fitting.
       const change=Number.isSafeInteger(phone?.revision)&&phone.revision>0?[phone.revision]:[];
@@ -172,10 +184,12 @@
       return !!(s?.delivery?.privatePreview&&connected()&&s.delivery.phoneOnly&&!s.delivery.bodyRequested&&
         !a?.mask&&['cat07','hatter15'].includes(a?.character));
     }
+    // The scan of the person who hosts now. Another person's new scan must not void this one (js/host28/host-scans.js).
+    const faceStamp=()=>{const m=srv()?.mask,n=ui()?.hostSlot?.()||1;return m?.faces?m.faces.own?.[n]||m.faces.shared||0:m?.rest||0;};
     let localFit=null;
     function rememberFit(){
       const d=srv()?.delivery;
-      localFit=preview()?{slot:ui()?.hostSlot?.(),rest:srv()?.mask?.rest,span:ui()?.handSpan?.(),
+      localFit=preview()?{slot:ui()?.hostSlot?.(),rest:faceStamp(),span:ui()?.handSpan?.(),
         canResume:!!(d?.phoneOnly||d?.signature),
         phone:vt()?.tracker?.()?.stats?.phone?.live===true}:null;
     }
@@ -184,15 +198,19 @@
     function savedFit(){
       try{
         const profile=JSON.parse(w.localStorage.getItem(storageKey())||'null');
-        return !!(srv()?.delivery?.signature&&profile&&profile.key===key()&&profile.rest&&profile.rest===srv()?.mask?.rest&&
+        return !!(srv()?.delivery?.signature&&profile&&profile.key===key()&&profile.rest&&profile.rest===faceStamp()&&
           profile.span&&profile.span===ui()?.handSpan?.());
       }catch{return false}
     }
     function storeFit(){
-      if(!valid()||!connected()||!srv()?.delivery?.signature||!ui()?.handSpan?.()||!srv()?.mask?.rest)return;
-      try{w.localStorage.setItem(storageKey(),JSON.stringify({key:fitted,rest:srv().mask.rest,span:ui().handSpan()}));}catch{}
+      if(!valid()||!connected()||!srv()?.delivery?.signature||!ui()?.handSpan?.()||!faceStamp())return;
+      try{w.localStorage.setItem(storageKey(),JSON.stringify({key:fitted,rest:faceStamp(),span:ui().handSpan()}));}catch{}
     }
+    // Somebody else took the chair: their own saved setup may come back on the desk too, not only in this window.
+    let chair,swapped=false;
     function valid(){
+      const who=ui()?.hostSlot?.();
+      if(who!==chair){if(chair!==undefined&&!active){swapped=true;ignoreSaved=false;}chair=who;}
       // A matched phone fit can resume if the host chooses Phone only.
       // While a requested body camera is missing, don't label it calibrated.
       if(preview()&&w.RVPhoneFit?.selecting?.())return false;
@@ -203,12 +221,12 @@
         const paused=!connected()||key()!==fitted||localFit.phone!==(vt()?.tracker?.()?.stats?.phone?.live===true);
         const changedSlot=localFit.slot!==ui()?.hostSlot?.();
         if(paused&&!changedSlot&&localFit.canResume)return false;
-        if(paused||changedSlot||localFit.rest!==srv()?.mask?.rest||localFit.span!==ui()?.handSpan?.()){
+        if(paused||changedSlot||localFit.rest!==faceStamp()||localFit.span!==ui()?.handSpan?.()){
           if(changedSlot)ignoreSaved=false;
           fitted=null;localFit=null;restored=false;since=0;
         }
       }else if(fitted&&(!connected()||key()!==fitted)){fitted=null;restored=false;since=0}
-      if(!fitted&&!ignoreSaved&&active&&!queueFit&&!ui()?.calibrating?.()&&connected()&&tracking()&&savedFit()){
+      if(!fitted&&!ignoreSaved&&(active||swapped)&&!queueFit&&!ui()?.calibrating?.()&&connected()&&tracking()&&savedFit()){
         const current=key(),now=w.performance.now();
         if(!since||current!==match){since=now;match=current}
         if(now-since>=1100){fitted=current;restored=true;rememberFit()}
@@ -216,9 +234,10 @@
       if(restored&&!savedFit()){restored=false;fitted=null;localFit=null;since=0}
       return !!fitted;
     }
-    const stage=()=>back?'back':ui()?.calibrating?.()?'fitting':!active?'launched':!connected()?'connect':valid()?'fitted':'ready';
+    const ready=()=>group()?groupReady():valid();          // GROUP CAMERA: nothing is calibrated, and the saved calibration is left alone
+    const stage=()=>back?'back':ui()?.calibrating?.()?'fitting':!active?'launched':!connected()?'connect':ready()?'fitted':'ready';
     function pulse(){
-      const fit=valid();
+      const fit=ready();
       return '&setup='+stage()+'&tracking='+(canAnimate()?1:0)+'&fitted='+(fit?1:0)+'&restoreFit='+(restored&&fit?1:0);
     }
     function text(id,t){const e=$(id);if(e.textContent!==t)e.textContent=t;}
@@ -277,20 +296,28 @@
         'Let the OBS camera see your hips, knees and both feet. At a desk, choose Seated.';
       return {on:true,label,hint,measured:!!(floor||tracked)};
     }
-    function privateLabels(input,face,body){
-      const {phone,only,camera,desktop,legs,feed,fallback,wasSending}=input;
+    function privateLabels(input,face,body,fit){
+      const {phone,only,camera,direct,desktop,legs,feed,fallback,wasSending}=input;
+      const scan=body?.label||(fit?'Face scan done':'Face scan · last step'),name=w.RVCameraDesk?.status?.().name;
+      if(srv()?.delivery?.direct||direct){
+        signal('rvPreObs','Camera · '+(name||'on this PC'),feed);
+        signal('rvPreCamera',!feed?'Waiting for the picture':face?'Face found':'Looking for your face',face);
+        signal('rvPreTracker',scan,body?body.measured===true:fit);
+        return;
+      }
       const source=phone||only||(!camera&&fallback)?'Phone':'OBS';
       const standby=phone&&!legs?.paired&&camera;
       signal('rvPreObs',camera?(standby?'OBS on standby · ':'OBS · ')+camera.name:
-        source==='Phone'?'RV Tracker':'Waiting for camera',camera?desktop:feed);
-      signal('rvPreCamera',!feed?(wasSending?source+' signal paused':'Waiting for tracking'):
+        source==='Phone'&&feed?'RV Tracker':'Camera · choose one',camera?desktop:feed);
+      signal('rvPreCamera',!feed?(wasSending?source+' signal paused':'Face · after the camera'):
         !face?source+(sample>=0?' · face lost':' · looking for face'):fallback?'Phone paused · using OBS':source+' · face found',face);
-      signal('rvPreTracker',body?.label||'Full body · optional',body?.measured===true);
+      signal('rvPreTracker',scan,body?body.measured===true:fit);
     }
     // The face must be calibrated up close. After a valid fit, a step back
     // may leave a perfectly good skeleton and a face too small to resolve.
     // This can launch the private portrait, never complete face calibration.
     function canAnimate(){
+      if(group())return groupReady();
       return tracking() || (phoneBody() && !!fitted && bodyGuide()?.legs===true);
     }
     function restore(){
@@ -300,10 +327,10 @@
       clearInterval(timer);timer=null;
       delete d.documentElement.dataset.rvPreparing;
     }
-    async function launch(bypass,auto=false){
+    async function launch(bypass,auto=false,show=false){
       if(proceeding)return;
       const version=++intent, startKey=key(), s=srv(), v=vt();
-      const validHere=()=>!!(v&&valid()&&canAnimate()&&key()===startKey&&!ui()?.calibrating?.()&&!w.RVPhoneFit?.selecting?.());
+      const validHere=()=>!!(v&&(w.RVHostCheck?.ready?.()??valid())&&canAnimate()&&key()===startKey&&!ui()?.calibrating?.()&&!w.RVPhoneFit?.selecting?.());
       if(!v||(!bypass&&!validHere())){w.history.replaceState(null,'','#setup');return;}
       if(auto&&(preview()||!returning||!active||!restored||!s?.delivery?.idle||!s?.delivery?.sceneReady)){
         w.history.replaceState(null,'','#setup');return;
@@ -318,7 +345,7 @@
         }
         if(version!==intent)return;
         if(!bypass&&!validHere())throw Error();
-        if(!bypass)storeFit();
+        if(!bypass&&!w.RVHostCheck?.group?.())storeFit();
         // Skip never borrows an old armed choice from a disconnected camera.
         if(bypass&&active&&v.resumeHands&&v.resumeHands()!=='off'&&!canAnimate()){
           if(v.deferHands)v.deferHands();else v.chooseHandMode?.('off');
@@ -334,6 +361,7 @@
         }else {
           if(w.location.host==='127.0.0.1:8797')ui()?.open();
           v.handsHold?.(false);
+          if(show&&!v.live.on&&connected())v.setOn(true);      // Just my camera: the picture starts, as after a scan
         }
         // The optional color step must never decide the outcome of calibration.
         try{
@@ -350,16 +378,25 @@
       }finally{proceeding=false;paint();}
     }
     function finish(open=false){
-      if(open&&preview()&&active&&valid()&&canAnimate())return launch(false);
+      if(open&&preview()&&active&&ready()&&canAnimate())return launch(false);
       if(active&&!proceeding){
         returning=false;
         back=true;queueFit=false;paint();
         if(w.location.hash!=='#setup')w.history.replaceState(null,'','#setup');
       }
     }
+    // The camera card of Setup stands in this window while it is open: the same key, the same list, one place that opens a camera.
+    function adopt(){
+      const card=$('rdCameraSlot'),strip=$('rvSourceStrip');
+      if(!card?.firstChild||!strip||homes.some(([n])=>n===card))return;
+      const place=d.createComment('rdCameraSlot');
+      card.before(place);homes.push([card,place]);strip.prepend(card);
+    }
+    let cameraOnly=false;
     function paint(){
       if(!curtain?.open||!active)return;
-      const s=srv(),ok=connected(),t=vt()?.tracker?.(),input=privateInput(t),face=tracking(t,input),fit=valid(),busy=ui()?.calibrating?.();
+      if(preview())adopt();
+      const s=srv(),ok=connected(),t=vt()?.tracker?.(),input=privateInput(t),face=tracking(t,input),fit=ready(),busy=ui()?.calibrating?.();
       // Wait for the first server snapshot so the pause belongs to the selected account.
       if(s)vt()?.handsHold?.(true);
       if(busy){
@@ -375,8 +412,11 @@
       const [title,detail]=diagnosis(s,face,input);
       const saved=restored&&fit&&face;
       const local=!!input;
-      const heading=proceeding?(local?'Opening your private picture':'Preparing your show'):saved?'Your camera is back':fit&&face?'Face & hands calibrated':since&&face?'Checking saved calibration':local&&!s?'Finding your camera':title;
-      const instruction=local?(proceeding?'Checking your tracking one more time.':fit&&face?'Open your private picture here. Audio starts off.':s?detail:'Use an existing OBS camera or RV Tracker.'):
+      const many=group(),there=many&&groupReady();
+      const heading=proceeding?(local?'Opening your private picture':'Preparing your show'):many?(there?'Group camera ready':'Pick your camera'):saved?'Your camera is back':fit&&face?'Face & hands calibrated':since&&face?'Checking saved calibration':local&&!s?'Finding your camera':title;
+      const instruction=many?(proceeding?'Checking your camera one more time.':there?'Everybody in the camera picture will be on the show. Nobody is scanned and there is nothing to calibrate.':
+          'Press Use a camera, or connect your phone with RV Tracker. A camera that is only inside OBS cannot be shown here.'):
+        local?(proceeding?'Checking your tracking one more time.':fit&&face?'Open your private picture here. Audio starts off.':s?detail:'Use an existing OBS camera or RV Tracker.'):
         proceeding?'Checking the selected scene and your camera one last time.':
         saved?(returning?'We’ll restore your show if the remaining LIVE Link checks pass.':'You can use the saved calibration or run it again.'):
         fit&&face?'Return to LIVE Link for the final picture and sound check.':detail;
@@ -384,7 +424,12 @@
       $('rvPreSkip').disabled=proceeding;$('rvPreRepeat').disabled=proceeding;
       if(local){
         const body=bodyGuide(input);
-        privateLabels(input,face,body);
+        if(many){
+          const q=s?.delivery;
+          signal('rvPreObs',q?.direct?w.RVCameraDesk?.status?.().name||'Your camera':q?.phoneSelected||q?.phoneOnly?'RV Tracker':'Waiting for camera',there);
+          signal('rvPreCamera',there?'Camera picture ready':'Waiting for camera',there);
+          signal('rvPreTracker','No face tracking',true);
+        }else privateLabels(input,face,body,fit);
         const cast=$('rvPreCast'),v=vt();
         if(cast){
           cast.hidden=!s?.delivery?.privatePreview||!v?.setCharacter||!!v.live?.on;
@@ -416,10 +461,10 @@
         text('rvPhoneAdd','Add Phone Camera to OBS');
         text('rvPhoneExplain','This will show your phone picture in “'+phoneScene+'”.');
       }
-      const canStart=fit&&(face||local&&canAnimate());
-      const b=$('rvPreStart');b.hidden=!local&&!ok;b.disabled=!ok||(local&&fit&&!canStart)||proceeding||!vt()||!ui()?.calibrate;
-      text('rvPreStart',local&&(!ok||fit&&!canStart)?'Waiting for tracking':canStart?(local?'Open private Show':'Back to LIVE Link'):'Calibrate face & hands');
-      $('rvPreRepeat').hidden=!fit;
+      const canStart=fit&&(many||face||local&&canAnimate());
+      const b=$('rvPreStart');b.hidden=!local&&!ok;b.disabled=!ok||many&&!there||(local&&fit&&!canStart)||proceeding||!vt()||!ui()?.calibrate;
+      text('rvPreStart',many?(there?'Open private Show':'Waiting for your camera'):local&&!ok?'Choose a camera first':local&&fit&&!canStart?'Waiting for your face':canStart?(local?'Open private Show':'Back to LIVE Link'):'Calibrate face & hands');
+      $('rvPreRepeat').hidden=!fit||many;text('rvPreRepeat','Recalibrate');
       const idStep=$('rvPreIdentity');
       if(idStep){
         const show=!!(local&&fit&&!vt()?.live?.on&&!launched&&w.RVShowIdentity?.newHost?.(s)&&
@@ -431,9 +476,28 @@
       $('rvPrePicker').hidden=proceeding||!s?.camera||s.delivery?.waitingForIdle||!(s?.cameras?.length>1||needBody);
       // Write the live region only once. A USB connection, tracking and
       // a visible picture are independent and can arrive in any order.
-      const phone=w.RVPhoneFit?.paint({face,fit,local,ok,busy,proceeding,input,canStart,body:local?bodyGuide(input):null});
-      calm('rvPreTitle',phone?.title||heading);
-      calm('rvPreDetail',phone?.detail||instruction);
+      const phone=w.RVPhoneFit?.paint({face,fit,local,ok,busy,proceeding,input,canStart,group:many,body:local?bodyGuide(input):null});
+      // Just my camera shows the real face: no scan is needed. Masks, 3D hosts and hand magic need one.
+      cameraOnly=!!(local&&ok&&!fit&&!proceeding&&input.feed&&vt()&&chosen(vt())==='camera'&&!vt().live?.on&&
+        (!input.phone||$('rvOwnFilm')?.hidden===false)&&!w.RVPhoneFit?.selecting?.());
+      if(cameraOnly){
+        b.hidden=b.disabled=false;text('rvPreStart','Open Show');
+        $('rvPreRepeat').hidden=false;text('rvPreRepeat','Calibrate face & hands');
+      }
+      const words=cameraOnly?{title:'Your camera is ready',detail:'Just my camera needs no face scan. Calibrate too if you want masks or hand magic.'}:phone;
+      const who=$('rvPreWho');
+      if(who){
+        who.hidden=!(!many&&local&&ok&&ui()?.chooseHost);
+        if(!who.hidden){
+          const pick=$('rvPreWhoPick');pick.disabled=proceeding;
+          for(const o of pick.options){const t=ui().hostName(Number(o.value));if(o.textContent!==t)o.textContent=t;}
+          if(d.activeElement!==pick&&pick.value!==String(ui().hostSlot()))pick.value=String(ui().hostSlot());
+        }
+      }
+      calm('rvPreTitle',!many&&words?.title||heading);
+      const news=ui()?.hostNews?.();
+      if(news)text('rvPreDetail',news);else calm('rvPreDetail',!many&&words?.detail||instruction);
+      if(many)queueFit=false;
       if(queueFit&&ok&&!busy&&!w.RVPhoneFit?.selecting?.()&&ui()?.calibrate?.()){back=false;queueFit=false;}
     }
     function begin(){
@@ -447,6 +511,7 @@
         <div id="rvPhoneStep" hidden><button id="rvPhoneAdd" type="button"></button><p id="rvPhoneExplain"></p><p id="rvPhoneHint" role="status"></p></div>
         <details id="rvPrePicker"><summary>Change camera</summary></details>
         <label id="rvPreIdentity" hidden><input id="rvChooseIdentity" type="checkbox" checked>Next: pick your theme and add your sign. You can skip this.</label>
+        <label id="rvPreWho" hidden><span>Who is hosting?</span><select id="rvPreWhoPick"><option value="1">Host 1</option><option value="2">Host 2</option><option value="3">Host 3</option></select></label>
         <div class="rvPreActions"><button type="button" id="rvPreStart" hidden></button><button type="button" id="rvPreRepeat" hidden>Recalibrate</button></div>
         </div></section>
         <footer><p id="rvPreNote"></p><button id="rvPreSkip" type="button">Open controls without finishing</button></footer></div>`;
@@ -468,7 +533,7 @@
               let b=choice.querySelector('[data-pre-host="'+id+'"]');
               if(!b){
                 b=d.createElement('button');b.type='button';b.dataset.preHost=id;b.setAttribute('aria-pressed','false');
-                b.innerHTML=(id==='camera'?'<svg viewBox="0 0 60 60" width="60" height="60" aria-hidden="true"><rect x="13" y="19" width="24" height="22" rx="4"/><path d="M37 27l10-6v18l-10-6z"/></svg>':
+                b.innerHTML=(id==='group'?'<svg viewBox="0 0 60 60" width="60" height="60" aria-hidden="true"><rect x="7" y="13" width="46" height="34" rx="4"/><circle cx="22" cy="26" r="5"/><circle cx="38" cy="26" r="5"/><path d="M13 41c1-10 17-10 18 0M29 41c1-10 17-10 18 0"/></svg>':id==='camera'?'<svg viewBox="0 0 60 60" width="60" height="60" aria-hidden="true"><rect x="13" y="19" width="24" height="22" rx="4"/><path d="M37 27l10-6v18l-10-6z"/></svg>':
                   '<img hidden alt="" width="60" height="60">')+'<span><small></small><b></b></span>';
                 note.before(b);
               }
@@ -518,7 +583,8 @@
           }catch{text('rvPhoneHint','Check the OBS connection.');}
           finally{phoneBusy=button.disabled=false;paint();}
         };
-        $('rvPreStart').onclick=()=>{if(valid()&&canAnimate())finish(true);else{ignoreSaved=true;returning=false;queueFit=true;back=false;paint();}};
+        $('rvPreWhoPick').onchange=e=>{ui()?.chooseHost?.(Number(e.target.value));e.target.value=String(ui()?.hostSlot?.()||1);e.target.blur();paint();};
+        $('rvPreStart').onclick=()=>{if(cameraOnly)launch(true,false,true);else if(ready()&&canAnimate())finish(true);else if(!group()){ignoreSaved=true;returning=false;queueFit=true;back=false;paint();}};
         $('rvPreRepeat').onclick=()=>{ignoreSaved=true;returning=false;queueFit=true;back=false;paint();};
         $('rvPreSkip').onclick=()=>launch(true);
       }
@@ -529,7 +595,7 @@
           node.before(place);homes.push([node,place]);
           $(id==='cams'?'rvPrePicker':'rvPreInputs').appendChild(node);
         }
-        text('rvPreNote',preview()?'Audio is off. Compare the pop-out with OBS. Keep all OBS outputs off during a private check.':
+        text('rvPreNote',preview()?'Only you see this window, without sound. Keep OBS outputs off until your picture looks right.':
           vt()?.live.on?'Your current output stays on during this check.':'Your avatar stays off. This guide saves calibration numbers on this computer.');
         curtain.showModal();$('rvPreTitle').focus();timer=w.setInterval(paint,260);
       }
@@ -555,13 +621,13 @@
       vt()?.sendAvatar?.();
       return true;
     }
-    w.RVHostCheck={pulse,connected,tracking,canAnimate,desktopHands,phoneBody,bodyGuide,openMirror,active:()=>active,finish,fitSource,
+    w.RVHostCheck={pulse,connected,group,groupReady,ready,tracking,canAnimate,desktopHands,phoneBody,bodyGuide,openMirror,active:()=>active,finish,fitSource,
       handCameraReady:t=>!!(desktopHands()&&privateInput(t)?.desktop&&
         t?.settings?.source==='obs'&&!t?.obs?.sourceError),
       completed(slot){if(connected()&&slot===ui()?.hostSlot?.()){
         restored=false;ignoreSaved=true;fitted=key();back=false;
         rememberFit();
-        storeFit();
+        if(!group())storeFit();
       }}};
     w.addEventListener('hashchange',route);
     w.addEventListener('focus',()=>{if(back&&active)back=false;});

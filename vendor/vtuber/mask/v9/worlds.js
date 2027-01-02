@@ -51,7 +51,7 @@
   const PRE = `#version 300 es
   precision highp float;
   in vec2 vUv; out vec4 o;
-  uniform float uTime, uBass, uMid, uHigh, uBeat, uLevel, uAspect, uHeadR, uViz, uGain;
+  uniform float uTime, uBass, uMid, uHigh, uBeat, uLevel, uAspect, uHeadR, uViz, uGain, uFlip;      // uFlip 1 = the page turns this canvas over (Mirror) and the world has words on it
   uniform vec2 uHead, uRes; uniform vec3 uCam; uniform vec4 uHole; uniform vec2 uKick[8];
   uniform float uAway;                // how far gone the performer is (the Vanish spell), 0 = there: a face that is not there keeps nothing dark
   uniform sampler2D uTex; uniform float uTexOn;
@@ -71,7 +71,7 @@
   void main() {
     vec2 p = vUv * 2.0 - 1.0; p.x *= uAspect; vec2 hd = vec2(uHead.x * uAspect, uHead.y);
     vec2 par = clamp(vec2(uCam.x, uCam.y + 0.5) * 0.416, -0.5, 0.5);      // the drift of the lens, as mask-looks.js's own backgrounds take it
-    vec3 col = world(p, par, hd);
+    vec2 f = vec2(1.0 - 2.0 * uFlip, 1.0); vec3 col = world(p * f, par * f, hd * f);
     vec2 fe = (p - hd) * vec2(1.30, 0.86);
     col *= mix(0.16 + 0.84 * max(smoothstep(0.20, 0.72, length(fe)), uAway), 0.30, uViz);      // darker straight behind the face, so the face reads
     if (uHole.w > 0.0) col *= 1.0 - uHole.w * fall(uHole.z * 0.93, uHole.z * 1.03, length(p - vec2(uHole.x * uAspect, uHole.y)));
@@ -180,12 +180,205 @@
     return col * 0.75;
   }`;
 
-  // NEON CITY AT NIGHT: four rows of black towers going back into the smog (the far ones grey in it), tall at the sides
-  // and low in the middle (the street opens behind him); windows in amber and gold, a few towers are the music (their
-  // windows light up to how loud their band is), crimson neon edges that pulse on the beat, tall signs on the near towers
-  // (some buzz), two gold searchlights. Below: the wet street mirrors the city in long wavering streaks, and the traffic's
-  // light trails run in four lanes (taillights away, headlights toward) with cars as brighter knots moving along them.
+  // THE SHARED LIGHT (Jan 1): one haze, one lamp, one floor, one set of shafts for every world that is a real place. Such a world brings
+  // three baked pictures: uTex = its light, alpha = distance;  uTex1 = normal, roughness, occlusion;  uTex2 = its two families of lamps,
+  // base colour, alpha = the world's own number. It sets its haze first (HAZE = how thick, HAZE_H = how high in metres it lies,
+  // SHAFT_A / SHAFT_B = from which distance on light counts as a source of shafts) and then writes only what is its own.
+  // The eye is at 0, 1.65, 0; y up, z into the picture, metres; the horizon sits at HZ. rigLight() below sends the rig's lamps.
+  const PLACE = `
+  uniform sampler2D uTex1, uTex2; uniform float uQ; uniform vec4 uL[8], uBm[18], uPow;
+  #define M_NORMAL 1.0
+  #define M_ROUGH 1.0
+  #define M_METAL 1.0
+  #define M_AO 1.0
+  #define M_BASE 1.0
+  #define M_HEIGHT 1.0
+  #define M_DEPTH 1.0
+  #define M_REFLECT 1.0
+  #define M_SHAFTS 1.0
+  #define M_LIGHTS 1.0
+  const float HZ = -0.45, FY = 1.5, EYE = 1.65;
+  const vec3 EM = vec3(1.0, 0.235, 0.060), GO = vec3(1.0, 0.55, 0.20);
+  vec2 uvOf(vec2 p) { return vec2(1.0 - abs(1.0 - abs(p.x / 1.215 + 0.5)), 0.5 - p.y / 2.16); }
+  float far(float a) { return 3.0 * exp2(a * 8.06); }
+  vec3 hdr(vec3 e) { return e / max(1.0 - max(e.r, max(e.g, e.b)), 0.012); }
+  vec2 glow(vec2 s) { s *= s; return s / max(1.0 - s, 0.015); }
+  // one lamp on one point: diffuse and a GGX highlight
+  vec3 lamp(vec3 L, vec3 V, vec3 N, vec3 base, float ro, float me, vec3 c) {
+    float d2 = dot(L, L); L /= sqrt(d2); float nl = max(dot(N, L), 0.0); vec3 Hv = normalize(L + V); float nh = max(dot(N, Hv), 0.0), vh = max(dot(V, Hv), 0.0), a = max(ro * ro, 0.02), a2 = a * a;
+    float D = a2 / P2(nh * nh * (a2 - 1.0) + 1.0); vec3 F0 = mix(vec3(0.04), base * 2.2, me), F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
+    return c * nl / (d2 + 1.0) * (base * (1.0 - me) + F * min(D, 40.0) * 0.25 / (vh * vh * (ro + 0.5) + 0.05));
+  }
+  // where a dot of the picture is: the lens drifts, so near things slide over far ones
+  struct Spot { vec4 A, B, C; vec3 W, V; vec2 q, uv, sh; float z, down, ground, lod, sky, ao, base, ro; };
+  Spot spotOf(vec2 p, vec2 par) {
+    Spot s; s.lod = max(0.0, log2(1316.0 / uRes.y)); s.sh = vec2(par.x * 0.34, par.y * 0.10) * FY * M_DEPTH; s.q = p; s.down = HZ - p.y; float zf = s.down > 0.0 ? EYE * FY / s.down : 1e5;
+    for (int i = 0; i < 2; i++) { s.z = min(far(textureLod(uTex, uvOf(s.q), s.lod).a), zf * 1.04); s.q = p + s.sh / s.z; }
+    s.uv = uvOf(s.q); s.A = textureLod(uTex, s.uv, s.lod); s.B = textureLod(uTex1, s.uv, s.lod); s.C = textureLod(uTex2, s.uv, s.lod);
+    s.z = far(s.A.a); s.down = HZ - s.q.y; zf = s.down > 0.0 ? EYE * FY / s.down : 1e5;
+    s.ground = s.down > 0.0 ? 1.0 - smoothstep(0.06, 0.13, abs(s.z / zf - 1.0)) : 0.0; if (s.ground > 0.5) s.z = zf;
+    s.W = vec3(s.q.x * s.z / FY, EYE + (s.q.y - HZ) * s.z / FY, s.z); s.V = normalize(vec3(-s.q.x, HZ - s.q.y, -FY));
+    s.sky = smoothstep(560.0, 700.0, s.z); s.ao = mix(1.0, s.B.a, M_AO); s.base = mix(0.30, s.C.b * s.C.b, M_BASE); s.ro = mix(0.5, s.B.b, M_ROUGH);
+    return s;
+  }
+  // the haze: thin high up, thick low down, drifting (the two numbers of drift); what is left of a point through it, and the rig's own light in it
+  vec2 drift(vec2 p, float T) { return vec2(n2(p * vec2(2.3, 4.6) + vec2(T * 0.045, -T * 0.020)), n2(p * vec2(1.1, 2.6) + vec2(-T * 0.075, T * 0.018) + 7.0)); }
+  float clearOf(Spot s, vec2 w) {
+    float dy = (s.W.y - EYE) / HAZE_H, thick = abs(dy) < 0.01 ? 0.91 : 0.91 * (1.0 - exp(-dy)) / dy, od = HAZE * s.z * thick * (0.55 + 0.55 * w.x + 0.35 * w.y) * M_DEPTH;
+    return exp(-min(od, 9.0) * (1.0 - 0.35 * s.sky));
+  }
+  vec3 rigAir(vec2 p) { return (uL[1].rgb * exp(-P2(p.x + 0.48) * 9.0) + uL[3].rgb * exp(-P2(p.x - 0.48) * 9.0)) * 0.0030 + uL[5].rgb * 0.0013 * (1.0 - p.x) + uL[7].rgb * 0.0013 * (1.0 + p.x); }
+  // the fires and the washes of the rig on a point
+  vec3 rigOn(Spot s, vec3 N, vec3 b, float ro, float me, float fire) { vec3 l = vec3(0.0); for (int i = 0; i < (uQ > 0.5 ? 4 : 2); i++) { if (dot(uL[i * 2 + 1].rgb, vec3(1.0)) <= 0.0) continue; l += lamp(uL[i * 2].xyz - s.W, s.V, N, b, ro, me, uL[i * 2 + 1].rgb * (i < 2 ? fire : 1.0)); } return l; }
+  // a standing surface's normal; and the soft one its mirror uses: where the relief is finer than a dot of the screen the mirror reads its
+  // average (w = how much the dots disagree), and turns rougher by as much: no crawling sparks
+  vec3 wallN(Spot s) { vec2 n = (s.B.rg * 2.0 - 1.0) * M_NORMAL; return normalize(vec3(n, -sqrt(max(0.02, 1.0 - dot(n, n))))); }
+  vec4 softN(Spot s, vec3 N) { vec2 bl = (textureLod(uTex1, s.uv, s.lod + 2.2).rg * 2.0 - 1.0) * M_NORMAL; float dis = min(1.0, dot(bl - N.xy, bl - N.xy) * 9.0); return vec4(normalize(vec3(mix(N.xy, bl, 0.45 + 0.55 * dis), -sqrt(max(0.05, 1.0 - dot(bl, bl))))), dis); }
+  // the floor as a mirror: the picture above it, stretched by roughness (lampA, lampB = the light of the world's two families of lamps now)
+  vec3 mirrorOf(vec2 m, float rr, float ld, vec3 lampA, vec3 lampB) {
+    float st = 0.006 + 0.20 * rr * rr + 0.05 * rr, sum = 0.0; vec3 R = vec3(0.0); int n = uQ > 0.5 ? 2 : 1;
+    for (int i = -n; i <= n; i++) { float k = float(i) / float(n), w = 1.0 - 0.75 * k * k; vec2 u = uvOf(vec2(m.x, min(m.y + k * st * 2.0, HZ - 0.012))); vec2 s = glow(textureLod(uTex2, u, ld).rg); R += w * (hdr(textureLod(uTex, u, ld).rgb) + lampA * s.x + lampB * s.y); sum += w; }
+    return R / sum;
+  }
+  // the rig on a floor: a pool where each beam lands (lit), the beam itself upside down in it (R), and the fires, long and broken
+  void rigFloor(vec2 g, vec2 m, vec3 b, float rr, float F, float w1, inout vec3 lit, inout vec3 R) {
+    for (int i = 0; i < (uQ > 0.5 ? 6 : 3); i++) {
+      vec4 a = uBm[i * 3], c = uBm[i * 3 + 1], e = uBm[i * 3 + 2]; if (c.a < 0.01) continue;
+      vec2 d = (g - a.xy) / a.z; float pool = exp(-dot(d, d) * 1.3) + 0.25 * exp(-length(d) * 1.6);
+      vec2 u = e.zw - e.xy, r = m - e.xy; float l2 = dot(u, u), k = dot(r, u) / l2, x = (r.x * u.y - r.y * u.x) / sqrt(l2) / (0.030 + 0.10 * k + 0.10 * rr);
+      lit += c.rgb * pool * (b * 9.0 + 0.10 * F + 0.05) * (0.7 + 0.6 * w1); R += c.rgb * exp(-x * x * 1.6) * smoothstep(-0.02, 0.05, k) * exp(-max(k, 0.0) * 1.7) * 1.1;
+    }
+    for (int i = 0; i < 2; i++) { if (uL[i * 2 + 1].r <= 0.0) continue; vec3 l = uL[i * 2].xyz; float x0 = l.x / l.z * FY, y0 = HZ - EYE * FY / l.z, dx = (m.x - x0) / (0.045 + 0.10 * rr), dyy = y0 - m.y; R += EM * uL[i * 2 + 1].r * 0.030 * exp(-dx * dx) * smoothstep(-0.02, 0.03, dyy) * exp(-max(dyy, 0.0) * 1.8) * (0.55 + 0.9 * n2(vec2(m.x * 30.0, m.y * 14.0 + uTime * 6.0))); }
+  }
+  // the shafts: what shines far off, marched toward one bright place (to = the way there), stopped by the world's shapes and the performer's head, combed by ray
+  vec3 shafts(vec2 p, vec2 hd, vec2 to, float ground, float T) {
+    float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.0 * floor(fract(T * 2.0) * 16.0), vec2(0.06711056, 0.00583715)))), w = 1.0; vec3 s = vec3(0.0);
+    for (int i = 0; i < 7; i++) {
+      vec2 a = p + to * ((float(i) + 0.5 + (j - 0.5) * 0.45) / 7.0) * 0.94, e = (a - hd) / (vec2(0.80, 1.06) * max(uHeadR, 0.05)); vec4 c = textureLod(uTex, uvOf(a), 4.3);
+      s += w * min(hdr(c.rgb), vec3(1.6)) * smoothstep(SHAFT_A, SHAFT_B, c.a) * smoothstep(HZ - 0.02, HZ + 0.03, a.y) * mix(smoothstep(0.75, 1.15, length(e)), 1.0, max(uAway, uViz)); w *= 0.90;
+    }
+    float an = to.x / (abs(to.y) + abs(to.x) + 0.02), ray = n2(vec2(an * 13.0 + T * 0.05, T * 0.09)) * 0.6 + n2(vec2(an * 31.0 - T * 0.07, 4.0)) * 0.4;
+    return s / 7.0 * (1.0 - 0.93 * ground) * exp(-dot(to, to) * 0.42) * mix(1.0, 0.16 + 5.5 * ray * ray * ray, smoothstep(0.10, 0.45, length(to)));
+  }`;
+  /** THE SHARED LIGHT: what the rig is doing this frame, as lamps for the stone and the floor of a world (js/v9/light-show.js; none = a quiet place) */
+  function rigLight(world) {
+    const L = new Float32Array(32), B = new Float32Array(72), W = new Float32Array(4), top = [], EYE = 1.65, FY = 1.5, HZ = -0.45;
+    return (P, x, e, t, flip) => {      // flip: the world is drawn turned over (Mirror), so a lamp on our left lights its right side
+      const m = flip ? -1 : 1;
+      L.fill(0); B.fill(0); W.fill(0); top.length = 0;
+      const S = root.RVLightShow, r = S && S.seen ? S.seen(world) : null, d = r && r.data, st = r ? r.stride : 16;
+      L.set([-2.15, 2.0, 6.35, 0], 0); L.set([2.15, 2.0, 6.35, 0], 8); L.set([-4.4, 7.5, 9.5, 0], 16); L.set([4.4, 7.5, 9.5, 0], 24);
+      if (d) for (let i = 0; i < r.n; i++) {
+        const k = i * st, kind = d[k + 6];
+        if (kind === 4) { const j = d[k] * m < 0 ? 4 : 12, b = d[k + 8] * (0.85 + 0.15 * Math.sin(t * 31 + j) + 0.12 * Math.sin(t * 17.3 + j * 2)) * 26; L[j] += b; L[j + 1] += b * 0.27; L[j + 2] += b * 0.055; W[0] = Math.max(W[0], d[k + 8]); }
+        else if (kind === 0) {
+          const j = d[k] * m < 0 ? 20 : 28; L[j] += d[k + 8] * 5.5; L[j + 1] += d[k + 9] * 5.5; L[j + 2] += d[k + 10] * 5.5;
+          if (d[k + 15] > 0) top.push(k);
+        }
+      }
+      const lum = (k) => d[k + 8] + d[k + 9] + d[k + 10];
+      if (top.length > 6) top.sort((a, b) => lum(b) - lum(a));
+      const cut = top.length > 6 ? lum(top[6]) : 0;      // the seventh is dark, so none pops in or out
+      for (let i = 0; i < Math.min(6, top.length); i++) {
+        const k = top[i], j = i * 12, z1 = d[k + 14], z0 = d[k + 15], g = Math.min(1, Math.max(0, (lum(k) - cut) / (0.2 * lum(k) + 1e-4)));
+        B[j] = m * d[k + 2] * z1 / FY; B[j + 1] = z1; B[j + 2] = Math.max(0.5, d[k + 5] * z1 / FY * 1.25);
+        B[j + 4] = d[k + 8] * g; B[j + 5] = d[k + 9] * g; B[j + 6] = d[k + 10] * g; B[j + 7] = g;
+        B[j + 8] = m * d[k + 2]; B[j + 9] = d[k + 3]; B[j + 10] = m * d[k]; B[j + 11] = 2 * (HZ - EYE * FY / z0) - d[k + 1];
+      }
+      if (r && r.fade < 1) { for (let k = 0; k < 4; k++) { for (let c = 4; c < 7; c++) L[k * 8 + c] *= r.fade; W[k] *= r.fade; } for (let k = 0; k < 6; k++) for (let c = 4; c < 7; c++) B[k * 12 + c] *= r.fade; }      // BACK LIGHTS: fades with them
+      P.uv('uL', 4, L).uv('uBm', 4, B).u('uPow', W).u('uQ', S && S.quality && S.quality() !== 'high' ? 0 : 1);
+    };
+  }
+
+  /** the waves a world sends out on the kicks: at most one in WAVE_GAP seconds, so no spot of it ever rises more than three times a second */
+  const WAVE_GAP = 0.36;
+  function waves() {
+    const out = new Float32Array(8), at = new Float64Array(4), power = new Float32Array(4); let n = 0, last = -1e9, seen = -1e9, clock = 0;
+    const clear = () => { at.fill(-1e9); power.fill(0); n = 0; last = seen = -1e9; }; clear();
+    return (kick, t) => {
+      if (t < clock - 0.25) clear(); clock = t;
+      for (let j = 0; j < 8; j++) {      // the new kicks, oldest first
+        let born = 1e9, k = -1; for (let i = 0; i < 8; i++) { const b = t - kick[i * 2]; if (kick[i * 2 + 1] > 0.25 && kick[i * 2] >= 0 && kick[i * 2] < 3 && b > seen + 0.05 && b < born) { born = b; k = i; } }
+        if (k < 0) break; seen = born; if (born - last < WAVE_GAP) continue;
+        last = born; at[n & 3] = born; power[n & 3] = Math.min(1, kick[k * 2 + 1]); n++;
+      }
+      for (let i = 0; i < 4; i++) { out[i * 2] = Math.min(99, Math.max(0, t - at[i])); out[i * 2 + 1] = power[i]; }
+      return out;
+    };
+  }
+  /** a place with its rig light and its waves */
+  function placeLight(world) { const rig = rigLight(world), wave = waves(); return (P, x, e, t, flip) => { rig(P, x, e, t, flip); P.uv('uWave', 2, wave(e.kick, t)); }; }
+
+  // NEON CITY AT NIGHT, the real place (Dec 31): a wet plaza in front of a street canyon, modelled and path traced by us
+  // (three pictures, neon-*.webp: light and distance; shape = normal, roughness, occlusion; glow = pink signs, cyan signs,
+  // base colour, window number / puddle height / metal). Here the light is alive: the signs, the windows and the ember at
+  // the end of the street follow the song, the fire and the rig light the stone, the haze thickens with distance and low
+  // down, shafts break on the towers and on the performer, and the wet floor mirrors all of it as rough as it really is.
   const CITY = `
+  #define HAZE 0.0095
+  #define HAZE_H 17.0
+  #define SHAFT_A 0.66
+  #define SHAFT_B 0.90
+` + PLACE + `
+  const vec3 PK = vec3(1.0, 0.040, 0.17), CY = vec3(0.05, 0.50, 1.0);
+  vec3 world(vec2 p, vec2 par, vec2 hd) {
+    float T = uTime, kick = clamp(0.75 * uBeat + 0.5 * uBass, 0.0, 1.4); Spot S = spotOf(p, par);
+    vec4 B = S.B, C = S.C; vec3 W = S.W, V = S.V; vec2 q = S.q; float z = S.z, lod = S.lod, sky = S.sky, ao = S.ao, base = S.base, ro = S.ro, ground = S.ground;
+    // the haze: thin high up, thick in the street, drifting; it holds the light of the ember, of the signs beside it, of the rig
+    vec3 sPink = PK * (0.62 + 0.75 * kick), sCyan = CY * (0.62 + 0.55 * uMid + 0.55 * kick), ember = EM * (0.75 + 0.55 * uBass + 0.35 * uLevel) + GO * uPow.x * 0.25;
+    vec2 cd = (p - vec2(0.0, HZ + 0.10)) * vec2(1.15, 0.62); float c2 = dot(cd, cd), core = exp(-c2 * 9.0) * 0.42 + exp(-sqrt(c2) * 3.4) * 0.22, hot = exp(-c2 * 34.0) * (0.8 + 0.4 * kick) * (1.0 - 0.6 * ground);
+    vec2 w = drift(p, T), near = glow(textureLod(uTex2, S.uv, 5.6).rg);
+    vec3 air = ember * core * 0.50 + vec3(1.0, 0.46, 0.17) * hot * 1.3 + mix(vec3(0.024, 0.013, 0.026), vec3(0.040, 0.046, 0.150), smoothstep(HZ + 0.10, HZ + 1.05, p.y)) + (sPink * near.x + sCyan * near.y) * 0.13 + rigAir(p);
+    float clear = clearOf(S, w);
+    vec3 col;
+    if (ground < 0.5) {
+      // the city: its own light (some windows sleep and wake, some are the song's meter), the signs, and what the fire and the rig throw on it
+      vec2 s = glow(C.rg); float id = C.a, win = step(0.012, id) * step(id, 0.93), h = h21(vec2(floor(id * 42.5 + 0.5), 7.0)), on = 1.0;
+      if (win > 0.5) on = h > 0.62 ? 0.25 + 1.15 * smoothstep(fract(h * 23.0) - 0.12, fract(h * 23.0) + 0.05, 0.12 + (h > 0.80 ? uBass : uMid)) : 0.80 + 0.20 * sin(T * (0.3 + h) + id * 90.0) * step(0.5, h);
+      float buzz = 0.90 + 0.10 * step(0.12, n2(vec2(T * 9.0, floor(W.x) * 3.0)));
+      col = hdr(S.A.rgb) * mix(on, 1.0, sky) * (0.80 + 0.20 * ao) * mix(0.95, 1.0, max(win, sky)) + (sPink * s.x * buzz + sCyan * s.y);
+      if (z > 21.6 && z < 24.6 && W.x > 6.0 && W.y > 18.7 && W.y < 25.3 && s.y > 1.0) {      // the big screen: the song's own bars, on lamps you can count
+        vec2 g = vec2(W.x - 6.05, W.y - 18.75) * vec2(3.2, 6.0), f = fract(g) - 0.5; float bar = floor(g.x), v = 0.18 + 0.75 * mix(uBass, uHigh, bar / 16.0) * (0.55 + 0.45 * n2(vec2(bar * 1.7, T * 5.0)));
+        float lvl = g.y / 39.0; col = (mix(sPink, GO, smoothstep(0.1, 0.8, lvl)) * fall(v - 0.02, v + 0.02, lvl) * 2.4 + sCyan * 0.05) * fall(0.3, 0.5, max(abs(f.x) * 1.05, abs(f.y)));
+      }
+      if (sky > 0.0) { vec2 k = vec2(p.x - S.sh.x * 0.02, p.y) * vec2(1.5, 3.6) + vec2(T * 0.010, 0.0); float cl = smoothstep(0.40, 0.78, fbm(k + 0.8 * n2(k * 0.7 + 3.0))); col += sky * cl * (ember * 0.16 * exp(-max(p.y - HZ, 0.0) * 1.15) + vec3(0.020, 0.013, 0.034)); }      // low cloud over the city, lit from below
+      if (sky < 0.5 && win < 0.5) {
+        vec3 N = wallN(S), b = vec3(base) * vec3(1.0, 0.96, 0.92); float me = step(0.96, id) * M_METAL;
+        col += rigOn(S, N, b, ro, me, 1.0) * ao * 2.2 * M_LIGHTS;
+        // what the wall mirrors: the street across from it (its windows and signs), sharp on metal and glazed tile, a soft sheen on rough stone
+        vec4 sn = softN(S, N); vec3 Nm = sn.xyz; float rm = min(1.0, ro + sn.w * 0.6);
+        vec3 r = reflect(-V, Nm); vec2 k = uvOf(vec2(r.x * 0.62 - q.x * 0.35, clamp(HZ + 0.42 + r.y * 0.95, HZ + 0.02, 1.0))); float lr = 1.5 + rm * 5.0; vec2 es = glow(textureLod(uTex2, k, lr).rg);
+        vec3 f0 = mix(vec3(0.05), b * 2.2, me), fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(Nm, V), 0.0), 5.0) * (1.0 - 0.80 * rm);
+        col += (min(hdr(textureLod(uTex, k, lr).rgb), vec3(3.0)) + sPink * es.x + sCyan * es.y + ember * 0.10 * max(0.0, 0.4 - r.y)) * fr * ao * (1.25 - 0.5 * rm) * M_REFLECT;
+      }
+    } else {
+      // the floor: slabs, joints, grit; water stands where it is low, flat and mirror-smooth, rings on it when the bass hits
+      float height = mix(0.62, C.a, M_HEIGHT), wet = fall(0.475, 0.545, height), damp = fall(0.50, 0.72, height), rr = mix(mix(ro, ro * 0.72, damp), 0.035, wet);
+      vec2 t = (B.rg * 2.0 - 1.0) * M_NORMAL * (1.0 - wet), g = W.xz; float rp = length(fract(g * 0.55 + 0.5 * floor(g.yx * 0.55)) - 0.5);
+      t += wet * 0.016 * (vec2(n2(g * 3.1 + vec2(T * 0.7, 0.0)), n2(g * 3.1 + vec2(5.0, T * 0.6))) - 0.5) * (1.0 + 2.0 * uBass) + wet * 0.02 * sin(rp * 60.0 - T * 9.0) * exp(-rp * 7.0) * uBass;
+      vec2 m = q + t * vec2(0.16, 0.34) * (0.35 + S.down); float cv = V.y, F = mix(0.045 + 0.955 * pow(1.0 - cv, 5.0), 1.0, 0.10) * mix(1.45, 0.05, smoothstep(0.03, 0.72, rr));
+      vec3 R = mirrorOf(m, rr, lod + rr * 7.0, sPink, sCyan);
+      float zr = far(textureLod(uTex, uvOf(vec2(m.x, 2.0 * HZ - m.y)), 2.0).a), cr = exp(-0.0095 * zr * 0.75 * M_DEPTH);
+      vec2 mc = (vec2(m.x, 2.0 * HZ - m.y) - vec2(0.0, HZ + 0.10)) * vec2(1.15, 0.62); float mc2 = dot(mc, mc); R = R * cr + ember * (exp(-mc2 * 30.0) * 2.0 + exp(-mc2 * 7.0) * 0.45 + exp(-sqrt(mc2) * 2.9) * 0.22) * 0.17 * (1.0 - cr) * (0.45 + 1.0 * n2(vec2(m.x * 24.0, m.y * 7.0)));
+      vec3 N = normalize(vec3(t.x * 0.8, 1.0, t.y * 0.8)), irr = hdr(textureLod(uTex, uvOf(vec2(q.x, min(q.y, HZ - 0.15))), 6.5).rgb) * 0.55 + ember * 0.05; vec3 b = vec3(base) * vec3(1.0, 0.95, 0.90) * mix(1.0, 0.45, damp);
+      vec3 lit = rigOn(S, N, b, max(rr, 0.12), 0.0, 0.42); rigFloor(g, m, b, rr, F, w.x, lit, R);      // the rig's fires, pools and beams, upright and in the wet
+      col = irr * b * ao + lit * ao * M_LIGHTS + R * F * mix(0.75, 1.0, ao) * M_REFLECT;
+    }
+    // cars far down the street
+    if (abs(p.x) < 0.22 && p.y < HZ + 0.02 && p.y > HZ - 0.17) for (int i = 0; i < 6; i++) {
+      float fi = float(i), dir = mod(fi, 2.0) * 2.0 - 1.0, k = fract(fi * 0.391 + T * (0.030 + 0.006 * fi)), zc = dir > 0.0 ? mix(170.0, 27.0, k) : mix(27.0, 170.0, k); if (zc > z * 1.02 && ground < 0.5) continue;
+      vec2 c = vec2(-dir * 1.9 + S.sh.x / FY, -1.0) / zc * FY + vec2(0.0, HZ), d = p - c; float s = 0.62 / zc * FY, r = 0.16 / zc * FY + 0.0011; d.x = abs(d.x) - s;
+      vec3 l = (dir > 0.0 ? vec3(1.0, 0.82, 0.60) * 2.6 : vec3(1.0, 0.05, 0.02) * 1.9) * exp(-zc * 0.012) * smoothstep(0.0, 0.08, k) * fall(0.92, 1.0, k);
+      col += l * (exp(-dot(d, d) / (r * r)) + 0.10 * exp(-length(d) / (r * 3.0)) + 0.16 * exp(-d.x * d.x / (r * r * 1.5)) * step(d.y, 0.0) * exp(d.y * 22.0));
+    }
+    col = col * clear + air * (1.0 - clear);
+    // the shafts: light from the end of the street and from every sign, marched toward the ember, stopped by towers, the bridge and the performer's head
+    if (uQ > 0.5 && M_SHAFTS > 0.5) col += shafts(p, hd, vec2(0.0, HZ + 0.17) - p, ground, T) * mix(ember, vec3(1.0, 0.42, 0.14), 0.4) * (1.5 + 1.0 * kick) * (0.65 + 0.7 * w.x);
+    return col * 0.95;
+  }`;
+
+  // the city as it was (flat, no pictures): while the place loads, and when it cannot be had
+  const CITY_PLAIN = `
   const vec3 CR = vec3(1.0, 0.045, 0.03), AM = vec3(1.30, 0.42, 0.06), GO = vec3(1.35, 0.80, 0.28), CH = vec3(1.10, 1.02, 0.95), HZ = vec3(0.060, 0.016, 0.010);
   // one row of towers at q: hit (x), its roof (y), across the tower 0..1 (z), its random (w); lit = its lights
   vec4 tower(vec2 q, float sc, float hz, float L, out vec3 lit) {
@@ -265,11 +458,78 @@
     return col * 0.95;
   }`;
 
-  // EMBER AURORA: a night over three ranges of mountains and a still lake. Three curtains of light, gold at the hem and
-  // crimson above, ripple with the mids and brighten with the level, and light the air round them; every kick runs a
-  // wave along them. A faint band of far stars, stars at two depths twinkling with the highs, now and then a shooting
-  // star high at the sides. The snow on the far peaks catches the light; mist drifts on the lake, which mirrors it all.
+  // EMBER AURORA, the real place (Jan 1): a frozen lake between snow-laden pines under real mountains, modelled and path
+  // traced by us (three pictures, aurora-*.webp: dusk light and distance; normal, roughness, occlusion; the land as the left
+  // half and as the right half of the sky light it, base colour, alpha = on the ice how much open sky it mirrors). The
+  // curtains are alive: gold at the hem, crimson above, folding slowly; they colour snow, trees, peaks, mist and ice, the
+  // ice mirrors them as rough as it is, every kick sends one ripple of light out along them, never two close together.
   const AURORA = `
+  #define HAZE 0.0030
+  #define HAZE_H 5.0
+  #define SHAFT_A 0.955
+  #define SHAFT_B 0.985
+` + PLACE + `
+  uniform vec2 uWave[4];              // the ripples: age in seconds, strength; never two closer than 0.36 s (waves(), above)
+  const vec3 CR = vec3(1.0, 0.045, 0.040), GD = vec3(1.25, 0.62, 0.16), VI = vec3(0.34, 0.050, 0.40); const vec2 VALE = vec2(0.0, -0.33);
+  float ripple(float x) { float s = 0.0; for (int i = 0; i < 4; i++) s += uWave[i].y * exp(-uWave[i].x * 1.5) * exp(-P2((abs(x) - uWave[i].x * 0.85) * 5.5)); return s; }
+  // three curtains, one behind the other: fine rays in slow folds, a hot hem, crimson that thins into violet. soft: 1 = as rough ice mirrors them
+  vec3 curtains(vec2 q, float T, float soft) {
+    vec3 c = vec3(0.0); float live = 0.56 + 0.62 * uLevel, rp = ripple(q.x);
+    for (int k = 0; k < 3; k++) {
+      if (k == 2 && uQ < 0.5) break;      // a slower PC gets two
+      float f = float(k), x = q.x * (1.0 + 0.28 * f) + f * 3.7, w1 = n2(vec2(x * 1.3 + T * 0.030, f * 5.0 + T * 0.021)), w2 = n2(vec2(x * 3.9 - T * 0.055, f * 9.0 + T * 0.03)), w3 = n2(vec2(x * 1.7 + 4.0, T * 0.05 + f));
+      float base = 0.06 + 0.27 * f + 0.12 * (w1 - 0.5) + 0.075 * (w2 - 0.5) + 0.014 * sin(x * 13.0 + 9.0 * w1 + T * 0.11) + (0.17 - 0.03 * f) * q.x * (f == 1.0 ? -1.0 : 1.0), v = q.y - base, tall = 0.40 + 0.40 * w3;
+      if (v < (k == 0 ? -0.9 : -0.42) || v > tall * 2.8) continue;
+      float u = x + 0.30 * w1 + 0.16 * w2, w4 = n2(vec2(u * 4.6 - T * 0.045, f * 11.0 + T * 0.04)), ray = 0.50;
+      if (soft < 0.9 && v > -0.20) ray = mix(P2(n2(vec2(u * 30.0 + T * 0.10, f * 3.0 + T * 0.10))) * 1.15 + 0.45 * n2(vec2(u * 75.0 - T * 0.16, f * 7.0)) * w4 + 0.12, 0.50, soft);
+      float gap = 1.0; if (k < 2) { float r1 = n2(vec2(u * 24.0 - T * 0.06, 2.0 + f)), r2 = n2(vec2(u * 7.3 + T * 0.03, 8.0 + f)); v += ((r1 - 0.5) * (0.03 + 0.15 * r2) + 0.06 * (r2 - 0.5)) * (k == 0 ? 1.0 : 0.7); gap = smoothstep(0.34, 0.66, 0.45 * r1 + 0.55 * r2); }
+      float fold = 0.35 + 1.0 * P2(w4), sf = min(1.0, soft + 0.75 * smoothstep(0.58, 0.90, w2) + (k == 0 ? 0.60 : k == 1 ? 0.35 : 0.0)), rise = smoothstep(-0.018 - 0.10 * sf, 0.016 + 0.09 * sf, v), y = max(v, 0.0) / tall;
+      vec3 hue = mix(GD, CR, smoothstep(0.00, 0.20, y)); hue = mix(hue, VI, smoothstep(0.5, 1.5, y));
+      float fade = 0.25 + 0.75 * smoothstep(0.25, 0.60, w3);      // a curtain comes and goes along its length
+      c += ((hue * exp(-y * 1.55) * ray * fold * 1.25 + (GD + vec3(0.25, 0.20, 0.12)) * exp(-y * 15.0) * fold * (0.55 + 0.9 * ray) * (k == 0 ? 0.05 + 0.50 * gap : k == 1 ? 0.15 + 0.70 * gap : 1.0)) * rise * fade + mix(GD, CR, 0.80) * (k == 0 ? 0.13 : 0.05 + 0.08 * fold) * fade * exp(-abs(v) * (k == 0 ? 2.6 : 9.0))) * (live + 1.25 * rp) * (k == 0 ? 1.0 : k == 1 ? 0.62 : 0.36);
+    }
+    return c;
+  }
+  vec3 world(vec2 p, vec2 par, vec2 hd) {
+    float T = uTime, kk = 0.0; for (int i = 0; i < 4; i++) kk += uWave[i].y * exp(-uWave[i].x * 3.5); kk = min(kk, 1.3);
+    Spot S = spotOf(p, par); vec4 C = S.C; vec3 W = S.W, V = S.V; float z = S.z, lod = S.lod, ao = S.ao, ro = S.ro, ground = S.ground, go = 0.5 + 0.5 * sin(T * 0.13);
+    vec3 warm = mix(CR, GD, 0.34), sA = mix(warm, GD, 0.35 * go) * (0.46 + 0.30 * uLevel + 0.26 * kk + 0.10 * sin(T * 0.19)), sB = mix(warm, CR, 0.55 * go) * (0.46 + 0.30 * uLevel + 0.26 * kk + 0.10 * sin(T * 0.16 + 2.0)), dusk = vec3(1.0, 0.20, 0.060) * (0.75 + 0.35 * uBass);
+    vec2 w = drift(p, T), vd = (p - VALE) * vec2(0.8, 1.9); float snow = smoothstep(0.16, 0.42, S.base);
+    vec3 air = dusk * exp(-dot(vd, vd) * 5.0) * 0.12 + (sA * (0.6 - 0.5 * p.x) + sB * (0.6 + 0.5 * p.x)) * 0.050 + rigAir(p);
+    float clear = clearOf(S, w); vec3 col;
+    if (ground < 0.5) {
+      vec2 s = glow(C.rg); col = hdr(S.A.rgb) * mix(0.85, 1.0, ao) + (sA * s.x + sB * s.y) * 1.15;
+      if (S.sky > 0.0) {
+        vec2 q = p - S.sh * 0.0012; vec3 st = vec3(0.0);
+        for (int l = 0; l < 2; l++) { float sc = l == 0 ? 46.0 : 92.0; vec2 g = q * sc + float(l) * 7.7, ci = floor(g); float r = h21(ci + 3.3 + float(l)), d = length(fract(g) - vec2(0.2 + 0.6 * h21(ci + 1.1), 0.2 + 0.6 * h21(ci + 2.2))); st += mix(vec3(1.1, 1.0, 1.0), vec3(1.2, 0.75, 0.42), step(0.93, r)) * step(0.80, r) * exp(-d * d * 240.0) * (0.10 + 2.6 * P2(P2((r - 0.80) * 5.0))) * (0.75 + 0.25 * sin(T * (0.6 + 2.0 * r) + r * 70.0)); }
+        col += S.sky * (st * smoothstep(HZ + 0.10, HZ + 0.45, p.y) + curtains(q, T, 0.0));
+      }
+      if (S.sky < 0.5) {
+        vec3 N = wallN(S), b = S.base * mix(vec3(0.85, 1.20, 0.80), vec3(0.94, 0.98, 1.06), snow); col += rigOn(S, N, b, ro, 0.0, 1.0) * ao * M_LIGHTS;
+        vec4 sn = softN(S, N); float rim = pow(1.0 - max(dot(sn.xyz, V), 0.0), 4.0); col += (sA * max(0.0, 0.5 - 0.5 * N.x) + sB * max(0.0, 0.5 + 0.5 * N.x)) * rim * (0.04 + 0.30 * snow) * ao * M_REFLECT;      // snow and needles against the light
+        float gl = step(0.9965, h21(floor(S.uv * vec2(800.0, 1422.0)))); col += gl * snow * (sA + sB) * 1.6 * smoothstep(0.55, 1.0, sin(T * 0.9 + 60.0 * h21(floor(S.uv * vec2(800.0, 1422.0)) + 9.0) + p.x * 9.0 + par.x * 40.0)) * fall(20.0, 45.0, z);      // crystals that catch it
+      }
+    } else {
+      // the ice: black and clear, white where it cracked, snow blown over it in tongues
+      float open = C.a, sn = smoothstep(0.30, 0.52, S.base); vec2 t = (S.B.rg * 2.0 - 1.0) * M_NORMAL; vec3 N = normalize(vec3(t.x, 1.0, t.y)), b = S.base * mix(vec3(0.80, 0.95, 1.10), vec3(0.95, 0.98, 1.05), sn);
+      vec2 m = S.q + t * vec2(0.14, 0.30) * (0.35 + S.down) * (1.0 - 0.6 * sn); float F = mix(0.05 + 0.95 * pow(1.0 - V.y, 5.0), 1.0, 0.16) * mix(1.5, 0.05, smoothstep(0.04, 0.62, ro));
+      vec3 R = mirrorOf(m, ro, lod + ro * 6.5, sA, sB); float up = 2.0 * HZ - m.y; if (F * open > 0.01) R += open * curtains(vec2(m.x, up) + (n2(m * vec2(40.0, 9.0)) - 0.5) * vec2(0.02, 0.0) * ro * 4.0, T, smoothstep(0.02, 0.30, ro)) * 0.9;
+      vec3 lA = normalize(vec3(-0.62, 0.62, 0.45)), lB = normalize(vec3(0.62, 0.62, 0.45)), irr = sA * (max(dot(N, lA), 0.0) + 0.18) * (0.62 - 0.35 * p.x) + sB * (max(dot(N, lB), 0.0) + 0.18) * (0.62 + 0.35 * p.x);
+      irr = irr * 0.62 + vec3(0.020, 0.024, 0.040) + dusk * 0.30 * pow(max(dot(N, normalize(vec3(0.0, 0.35, 1.0))), 0.0), 2.0) * smoothstep(0.0, 30.0, z);
+      vec3 lit = rigOn(S, N, b, max(ro, 0.12), 0.0, 0.5); rigFloor(W.xz, m, b * 0.75, ro, F, w.x, lit, R);
+      float cell = h21(floor(W.xz * 34.0)), gl = step(0.985, cell) * sn * smoothstep(0.5, 1.0, sin(T * 0.8 + cell * 900.0 + p.x * 9.0 + par.x * 40.0)) * fall(8.0, 14.0, z);
+      col = irr * b * mix(0.6, 1.0, ao) + gl * (sA + sB) * 1.2 + lit * ao * M_LIGHTS + R * F * mix(0.8, 1.0, ao) * M_REFLECT;
+    }
+    // mist lies on the far ice and drifts
+    float mist = exp(-P2((p.y - HZ + 0.01) * 15.0)) * smoothstep(16.0, 70.0, z) * (1.0 - S.sky) * M_DEPTH; if (mist > 0.01) mist *= smoothstep(0.38, 0.80, fbm3(vec2(p.x * 2.4 + T * 0.022, (p.y - HZ) * 11.0 - T * 0.008)));
+    col = col * clear + air * (1.0 - clear); col = mix(col, (sA + sB) * 0.16 + dusk * 0.10, mist * 0.55);
+    if (uQ > 0.5 && M_SHAFTS > 0.5) col += shafts(p, hd, VALE - p, ground, T) * dusk * (2.2 + 1.2 * uBass) * (0.6 + 0.8 * w.x);
+    // a few embers from the fires, rising at the sides, near ones soft
+    if (uQ > 0.5) for (int l = 0; l < 2; l++) { float sc = l == 0 ? 7.0 : 4.0; vec2 g = (p - par * (l == 0 ? 0.35 : 0.9)) * sc + vec2(0.5 * sin(T * 0.3 + p.y * 2.0), -T * (l == 0 ? 0.42 : 0.50)), ci = floor(g); float r = h21(ci + float(l) * 31.0); if (r < 0.80) continue; vec2 d = fract(g) - 0.5 - 0.28 * vec2(sin(r * 90.0 + T * 0.7), cos(r * 50.0)); col += vec3(1.5, 0.42, 0.08) * exp(-dot(d, d) * (l == 0 ? 900.0 : 420.0)) * (0.7 + 0.3 * sin(T * 2.0 + r * 80.0)) * smoothstep(0.24, 0.42, abs(p.x)) * (0.7 + uLevel); }
+    return col * 0.95;
+  }`;
+
+  const AURORA_PLAIN = `
   const vec3 CR = vec3(0.95, 0.045, 0.028), GO = vec3(1.35, 0.72, 0.16), WH = vec3(1.30, 1.15, 0.95);
   float kwave(float x) { float w = 0.0; for (int i = 0; i < 3; i++) w += uKick[i].y * exp(-uKick[i].x * 1.5) * exp(-P2(x + 0.9 - uKick[i].x * 1.4) * 5.0); return w; }
   vec3 sky(vec2 q, float T) {
@@ -365,10 +625,67 @@
     return c;
   }`;
 
-  // CRIMSON CIRCUIT: a board of crimson traces and chrome pads at three depths (the deepest fine and soft). Data runs the
-  // length of the traces all the time (pulses along the rows and down the columns), sweeps cross it, chips with chrome
-  // pins and a lit die sit on it; every kick sends a ring of light out from the face through the traces.
+  // CRIMSON CIRCUIT, the real place (Jan 1): a board seen the way a street is seen, modelled and path traced by us (three
+  // pictures, circuit-*.webp: light and distance; normal, roughness, occlusion; crimson lamps, gold lamps, base colour,
+  // alpha = the number of the copper lane on the board, or what a standing thing is made of: 0 dull, .5 steel, 1 copper).
+  // Memory and capacitors near, coils and a cooler in the middle, the core behind its turning fan far away. Data runs down
+  // the real lanes toward us, every kick sends one wave of light out of the core over board and parts, the lamps on the
+  // memory are the song's meter, the blades comb the light into turning shafts, and the lacquered board mirrors it all.
   const CIRCUIT = `
+  #define HAZE 0.0068
+  #define HAZE_H 12.0
+  #define SHAFT_A 0.425
+  #define SHAFT_B 0.446
+` + PLACE + `
+  uniform vec2 uWave[4];              // the waves out of the core: age in seconds, strength; never two closer than 0.36 s (waves(), below)
+  const vec3 RD = vec3(1.0, 0.040, 0.026), GD = vec3(1.0, 0.50, 0.16); const vec2 FAN = vec2(0.0, -0.2184);
+  float front(float d) { float s = 0.0; for (int i = 0; i < 4; i++) s += uWave[i].y * exp(-uWave[i].x * 1.3) * exp(-P2((d - uWave[i].x * 40.0) / (2.0 + uWave[i].x * 3.5))); return s; }
+  float blades(vec2 d, float T) { float r = length(d) / 0.1985, a = atan(d.y, d.x + 1e-5) + 1.1 * r; return smoothstep(0.24, 0.30, r) * fall(0.17, 0.215, abs(fract(a * 1.4323945 - T * 0.55) - 0.5)); }
+  vec3 world(vec2 p, vec2 par, vec2 hd) {
+    float T = uTime, kk = 0.0; for (int i = 0; i < 4; i++) kk += uWave[i].y * exp(-uWave[i].x * 4.5); kk = min(kk, 1.3);
+    Spot S = spotOf(p, par); vec4 C = S.C; vec3 W = S.W, V = S.V; float z = S.z, lod = S.lod, ao = S.ao, ro = S.ro, ground = S.ground;
+    vec3 sA = RD * (0.52 + 0.33 * uBass + 0.55 * kk), sB = GD * (0.55 + 0.45 * uMid + 0.35 * kk), core = vec3(1.0, 0.150, 0.045) * (0.72 + 0.40 * uBass + 0.35 * uLevel + 0.45 * kk), haze = vec3(1.0, 0.150, 0.045) * (0.66 + 0.30 * uBass + 0.14 * kk);
+    vec2 w = drift(p, T), near = glow(textureLod(uTex2, S.uv, 5.6).rg), fd = p - FAN, cd = fd * vec2(1.0, 0.72); float c2 = dot(cd, cd), wave = front(34.0 - z);
+    vec3 air = haze * (exp(-c2 * 9.0) * 0.42 + exp(-sqrt(c2) * 3.4) * 0.095) + mix(vec3(0.016, 0.0040, 0.0060), vec3(0.016, 0.010, 0.020), smoothstep(HZ, 1.0, p.y)) + (sA * near.x + sB * near.y) * 0.060 + RD * wave * 0.055 + rigAir(p);
+    float clear = clearOf(S, w); vec3 col;
+    if (ground < 0.5) {
+      // the parts: their own baked light, the lamps (the bars on the memory climb with the song), and what the fire, the rig and the wave throw on them
+      vec2 s = glow(C.rg); float bar = h21(vec2(floor(W.z / 1.6), floor(W.x))), lit = 0.40 + 0.95 * smoothstep(bar - 0.25, bar + 0.25, 0.18 + 0.95 * mix(uBass, uHigh, bar) + 0.22 * sin(T * (0.35 + 0.4 * bar) + bar * 40.0));
+      float lampy = smoothstep(0.55, 0.80, max(C.r, C.g)); col = hdr(S.A.rgb) * vec3(0.98, 1.10, 1.24) * mix(0.72, 1.0, ao) * (0.92 + 0.18 * kk) + (sA * s.x + sB * s.y) * mix(1.0, lit, lampy); col *= 1.0 - 0.48 * smoothstep(9.5, 11.5, W.y);      // the pipes overhead stay quiet metal
+      float disc = (1.0 - smoothstep(0.1965, 0.2005, length(fd - S.sh / 36.0))) * smoothstep(35.2, 36.0, z);
+      if (disc > 0.0) { vec2 d = fd - S.sh / 35.0; float b = blades(d, T), r = length(d) / 0.1985, e = blades(d * 1.05 + vec2(0.004, -0.004), T); vec3 hot = mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.20, 0.06), smoothstep(0.25, 1.0, r)) * (0.8 + 0.35 * uBass + 0.35 * kk); col = mix(col, mix(vec3(0.012, 0.005, 0.005) + hot * 0.30 * max(0.0, e - b) + core * 0.045 * r * r, hot * (4.2 - 2.4 * r), b) + hot * 1.4 * exp(-P2((r - 0.262) * 60.0)), disc); }
+      if (S.sky < 0.5) {
+        float cls = C.a, me = step(0.25, cls) * M_METAL; vec3 N = wallN(S), b = vec3(S.base) * (cls > 0.75 ? vec3(1.45, 0.72, 0.36) : cls > 0.25 ? vec3(1.0, 0.97, 0.97) : vec3(1.10, 0.86, 0.84));
+        col += rigOn(S, N, b, ro, me, 1.0) * ao * 1.5 * M_LIGHTS;
+        col += (b + 0.05) * vec3(0.105, 0.135, 0.215) * (0.35 + 0.65 * max(N.y, 0.0) + 0.9 * me * pow(max(0.0, 0.5 + 0.5 * N.y - 0.4 * abs(N.z)), 2.0)) * ao * M_LIGHTS;      // a little cold light from the open top: steel looks like steel, copper like copper
+        vec4 sn = softN(S, N); vec3 Nm = sn.xyz, f0 = mix(vec3(0.045), b * 1.5, me), fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(Nm, V), 0.0), 5.0) * (1.0 - 0.80 * ro); float rm = min(1.0, ro + sn.w * 0.6);
+        vec3 r = reflect(-V, Nm); vec2 k = uvOf(vec2(r.x * 0.62 - S.q.x * 0.35, clamp(HZ + 0.30 + r.y * 0.95, HZ + 0.02, 1.0))); float lr = 1.5 + rm * 5.0; vec2 es = glow(textureLod(uTex2, k, lr).rg);
+        col += (min(hdr(textureLod(uTex, k, lr).rgb), vec3(1.3)) + min(sA * es.x + sB * es.y, vec3(1.3)) + core * 0.05 * max(0.0, 0.5 - r.y)) * fr * ao * (0.72 - 0.3 * rm) * M_REFLECT;
+        col += RD * wave * 2.6 * exp(-W.y * 0.22) * (b * max(0.0, 0.45 - 0.55 * N.y) + fr * 0.55 * pow(max(0.0, 1.0 - abs(Nm.y + 0.35)), 3.0)) * ao;      // the wave passes: light from below on every side that looks down at the board
+      }
+    } else {
+      // the board: red lacquer over copper, bare gold pads, white print; the lacquer mirrors, the dust on it dulls the mirror
+      float id = floor(C.a * 255.0 + 0.5), cov = smoothstep(0.050, 0.092, S.base) * (1.0 - smoothstep(0.17, 0.28, S.base)), bare = smoothstep(0.17, 0.36, S.base), print = bare * smoothstep(0.34, 0.46, ro), gold = bare - print;
+      vec2 t = (S.B.rg * 2.0 - 1.0) * M_NORMAL; vec3 b = S.base * (vec3(1.55, 0.075, 0.085) * (1.0 - bare) + vec3(1.35, 0.74, 0.27) * gold + vec3(1.0, 0.88, 0.82) * print);
+      float rr = mix(ro, ro * 0.8, gold), F = mix(mix(0.05 + 0.95 * pow(1.0 - V.y, 5.0), 1.0, 0.07) * mix(1.5, 0.10, smoothstep(0.10, 0.75, rr)), 0.75, gold * 0.8 * M_METAL); vec2 m = S.q + t * vec2(0.20, 0.38) * (0.35 + S.down);
+      vec3 R = mirrorOf(m, rr, lod + rr * 6.5, sA, sB); vec2 mc = vec2(m.x, -0.8273 - m.y); float mr = length(mc) / 0.1985;
+      R *= mix(1.0, 0.13 + 0.22 * (0.5 - 0.5 * cos(9.0 * (atan(mc.y, mc.x + 1e-5) + 1.1 * mr) - T * 3.4557519)) * smoothstep(0.2, 0.5, mr), fall(0.98, 1.25, mr)); float zr = far(textureLod(uTex, uvOf(vec2(m.x, 2.0 * HZ - m.y)), 2.0).a), cr = exp(-HAZE * zr * 0.9 * M_DEPTH);
+      R = R * cr + core * (exp(-dot(mc, mc) * 9.0) * 0.42 + exp(-length(mc) * 3.2) * 0.16) * (1.0 - cr) * (0.6 + 0.8 * n2(vec2(m.x * 20.0, m.y * 6.0)));
+      vec3 N = normalize(vec3(t.x, 1.0, t.y)), irr = hdr(textureLod(uTex, uvOf(vec2(S.q.x, min(S.q.y, HZ - 0.15))), 6.5).rgb) * 1.3 + core * 0.05 + (sA * near.x + sB * near.y) * 0.5;
+      vec3 rim = normalize(vec3(0.0, 0.55, 1.0)); irr += core * 0.55 * pow(max(dot(N, rim), 0.0), 3.0) * smoothstep(3.0, 20.0, z + 6.0 * (1.0 - abs(S.q.x)));      // the edges of the copper catch the core
+      vec3 lit = rigOn(S, N, b, max(rr, 0.14), gold * M_METAL, 0.42); rigFloor(W.xz, m, b, rr, F, w.x, lit, R);
+      // data: a bright head and a long tail on a lane, running from the core toward us; far off the lanes only shimmer
+      float h = h21(vec2(id, 3.0)), h2 = h21(vec2(id, 11.0)), u = fract(z * mix(0.050, 0.085, h2) + T * mix(0.16, 0.34, h) + h * 7.0), run = step(0.36, h2) * exp(-u * 8.0) * smoothstep(0.0, 0.018, u) * (0.75 + 0.7 * uMid), fa = smoothstep(13.0, 26.0, z);
+      float go = step(0.70, h), act = mix(run, 0.09, fa) * step(0.5, id + 99.0 * fa); vec3 hue = mix(RD, GD, go);
+      col = irr * b * ao + lit * ao * M_LIGHTS + R * F * mix(0.75, 1.0, ao) * M_REFLECT + cov * (hue * (act * 2.3 + 0.020) + RD * wave * 1.5) + gold * (GD * wave * 1.1) + RD * (wave * 0.035 + act * 0.02);
+    }
+    col = col * clear + air * (1.0 - clear);
+    // the shafts: the lamp behind the fan, cut by its blades, by the parts and by the performer's head
+    if (uQ > 0.5 && M_SHAFTS > 0.5) { vec2 to = FAN - p; float an = atan(to.y, to.x + 1e-5); col += shafts(p, hd, to, ground, T) * mix(core, vec3(1.0, 0.36, 0.12), 0.45) * (0.42 + 0.40 * uBass) * (1.0 - exp(-z * 0.045)) * (0.6 + 0.8 * w.x) * (1.0 + 0.55 * sin(an * 9.0 - T * 3.4557519) * smoothstep(0.1, 0.35, length(to))); }
+    return col * 0.95;
+  }`;
+
+  const CIRCUIT_PLAIN = `
   const vec3 CR = vec3(1.0, 0.045, 0.03), CH = vec3(0.95, 0.90, 0.86), GO = vec3(1.3, 0.70, 0.22);
   vec3 board(vec2 q, float sc, float seed, vec2 hd, float far, float soft, bool chips) {
     vec2 g = q * sc, c = floor(g), f = fract(g) - 0.5;
@@ -647,16 +964,19 @@
   // tint = the light the face takes from it (mask-mood.js's tints; R >= G >= B, the warm rule); none = the face's own.
   const WORLDS = {
     storm: { label: 'Crimson Storm', kind: 'music', fs: STORM, tint: { shade: [1.15, 0.040, 0.030], shade2: [1.25, 0.34, 0.06], key: [1.12, 0.98, 0.88], accent: [1.25, 0.85, 0.55] } },
-    'neon-city': { label: 'Neon City', kind: 'music', fs: CITY, tint: { shade: [1.15, 0.035, 0.03], shade2: [1.25, 0.36, 0.05], key: [1.20, 0.90, 0.62], accent: [1.35, 0.74, 0.18] } },
-    aurora: { label: 'Ember Aurora', kind: 'music', fs: AURORA, tint: { shade: [1.10, 0.08, 0.03], shade2: [1.30, 0.62, 0.10], key: [1.20, 1.02, 0.78], accent: [1.30, 0.95, 0.50] } },
+    'neon-city': { label: 'Neon City', kind: 'music', fs: CITY, imgs: ['neon-light.webp', 'neon-shape.webp', 'neon-glow.webp'], lin: [0, 1, 1], words: true, extra: rigLight('neon-city'), cool: 0.6, plain: 'neon-city-plain', tint: { shade: [1.15, 0.035, 0.03], shade2: [1.25, 0.36, 0.05], key: [1.20, 0.90, 0.62], accent: [1.35, 0.74, 0.18] } },
+    aurora: { label: 'Ember Aurora', kind: 'music', fs: AURORA, imgs: ['aurora-light.webp', 'aurora-shape.webp', 'aurora-glow.webp'], lin: [0, 1, 1], extra: placeLight('aurora'), cool: 0.5, plain: 'aurora-plain', tint: { shade: [1.10, 0.08, 0.03], shade2: [1.30, 0.62, 0.10], key: [1.20, 1.02, 0.78], accent: [1.30, 0.95, 0.50] } },
     matrix: { label: 'Crimson Matrix', kind: 'tech', fs: MATRIX, glyphs: true, tint: { shade: [1.10, 0.030, 0.02], shade2: [1.20, 0.16, 0.05], key: [1.15, 0.94, 0.82], accent: [1.25, 0.50, 0.20] } },
-    circuit: { label: 'Crimson Circuit', kind: 'tech', fs: CIRCUIT, tint: { shade: [1.05, 0.05, 0.03], shade2: [1.15, 0.40, 0.10], key: [1.12, 1.08, 1.02], accent: [1.15, 1.10, 1.00] } },
+    circuit: { label: 'Crimson Circuit', kind: 'tech', fs: CIRCUIT, imgs: ['circuit-light.webp', 'circuit-shape.webp', 'circuit-glow.webp'], lin: [0, 1, 1], words: true, extra: placeLight('circuit'), cool: 0.35, plain: 'circuit-plain', tint: { shade: [1.05, 0.05, 0.03], shade2: [1.15, 0.40, 0.10], key: [1.12, 1.08, 1.02], accent: [1.15, 1.10, 1.00] } },
     shrine: { label: 'Crimson Shrine', kind: 'painted', fs: PAINTED, imgs: LAYERS('shrine'), scene: 0, fires: SHRINE_FIRES, fireKind: SHRINE_KIND, tint: { shade: [1.15, 0.20, 0.06], shade2: [1.25, 0.55, 0.12], key: [1.25, 0.98, 0.70], accent: [1.25, 1.00, 0.70] } },
     hall: { label: 'Ember Hall', kind: 'painted', fs: PAINTED, imgs: LAYERS('hall'), scene: 1, fires: HALL_FIRES, fireKind: HALL_KIND, tint: { shade: [1.25, 0.14, 0.03], shade2: [1.35, 0.45, 0.06], key: [1.30, 1.00, 0.62], accent: [1.35, 1.08, 0.70] } },
     'world-classic': { label: 'Chrome Halo', kind: 'face', face: 'classic', fs: W_CLASSIC },
     'world-core': { label: 'Reactor', kind: 'face', face: 'core', fs: W_CORE },
     'world-quantum': { label: 'Cable Abyss', kind: 'face', face: 'quantum', fs: W_QUANTUM },
   };
+  // the drawing a place had before it was one: what shows when a picture or the program of the new one cannot be had (never offered, not in the lists)
+  const PLAIN = (name, of, fs) => Object.defineProperty(WORLDS, name, { value: { label: WORLDS[of].label, kind: WORLDS[of].kind, fs, tint: WORLDS[of].tint }, enumerable: false });
+  PLAIN('neon-city-plain', 'neon-city', CITY_PLAIN); PLAIN('circuit-plain', 'circuit', CIRCUIT_PLAIN); PLAIN('aurora-plain', 'aurora', AURORA_PLAIN);
   const PAINT_SWAY = 1 / (0.416 * 0.08 * 1.10);      // WORLDS MUSIC: a sway of the frame -> the lens drift that slides the painted near layer (PK[2], OS) that far
   const OS = 1.10, PK = [0.012, 0.035, 0.08];       // the painted layers' overscan (tools/v9/blender_bg_layers.py) and how far each drifts
   // what the pickers offer, in this order ('face-world' = the world of the face that is on). A world taken out of this
@@ -2077,10 +2397,30 @@
       if (W.live) { let ls = 'fail'; try { ls = W.live.state(G.W, G.H); } catch (e) { ls = 'fail'; } if (ls !== 'ready') return ls === 'wait' ? 'wait' : 'fail'; }      // 3D WORLDS: its scene is built and warm
       return progs[w] ? 'ready' : 'wait';
     }
+    /** a place that cannot be had (a picture or its program failed) is drawn as it was before it was one; once it can, it is back the next time it is picked */
+    const low = {};
+    // A show that STARTS in such a place (nothing was drawn yet): the page keeps its built-in studio until we say ready, and gives up after 15 s.
+    // So the old drawing, which needs no pictures, stands in at once and melts into the place when that is there. In the middle of a show the
+    // world that is on stays instead. early = the place it stands in for; melt = { to, from, at } while one turns into the other.
+    const MELT = 0.6; let drawn = false, early = null, melt = null;
+    function sure(w) {
+      const q = WORLDS[w] && WORLDS[w].plain; if (!q) return w;
+      if (!drawn) startProg(q);      // the small one first
+      const st = stateW(w); if (low[w]) { if (st === 'ready' && cur !== q) delete low[w]; } else if (st === 'fail') low[w] = true;
+      return low[w] || (st === 'wait' && (!drawn || early === w) && stateW(q) === 'ready') ? q : w;
+    }
+    function stand(name, w) {
+      if (melt && (melt.to !== w || clock < melt.at || clock - melt.at >= MELT)) melt = null;
+      const q = WORLDS[name] && WORLDS[name].plain;
+      if (early === name && w === name) melt = { to: w, from: q, at: clock };
+      early = q && w === q && !low[name] ? name : null;
+      if (drawn && !early && !melt && w === name && progs[q]) { try { gl.deleteProgram(progs[q].p); } catch (e) { /* a lost context */ } delete progs[q]; }      // its work is done
+    }
+    const melted = () => { const k = melt ? (clock - melt.at) / MELT : 1; return k * k * (3 - 2 * k); };
     /** 'ready' | 'wait' | 'fail' (the page swaps it in once ready; a 'fail' keeps the background that is on) */
     function state(name, style) {
       if (kit.is(name)) { const k = kit.warm(name); return k > 0 ? 'ready' : k < 0 ? 'fail' : 'wait'; }      // SCENE BACKGROUNDS: its kit warms it (programs, pictures)
-      if (!has(name)) return 'fail'; return stateW(resolve(name, style));
+      if (!has(name)) return 'fail'; return stateW(sure(resolve(name, style)));
     }
     function fireData(w) {
       const W = WORLDS[w];
@@ -2090,7 +2430,11 @@
     }
     /** mask-looks.js calls this right after its background: draws the world over it, light added, in the HDR scene */
     function draw(x) {
-      const w = cur; if (!w) return;
+      if (!cur) return;
+      const k = melted(); if (k < 1) paint(melt.from, x, 1 - k);
+      const r = paint(cur, x, k); if (r !== false) drawn = true; return r;
+    }
+    function paint(w, x, part) {
       again(w);
       if (!progs[w]) { startProg(w); poll(w); }
       const P = progs[w]; if (!P) return false;
@@ -2101,7 +2445,7 @@
       finvInto(B.cam, x.cam, [0, 0, 1]);
       if (W.kind === 'painted') { const MU = MOTION.step(MO, x.t, e.bass, e.level, e.kick); B.cam[0] += MU[0] * PAINT_SWAY; B.cam[1] += MU[1] * PAINT_SWAY; }      // WORLDS MUSIC: the painted layers sway with the music through the lens's own drift (the near one at most MOTION.NEAR_PX px; 0 without music)
       P.use().u('uTime', fin(x.t, 0, 0, 1e7)).u('uBass', e.bass).u('uMid', e.mid).u('uHigh', e.high).u('uBeat', e.beat).u('uLevel', e.level).uv('uKick', 2, e.kick)
-        .u('uHead', finvInto(B.head, x.head, [0, 0.05])).u('uAway', fin(x.away, 0, 0, 1)).u('uAspect', fin(x.aspect, 0.5625, 0.1, 10)).u('uHeadR', fin(x.headR, 0.4, 0, 4)).u('uCam', B.cam).u('uViz', fin(x.viz, 0, 0, 1)).u('uHole', finvInto(B.hole, x.hole, [0, 0, 0, 0])).u('uRes', B.res).u('uGain', root.RVStage?.gain?.() ?? 1);
+        .u('uHead', finvInto(B.head, x.head, [0, 0.05])).u('uAway', fin(x.away, 0, 0, 1)).u('uAspect', fin(x.aspect, 0.5625, 0.1, 10)).u('uHeadR', fin(x.headR, 0.4, 0, 4)).u('uCam', B.cam).u('uViz', fin(x.viz, 0, 0, 1)).u('uHole', finvInto(B.hole, x.hole, [0, 0, 0, 0])).u('uRes', B.res).u('uGain', (root.RVStage?.gain?.() ?? 1) * part);
       if (tx) { for (let i = 0; i < tx.length; i++) G.bindTex(i, tx[i]); P.ui('uTex', 0).u('uTexOn', 1); if (tx.length > 1) P.ui('uTex1', 1).ui('uTex2', 2).ui('uTex3', 3); for (let i = 4; i < tx.length; i++) P.ui('uTex' + i, i); } else P.u('uTexOn', 0);
       if (W.video) { const V = vidOf(W.video); if (V) { G.bindTex(6, V.tex); VIDU[0] = V.on; VIDU[1] = V.asp; P.ui('uVid', 6).u('uVidOn', VIDU); } else { VIDU[0] = 0; VIDU[1] = 0.5625; P.ui('uVid', 0).u('uVidOn', VIDU); } }      // DEC 9 WORLDS: its moving base (none yet = its picture)
       if(W.live){
@@ -2110,7 +2454,8 @@
         G.bindTex(6,V.tex);VIDU[0]=V.on;VIDU[1]=V.asp;
         P.ui('uVid',6).u('uVidOn',VIDU);
       }
-      if (W.extra) W.extra(P, x, e, fin(x.t, 0, 0, 1e7));      // DEC 9 WORLDS (mask/v9/worlds-dec9.js): a world's own numbers (what the song is doing: its drop, its sections)
+      const flip = W.words && gl.canvas && gl.canvas.classList && gl.canvas.classList.contains('rvFlip') ? 1 : 0; P.u('uFlip', flip);      // Mirror (js/mask-page.js): its signs must still read right
+      if (W.extra) W.extra(P, x, e, fin(x.t, 0, 0, 1e7), flip);      // DEC 9 WORLDS (mask/v9/worlds-dec9.js): a world's own numbers (what the song is doing: its drop, its sections)
       if (W.fires) { const fd = fireData(w); P.uv('uFire', 4, fd).uv('uFireB', 4, FB).ui('uFireN', Math.min(20, W.fires.length)).u('uOS', OS).u('uScene', W.scene).u('uPK', PK); }
       G.fsTri();
       gl.disable(gl.BLEND);
@@ -2120,10 +2465,10 @@
       clock = fin(t, clock, 0, 1e7);
       if (name !== moName) { moName = name; MOTION.reset(MO); }      // WORLDS MUSIC: a change of background carries nothing of the music's touch over
       pump(); for (const w in pend) poll(w); sweep(); restVids(); restLives();
-      if (kit.is(name)) { cur = null; return kit.hook(name, t); }      // SCENE BACKGROUNDS
+      if (kit.is(name)) { cur = null; drawn = true; stand('', ''); return kit.hook(name, t); }      // SCENE BACKGROUNDS
       kit.leave();
-      if (!has(name)) { cur = null; return null; }
-      let w = name;
+      if (!has(name)) { cur = null; stand('', ''); return null; }
+      let w = sure(name);
       if (name === 'face-world') {
         const want = resolve(name, style);
         if (!shown) { shown = want; prepW(want); }
@@ -2134,7 +2479,8 @@
         } else dueAt = -1;
         w = shown;
       }
-      cur = w; draw.cool = WORLDS[w].cool || 0; return draw;      // (DEC 9 WORLDS: a world under water keeps its blue darks, as the scenes do)
+      stand(name, w); const k = melted();
+      cur = w; draw.cool = (WORLDS[w].cool || 0) * k + (melt ? WORLDS[melt.from].cool || 0 : 0) * (1 - k); return draw;      // (DEC 9 WORLDS: a world under water keeps its blue darks, as the scenes do)
     }
     function due(name, style) { if (name !== 'face-world' || !shown) return false; const want = resolve(name, style); return shown !== want && !tfBusy() && stateW(want) === 'ready'; }
     function take(name, style) { if (name !== 'face-world') return false; shown = resolve(name, style); dueAt = -1; prepW(shown); return true; }

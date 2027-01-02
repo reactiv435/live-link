@@ -237,6 +237,7 @@
     function seen(){
       const w=win.innerWidth,h=win.innerHeight,k=Math.min(w/720,h/1280),pack=ask(()=>win.VTMaskPage?.showPack);
       if(ask(()=>pack.cam())){
+        if(ask(()=>win.RVRealCamera.status().group))return groupHead(ask(()=>win.RVCameraView.status().panel));
         const a=ask(()=>win.RVSpellAnchor.camera(win.RVRealCamera.anchor(),{clientWidth:w,clientHeight:h}));
         return a?{kind:'camera',eye:2*a.eye,u:a.faceW/1.2}:null;
       }
@@ -439,6 +440,13 @@
     if(!['127.0.0.1:18791','127.0.0.1:8797'].includes(win.location.host)||!/^\?private29=[a-f0-9]{64}$/.test(win.location.search))return;
     if(win.document.readyState==='loading')win.document.addEventListener('DOMContentLoaded',()=>bootDesk(win));else bootDesk(win);
   }
-  const api={W,X,SIZES,LABEL,LINE,HOLD,REST,EXPIRE,KEY,cards,script,band,place,deskMessage,readMessage,rota,boot,desk:null,stage:null};
+  // GROUP CAMERA: two or more people and nobody is scanned. The framed picture of them counts as one big head. When the
+  // camera fills the page nobody can say where the faces are, and the banner stays away.
+  function groupHead(panel){
+    if(!(panel?.H>0))return null;
+    const top=panel.y*1280/panel.H-26,low=(panel.y+panel.h)*1280/panel.H+26;
+    return {kind:'rig',y:top,eye:(top+low)/2,faceH:(low-top)/1.14};
+  }
+  const api={groupHead,W,X,SIZES,LABEL,LINE,HOLD,REST,EXPIRE,KEY,cards,script,band,place,deskMessage,readMessage,rota,boot,desk:null,stage:null};
   return api;
 });

@@ -46,10 +46,10 @@
   }`;
   // ---------------------------------------------------------------- the baked loops: one picture of a sheet, tinted, added
   const VS_SP = `#version 300 es
-  layout(location=0) in vec4 aP; uniform vec2 uS; out vec2 vU;
-  void main() { gl_Position = vec4(aP.x * uS.x, aP.y, 0.0, 1.0); vU = aP.zw; }`;
+  layout(location=0) in vec4 aP; uniform vec2 uS; out vec2 vU, vP;
+  void main() { gl_Position = vec4(aP.x * uS.x, aP.y, 0.0, 1.0); vU = aP.zw; vP = aP.xy; }`;
   const FS_SP = `#version 300 es
-  precision highp float; in vec2 vU; out vec4 o;
+  precision highp float; in vec2 vU, vP; out vec4 o; uniform vec4 uClear;
   uniform sampler2D uTex; uniform vec2 uGrid, uInset, uUR; uniform vec3 uF, uColA, uColB, uGain; uniform vec4 uWave[3]; uniform float uK, uEnds, uFlip, uCurve, uHot;
   vec3 tile(float f, vec2 q) { float c = mod(f, uGrid.x), r = floor(f / uGrid.x + 1e-3); return texture(uTex, (vec2(c, r) + clamp(q, uInset, 1.0 - uInset)) / uGrid).rgb; }
   void main() {
@@ -63,7 +63,8 @@
     c += vec3(1.0, 0.42, 0.95) * (s.r * s.r * uGain.x * 0.85) + vec3(1.0, 0.85, 0.55) * (s.g * s.g * uGain.y * 0.45);      // where the liquid is dense it runs hot: magenta-white, pale gold
     c *= 1.0 + 1.3 * wv; c += vec3(1.0, 0.93, 1.0) * ((s.b * 1.8 + (s.r + s.g) * 0.40) * wv);
     c += vec3(1.0, 0.95, 1.0) * (s.r + s.g + s.b) * uHot * 0.5;                    // the orb: white-hot
-    o = vec4(c * (ends * uK), 1.0);
+    float keep = uClear.z > 0.0 ? smoothstep(0.86, 1.10, length((vP - uClear.xy) / uClear.zw)) : 1.0;      // his face stays free
+    o = vec4(c * (ends * uK * keep), 1.0);
   }`;
   // ---------------------------------------------------------------- the modelled hand: skinned on the graphics card, black gloss
   const VS_HM = `#version 300 es
@@ -227,7 +228,7 @@
       // the river runs through his FINGERS, not under his palms: with two hands up its ends sit between palm and middle finger
       const ea = [o.a[0], o.a[1]], eb = [o.b[0], o.b[1]];
       if (F.hands.length >= 2) { const hs = F.hands.slice(0, 2).sort((p, q) => p.x - q.x); for (const [e, h] of [[ea, hs[0]], [eb, hs[1]]]) if (h.pts) { e[0] += (h.pts[20] - h.x) * 0.50 * o.held; e[1] += (h.pts[21] - h.y) * 0.50 * o.held; } }
-      lay = sp ? sp.step({ k: 1, a: ea, b: eb, coil, pulse: o.pulse, orb: o.orb, scatter: sc, held: o.held, ball, thick: th, flow: fl, events: o.events }, { t, dt, au, w, hands: F.hands }) : null;
+      lay = sp ? sp.step({ k: 1, a: ea, b: eb, coil, pulse: o.pulse, orb: o.orb, scatter: sc, held: o.held, ball, thick: th, flow: fl, events: o.events }, { t, dt, au, w, face: qs.state.face, hands: F.hands }) : null;
       cur.bright = bright; cur.held = o.held; cur.mx = mx; cur.my = my; cur.hot = clamp(0.3 * au.high + 0.7 * o.pulse, 0, 1);
       cur.en = clamp(K * (0.6 + 0.8 * o.pulse + 0.5 * au.bass), 0, 1.6);
       palette.fill = [mx, my, cur.en];
@@ -308,10 +309,11 @@
     }
 
     // ---- one picture of a sheet on a shape
+    const NONE = [0, 0, 0, 0];
     function sheetUse(g, S, f, X, k, gain, o2) {
       const f0 = Math.floor(f) % S.frames, f1 = S.loop ? (f0 + 1) % S.frames : Math.min(S.frames - 1, f0 + 1), q = o2 || {};
       g.pSp.use().u('uS', X.sU).ui('uTex', 0).u('uGrid', [S.cols, S.rows]).u('uInset', S.inset).u('uF', [f0, f1, f - Math.floor(f)]).u('uColA', cur.ca).u('uColB', cur.cb).u('uGain', gain).u('uK', k)
-        .u('uEnds', q.ends ? 1 : 0).u('uUR', q.ur || [0, 1]).u('uFlip', q.flip || 1).u('uCurve', q.curve || 1.25).u('uHot', q.hot || 0).uv('uWave', 4, waveU);
+        .u('uEnds', q.ends ? 1 : 0).u('uUR', q.ur || [0, 1]).u('uFlip', q.flip || 1).u('uCurve', q.curve || 1.25).u('uHot', q.hot || 0).u('uClear', q.clear || NONE).uv('uWave', 4, waveU);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.tex);
     }
     function quad(g, x, y, r, rot) {
@@ -341,7 +343,7 @@
           const q = lay.sphere; if (q.k > 0.01) { sheetUse(g, S.sphere, q.f, X, q.k * B * 1.5, [1.25, 1.35, 1.60], { hot: q.hot, curve: 1.6 }); quad(g, q.x, q.y, q.r, tNow * 0.11); }
         }
       }
-      if (S.burst && layer === 1) for (const b of lay.bursts) { sheetUse(g, S.burst, Math.min(S.burst.frames - 1.001, b.age * S.burst.frames), X, b.k * cur.K * (1.9 - 0.9 * b.age), [1.5, 1.4, 1.5], { curve: 1.1 }); quad(g, b.x, b.y, b.r, 0); }
+      if (S.burst && layer === 1) for (const b of lay.bursts) { sheetUse(g, S.burst, Math.min(S.burst.frames - 1.001, b.age * S.burst.frames), X, b.k * cur.K * (1.9 - 0.9 * b.age), [1.5, 1.4, 1.5], { curve: 1.1, clear: lay.clear }); quad(g, b.x, b.y, b.r, 0); }
     }
     function drawLayer(layer, X) {
       drawSheets(layer, X);

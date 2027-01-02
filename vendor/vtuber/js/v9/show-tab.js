@@ -30,6 +30,47 @@
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(pref)); return true; } catch (e) { return false; } };
   const fit=window.RVHandModes.fit(window.VTHandGestures.measure);
   const slot=()=>[1,2,3].includes(pref.hostSlot)?pref.hostSlot:1;
+  // Who is hosting: three people, each with their own scan, hand size and posture. Names stay on this computer.
+  const clean=s=>String(s??'').replace(/[\u0000-\u001f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,16);
+  const hostName=(n=slot())=>clean(pref.hostNames?.[n])||'Host '+n;
+  const hostBusy=()=>fit.status(Date.now()).busy||!!guide?.active?.();
+  // On a show a name asks first: the face, the hands and the magic on the stream change with it.
+  let site=null,asked=null,news=null;
+  const magicOf={};
+  window.addEventListener('rv-site-monitor',e=>{site=e.detail||null;});
+  const songPlays=()=>!!site&&Date.now()-site.at<12000&&(site.playerPlaying===true||site.song?.playback?.playing===true||site.song?.stage==='playing');
+  const onShow=()=>{const s=vt()?.st?.srv;return s?.roomLive===true||s?.privateOutput===true||s?.privatePicture?.outputs==='active'||songPlays();};
+  /** the question, or what the last press changed; '' after a few seconds */
+  const hostNews=()=>{
+    if(hostAsks())return 'Change to '+hostName(asked.n)+'? Viewers see it: the face, the hand size and the hand magic change. Press '+hostName(asked.n)+' once more.';
+    return news&&Date.now()<news.until&&news.n===slot()?news.text:'';
+  };
+  const hostAsks=()=>asked&&Date.now()<asked.until?asked.n:0;
+  function chooseHost(n){
+    if(![1,2,3].includes(n)||hostBusy())return false;
+    if(n===slot()){asked=null;return true;}
+    const now=Date.now();
+    if(onShow()){
+      if(!asked||asked.n!==n||now>=asked.until){asked={n,at:now,until:now+7000};paint();return false;}
+      if(now-asked.at<450)return false;             // a double click is one press
+    }
+    const v=vt(),from=slot(),had=v?.wantedHands?.()||'off',back=magicOf[n]||'off';
+    asked=null;magicOf[from]=had;
+    fit.cancel();clearTimeout(handTimer);faceCancelAt=faceRestAt;faceRestAt=0;pref.hostSlot=n;
+    sessionOnly=!save();
+    const wasOff=v?.settings?.handsOff===true;
+    if(v?.hostHands)v.hostHands(back);else v?.chooseHandMode('off');
+    v?.hostOff?.(from,n,wasOff);
+    news=had!=='off'&&back==='off'&&!(v?.settings?.mask&&v.settings.camMode&&v.settings.groupCam)?{n,until:now+12000,text:'The hand magic is off for '+hostName(n)+'. Turn it on under Performance, Hand effects.'}:null;
+    paint();
+    return true;
+  }
+  function nameHost(n,name){
+    if(![1,2,3].includes(n))return false;
+    pref.hostNames={...pref.hostNames,[n]:clean(name)};
+    if(!pref.hostNames[n])delete pref.hostNames[n];
+    save();paint();return true;
+  }
   const poses=['auto','seated','standing'];
   const posture=n=>{
     const value=pref.postures?.[slot()+'-'+n];
@@ -47,13 +88,15 @@
     clearTimeout(handTimer);
     pref.handSpans[slot()-1]=fit.status(Date.now()).span;
     sessionOnly=!save();
-    say(sessionOnly?'Hand span measured for this session.':'Hand span saved for Host '+slot()+'.');
+    say(sessionOnly?'Hand span measured for this session.':'Hand span saved for '+hostName()+'.');
     if(!guide?.active?.())holdHands(false);
     vt().sendAvatar(); if(S.open)paint();
   }
   function guidedSetup(){
     if(!window.RVFitGuide)return;
-    const native=()=>!(vt()?.settings.mask&&vt()?.live.on);
+    // On the desk every scan goes through the tracker, also with the portrait on and from Just my camera: that way is saved for the
+    // person. The older window without the desk still measures inside the picture, for this session only.
+    const native=()=>privateFit||!(vt()?.settings.mask&&vt()?.live.on);
     const ready=()=>!native()||!!window.RVHostCheck?.connected();
     let nativeAt=0;
     const tip={'off-angle':'angle',gaze:'gaze',expression:'brows',source:'source',timeout:'timeout',tilt:'tilt',pose:'pose','no-face':'lost','no-picture':'picture','mouth-open':'relax',smiling:'relax','eyes-closed':'eyes',moving:'steady'};
@@ -61,7 +104,7 @@
     const ack=()=>{pref.fitOffered[slot()-1]=true;save();$('rvFitOffer').hidden=true;};
     $('rvFitLater').onclick=ack;
     guide=window.RVFitGuide.mount({
-      slot,ack,ready,native,sessionOnly:()=>sessionOnly,
+      slot,name:()=>hostName(),saved:()=>!!nativeAt&&vt()?.st.restSaved===true,ack,ready,native,sessionOnly:()=>sessionOnly,
       preparing:()=>!!window.RVHostCheck?.active(),
       complete:()=>window.RVHostCheck?.completed(slot()),
       finish:()=>window.RVHostCheck?.finish(true),
@@ -86,6 +129,7 @@
         if(nativeAt){
           const v=vt(),c=v.tracker()?.capture;
           if(c?.state==='done'&&v.st.restSaved===true)return {state:'ready',progress:100,hint:'done'};
+          if(c?.state==='done'&&v.st.restSaved==='failed')return {state:'retry',hint:'save'};
           if(c?.state==='rejected'||Date.now()-nativeAt>13500)return {state:'retry',hint:c?.state==='done'?'save':tip[c?.reason]||'timeout'};
           return {state:'measuring',progress:Math.min(99,Math.round((c?.progress||0)*100)),guide:c?.guide,hint:tip[c?.reason]||'hold'};
         }
@@ -710,7 +754,7 @@ html:has(#shTab:not([hidden])), body:has(#shTab:not([hidden])) { overflow:hidden
       </div>
     </details>
     <div class="sh-g c3" id="rvFit" style="margin:7px 0">
-      <label style="display:grid;align-content:center;gap:3px;font-size:11px;color:#decfc8">Hand profile<select id="rvHost" style="font:600 14px Segoe UI;background:#241e1c;border:1px solid #625653;border-radius:6px;color:#fff;padding:3px"><option value="1">Host 1</option><option value="2">Host 2</option><option value="3">Host 3</option></select></label>
+      <label style="display:grid;align-content:center;gap:3px;font-size:11px;color:#decfc8">Who is hosting<select id="rvHost" style="font:600 14px Segoe UI;background:#241e1c;border:1px solid #625653;border-radius:6px;color:#fff;padding:3px"><option value="1">Host 1</option><option value="2">Host 2</option><option value="3">Host 3</option></select></label>
     </div><div class="sh-g c2" style="margin-bottom:6px"><button type="button" class="sh-b" id="rvCalibrate">Calibrate face &amp; hands<small>Guided setup</small></button><button type="button" class="sh-b" id="rvExport">Save show log</button></div><button type="button" class="sh-b" id="rvPractice" style="width:100%;margin-bottom:6px">Private rehearsal<small>Test gestures &amp; phone · 30 min</small></button><div class="sh-g c4" id="shHands"></div>
     <div class="sh-g c4" id="shFace" style="margin-top:6px"></div>
     <div class="sh-setup" id="shSetup" hidden></div>
@@ -873,15 +917,12 @@ html:has(#shTab:not([hidden])), body:has(#shTab:not([hidden])) { overflow:hidden
       setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };
     roomBind();
-    paintMode = window.RVHandModes.mount($('rvModes'), mode => { vt().chooseHandMode(mode); paint(); });
+    paintMode = window.RVHandModes.mount($('rvModes'), mode => { vt().pickHands(mode); paint(); });
     guidedSetup();
     rehearsal=window.RVRehearsalView?.mount(vt,savedSpan);
     if(rehearsal)$('rvPractice').onclick=rehearsal.open;
     $('rvHost').value=String(slot());
-    $('rvHost').onchange=()=>{
-      fit.cancel();clearTimeout(handTimer);faceCancelAt=faceRestAt;faceRestAt=0;pref.hostSlot=Number($('rvHost').value);
-      sessionOnly=!save(); vt().chooseHandMode('off'); paint();
-    };
+    $('rvHost').onchange=()=>{chooseHost(Number($('rvHost').value));$('rvHost').value=String(slot());if(hostNews())say(hostNews());paint();};
     B($('rvFit'),{id:'rvFitHands',label:'Fit hands',sub:'Open both hands',go:fitHands});
     if (!show31) {      // one magic system on this desk: no older gestures or particles to switch to
     B($('shHands'), { id: 'shHandPow', label: 'Custom', sub: 'saved gestures', go: () => { vt().chooseHandMode('custom'); paint(); } });
@@ -1947,9 +1988,11 @@ html:has(#shTab:not([hidden])), body:has(#shTab:not([hidden])) { overflow:hidden
     if(guide){
       const show=!!v.settings.mask&&!pref.fitOffered[slot()-1]&&!guide.active();
       $('rvFitOffer').hidden=!show;
-      if(show)$('rvFitFor').textContent='Host '+slot()+' · Set your resting face and hand size before the show.';
+      if(show)$('rvFitFor').textContent=hostName()+' · Set your resting face and hand size before the show.';
     }
     const fitted=fit.status(Date.now());
+    for(const o of $('rvHost').options){const t=hostName(Number(o.value));if(o.textContent!==t)o.textContent=t;}
+    if($('rvHost').value!==String(slot()))$('rvHost').value=String(slot());
     $('rvHost').disabled=fitted.busy; $('rvFitHands').disabled=fitted.busy;
     $('rvFitHands').querySelector('small').textContent=fitted.busy ?
       (fitted.state==='measuring'?'Hold still…':'Open both hands') :
@@ -1989,11 +2032,11 @@ html:has(#shTab:not([hidden])), body:has(#shTab:not([hidden])) { overflow:hidden
     handSample,
     fitting:()=>fit.status(Date.now()).busy,
     rehearsing:()=>!!rehearsal?.active(),
-    calibrate:()=>{if(!guide||rehearsal?.visible())return false;guide.open();return true;},
+    calibrate:()=>{const g=vt()?.settings;if(!guide||g?.mask&&g.camMode&&g.groupCam||rehearsal?.visible())return false;guide.open();return true;},
     calibrating:()=>!!guide?.active(),
     cancelCalibration:()=>guide?.close(),
     pauseCalibration:()=>guide?.pause(),
-    hostSlot:slot, handSpan:savedSpan, posture, mountPosture,
+    hostSlot:slot, hostName, hostBusy, chooseHost, hostNews, hostAsks, nameHost, handSpan:savedSpan, posture, mountPosture,
     fields(m) {
       if (!m) return m;
       if(fit.status(Date.now()).busy && !m.handFx){m.handFx=true;m.handPowers={mode:'off'};}
@@ -2006,6 +2049,7 @@ html:has(#shTab:not([hidden])), body:has(#shTab:not([hidden])) { overflow:hidden
       if (pref.faceMoves) { m.faceMoves = true; if (pref.faceSens !== 1) m.faceMovesSens = pref.faceSens; }
       return m;
     },
+    lighter: () => !!pref.safe,      // LIGHTER EFFECTS is on (js/vtuber.js sends it for every host)
     setFaceMoves, setFaceCam,
     check,
     open: () => toggle(true), close: () => toggle(false), toggle, safeOn, safeOff, reconnect, runPreset, paint, second,

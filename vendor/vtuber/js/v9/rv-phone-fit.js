@@ -280,7 +280,7 @@ function preview(live,using,face,proceeding){
  by('rvPreObs').dataset.ok=String(visible);
  return {video,visible,retry,show};
 }
-function paint({face,fit,local,ok,busy,proceeding,input,canStart,body}){
+function paint({face,fit,local,ok,busy,proceeding,input,canStart,body,group=false}){
  if(!page||!local||!by('rvPickPhone'))return;
  if(busy){stop('setup');clearFilm();requested=-1;return}
  read();
@@ -297,7 +297,7 @@ function paint({face,fit,local,ok,busy,proceeding,input,canStart,body}){
  syncMirror();
  if(!pending){
   say('rvPhoneName',(live?label:'Android phone')+' · RV Tracker'+(live&&state.version?' '+state.version:''));
-  const source=obs?'OBS is tracking':!using?'Waiting for phone tracking':face?'Face found':'Looking for face';
+  const source=group?'Camera picture only. Nobody is scanned.':obs?'OBS is tracking':!using?'Waiting for phone tracking':face?'Face found':'Looking for face';
   say('rvPhoneStatus',!on?state?.note&&state.note!=='Android tracking is off.'?state.note:'Connect by USB for face, hands and optional video':
     !live?state?.note||'Connecting…':previewState?source+'  ·  '+previewState.video:source);
   say('rvPhoneVerb',on?'Disconnect':'Connect');
@@ -321,12 +321,13 @@ function paint({face,fit,local,ok,busy,proceeding,input,canStart,body}){
   if(missing&&srv.camera)by('rvPrePicker').open=true;
  }
  asked=choose;
- say('rvOtherLabel',camera?(obs?'Using OBS · ':input.desktopFit?'Body and hands · ':'OBS camera · ')+camera:
+ say('rvOtherLabel',route?.direct?'Use an OBS camera instead':camera?(obs?'Using OBS · ':input.desktopFit?'Body and hands · ':'OBS camera · ')+camera:
    on?'Use OBS instead or add a body camera':'Use an OBS camera');
  say('rvOtherHelp',camera?obs?'This camera is tracking you. The calibration guide shows the selected camera when its preview is available.':
    input.desktopFit?'Look at your phone. Show your hands and feet to this OBS camera. Disconnect RV Tracker above to use OBS alone.':
    on?'Disconnect RV Tracker above to use OBS alone. You can also use the phone alone for full body.':
    'Make this camera visible in the current OBS scene and stay in view.':
+   srv?.obs&&srv.obs!=='ok'&&w.RVObsWords?.say(srv.obs)||
    'In OBS, open a scene with your camera visible. Pick it here if more than one appears.'+(on?' Disconnect RV Tracker above to use OBS alone.':''));
  if(missing){
   say('rvOtherLabel','Choose a body camera');
@@ -338,13 +339,10 @@ function paint({face,fit,local,ok,busy,proceeding,input,canStart,body}){
  if(!dock){
   resetMonitor();clearFilm();by('rvVideoHelp').hidden=true;
   // A waiting USB device cannot hide or disarm a working OBS camera.
-  if(obs&&face&&!fit)return {title:'Ready to calibrate',detail:'Look at the OBS camera and keep both hands in view. The guide will ask for your palms.'};
+  if(obs&&face&&!fit)return {title:'Ready to calibrate',detail:'Look '+(route?.direct?'into your camera':'at the OBS camera')+' and keep both hands in view. The guide will ask for your palms.'};
   if(!ok&&!proceeding){
    if(srv?.obs==='ok'&&(srv.camera||choose))return;
-   const detail=srv?.obs==='password'?'Check the OBS password in LIVE Link or connect RV Tracker by USB.':
-    srv?.obs==='off'?'Enable OBS in LIVE Link or connect RV Tracker by USB.':
-    'Connect RV Tracker by USB or choose an existing camera from OBS.';
-   return {title:'Choose your camera',detail};
+   return {title:'Choose your camera',detail:'Press Use a camera for a webcam, DroidCam or capture card. Press Connect for a phone with RV Tracker.'};
   }
   return;
  }
@@ -355,6 +353,7 @@ function paint({face,fit,local,ok,busy,proceeding,input,canStart,body}){
   performance.now()<turnError?'Rotation failed. Try again before opening Show.':changing?'Rotating…':
   auto&&!upright.ready?'Face the phone for auto rotation.':
   (auto?'Auto':'Manual')+' · '+upright.turn+'°'+(previewState.visible?' · Sideways? Rotate 90°':''));
+ if(group){say('rvPreTracker','No face tracking');by('rvPreTracker').dataset.ok='true';return}
  say('rvPreCamera',!live||!using?'Waiting for RV Tracker':face?'Face found':'Look at your phone');
  by('rvPreCamera').dataset.ok=String(live&&using&&face);
  const bodyHands=input.desktopFit===true;
@@ -369,7 +368,7 @@ function paint({face,fit,local,ok,busy,proceeding,input,canStart,body}){
  }
  if(!fit&&(!ok||!using)){
   by('rvPreStart').disabled=true;
-  say('rvPreStart','Waiting for tracking');
+  say('rvPreStart','Waiting for your phone');
  }
  if(!live)return {title:'Connect your phone',detail:state?.note||'Open RV Tracker and connect over USB.'};
  if(using&&!face&&canStart&&body?.legs)return {title:'Body in view',detail:'Your face is too far away for fine expressions. Step closer to talk or open Show to dance.'};

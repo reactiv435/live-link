@@ -137,6 +137,7 @@ window.RVInstruments=function RVInstruments(spec){
   function soundPaint(){
     if(!soundButton)return;
     const on=allReady(),busy=soundBusy||popWaiting;
+    soundButton.dataset.busy=String(!!busy);
     soundButton.dataset.on=String(on);soundButton.setAttribute('aria-pressed',String(on));
     content(soundButton.querySelector('b'),busy?'Loading…':on?'Sound on ✓':'Sound on');
     content(soundButton.querySelector('small'),on?'Sounds play on this PC':zeroMochi()?'Raise Mochi volume':'Press to hear sounds here');

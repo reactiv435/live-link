@@ -210,7 +210,7 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
   function equip(k,{program,surface}){
     gear={k,surface,front:null,back:null,mist:null,at:-Infinity,live:-Infinity,fog:[],seal:null,ready:-Infinity,buf:new Float32Array(2400*6),
       flow:program(QUAD,FLOW),soot:program(SEG,SOOT),thread:program(SEG,THREAD),smoke:program(QUAD,SMOKE),lay:program(QUAD,LAY),disc:program(QUAD,DISC),palm:program(QUAD,PALM)};
-    gear.front=surface(W,H);gear.back=surface(W,H);wipe();
+    gear.front=surface(W,H);gear.back=surface(W,H);wipe();root.RVSpellFinger?.equip?.(k,{program});
   }
   function wipe(){
     const {gl}=gear.k;for(const s of [gear.front,gear.back]){gl.bindFramebuffer(gl.FRAMEBUFFER,s.fb);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);}
@@ -344,11 +344,11 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
   }
 
   // --- memory between frames ------------------------------------------------
-  let setAt=null,mine=null,pen=null,last=0,palms=[],charge=0,aim=null;
+  let setAt=null,mine=null,pen=null,last=0,palms=[],charge=0,aim=null,single=false,news=null,newsAt=0;
   // A new camera, host or crop, or the end of a spell. Nothing of the last
   // line, not even its smoke, may show up in the next picture.
   function rest(){mine=null;pen=null;charge=0;setAt=null;aim=null;if(gear){gear.live=gear.at=-Infinity;drop();}}
-  function clear(){rest();palms=[];}
+  function clear(){rest();palms=[];single=false;root.RVSpellFinger?.clear?.();}
   // Landmarks of the performer's own hands in stage units. Eased here, so
   // fifteen readings a second still move like sixty.
   function hands({t,list}){
@@ -409,8 +409,8 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
       const at=z=>[p.x+(hash(gen+1)-.5)*spreadX*z+sin(z*6+gen)*3*z,p.y+rise*(16+44*hash(gen+2))*z+(rise>0?34*z*z:0)],a=at(u),b=at(max(0,u-.05));
       list.push([b[0],b[1],a[0],a[1],(.26+.5*hash(gen+3)**2)*size,k*ss(0,.08,u)*(1-u)**1.4*(.5+.9*hash(gen+4))]);}
   }
-  // Only what lands on the head. Nothing flies to a neck or a shoulder any more.
-  const worn=kind=>(root.RVSpellSuit?.flight?.(kind)||[]).filter(q=>q[5]<112&&abs(q[4])<150);
+  // Nothing is worn any more: a power shows in the hands and in its circle, so no pieces fly in and none leave a wake.
+  const worn=()=>[];
   // The pieces of armor leave a wake of smoke, and sparks where they strap on.
   function wakes(f,age,fly){
     const soot=[],hot=[];if(!fly?.length||!f.known)return {soot,hot};
@@ -448,8 +448,17 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
     }else if(!p?.trace)pen=null;
     return line;
   }
-  // With no spell and no line only the hands of light on a mask are left.
-  const live=()=>palms.length>0;
+  // With no spell and no line only the hands of light on a mask are left, and
+  // what a finger gathered until it has drifted off.
+  const live=()=>palms.length>0||!!root.RVSpellFinger?.live?.();
+  // A single raised finger is painted by spell-finger.js. It reads the line and
+  // answers whether it is there at all. The line waits longer for a lost hand
+  // than light should hang in empty air, so without news it lets go earlier.
+  function finger(t,line,f,beat,reduced){
+    const own=root.RVSpellFinger;if(!own?.step)return null;
+    const id=line?line.at:null;if(id!==news||t<newsAt){news=id;newsAt=t;}
+    own.step(t,line&&pen&&(line.state!=='arming'||id==null||t-newsAt<.36)?line.state:'',line?.progress||0,pen?.x,pen?.y,line?.lit??1,f,beat,reduced);return own;
+  }
   // Smoke off the near half of the rim, in wisps of their own length, width and
   // strength that thin out to nothing at both ends. Each is laid along the whole
   // way it came since the last picture, side by side, so no picture rate and no
@@ -482,15 +491,16 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
     // both palms while the wings are held.
     let to=null,power=0;
     if(line&&pen){const e=1-Math.exp(-dt*26);pen.x+=(( line.x??pen.x)-pen.x)*e;pen.y+=((line.y??pen.y)-pen.y)*e;to=pen;power=line.state==='arming'?.10+.55*unit(line.progress):.30;}
-    const fists=(p?.hands||[]).filter(h=>ok(h.x)&&ok(h.y));if(fists.length){to=fists[0];power=.22+.78*unit(max(...fists.map(h=>h.charge||0)));}
-    const pair=wings?show.slice(0,2).map(q=>({x:mix(q.now[0].x,q.now[9].x,.72),y:mix(q.now[0].y,q.now[9].y,.72)})).sort((a,b)=>a.x-b.x):[];if(pair.length){to={x:pair.reduce((a,q)=>a+q.x,0)/pair.length,y:pair.reduce((a,q)=>a+q.y,0)/pair.length};power=unit(wings.power);}
+    const fists=(p?.hands||[]).filter(h=>ok(h.x)&&ok(h.y));if(line)single=true;if(fists.length){single=false;to=fists[0];power=.22+.78*unit(max(...fists.map(h=>h.charge||0)));}
+    const pair=wings?show.slice(0,2).map(q=>({x:mix(q.now[0].x,q.now[9].x,.72),y:mix(q.now[0].y,q.now[9].y,.72)})).sort((a,b)=>a.x-b.x):[];if(pair.length){single=false;to={x:pair.reduce((a,q)=>a+q.x,0)/pair.length,y:pair.reduce((a,q)=>a+q.y,0)/pair.length};power=unit(wings.power);}
     charge+=(power-charge)*(1-Math.exp(-dt*(power>charge?14:5)));if(to)aim={x:to.x,y:to.y};
     // Ready is one clear moment: eyes, streams and fingertip jump to full.
     const set=line?.state==='arming'&&line.progress>=1;if(set){charge=power=1;setAt??=t;}else if(line?.state!=='drawing')setAt=null;
+    const tip=finger(t,line,f,beat,still);
     // The eyes fill either way. The rest needs the graphics card.
     if(!root.RVSpellGL?.layer)return false;
-    const flowing=charge>.015&&aim;
-    if(!line&&!p?.miss&&!rite&&!flowing&&!show.length&&!(gear&&!still&&t-gear.live<LINGER))return false;
+    const flowing=charge>.015&&aim&&!(tip&&single);
+    if(!line&&!p?.miss&&!rite&&!flowing&&!tip?.live()&&!show.length&&!(gear&&!still&&t-gear.live<LINGER))return false;
     return root.RVSpellGL.layer(c,{alpha,bloom:.42+.16*beat,cast},(k,{use,patch,over,level})=>{
       // With less motion the clock stands still: the same smoke, line, hands and
       // circle, held like a picture. Nothing flickers, flies or falls.
@@ -499,10 +509,10 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
       if(line&&line.points?.length){
         const pts=line.points.length>1?curve([...line.points.slice(0,-1),pen]):[pen,pen];
         if(line.state==='drawing'||pts.length>2){const lit=.26+.74*unit(line.lit??1);chain(threads,pts,u=>.62+.62*ss(.72,1,u)+.25*beat,u=>lit*(.62+.5*ss(.6,1,u)));chain(soot,every(pts),u=>7.6+2.6*bass+3*sin(u*17+clock*2),1.35*lit);chain(heat,pts,2.4,u=>lit*(.40+.6*ss(.6,1,u)));drops(sparks,pts,clock,{rate:lit*(26+34*min(1,pts.length/30)+50*beat),k:.85*lit});}
-        spray(sparks,{x:pen.x,y:pen.y,n:16,age:(clock*1.9)%1*.5,life:.5,seed:floor(clock*1.9)*47,speed:75+60*beat,lift:46,k:.9});
-        if(setAt!==null&&t-setAt<.6)spray(sparks,{x:pen.x,y:pen.y,n:46,age:t-setAt,life:.55,seed:floor(setAt*7)*47,speed:190,lift:20,k:1.2});
-        soot.push([pen.x,pen.y,pen.x+.1,pen.y,5+4*power,.9]);heat.push([pen.x,pen.y,pen.x+.1,pen.y,3+4*power,.7+.3*power]);
-        threads.push([pen.x,pen.y,pen.x+.1,pen.y,1.7+2.3*power+.8*beat,1.05+.25*power]);
+        if(!tip)spray(sparks,{x:pen.x,y:pen.y,n:16,age:(clock*1.9)%1*.5,life:.5,seed:floor(clock*1.9)*47,speed:75+60*beat,lift:46,k:.9});
+        if(!tip&&setAt!==null&&t-setAt<.6)spray(sparks,{x:pen.x,y:pen.y,n:46,age:t-setAt,life:.55,seed:floor(setAt*7)*47,speed:190,lift:20,k:1.2});
+        if(!tip||line.state==='drawing'){soot.push([pen.x,pen.y,pen.x+.1,pen.y,5+4*power,.9]);heat.push([pen.x,pen.y,pen.x+.1,pen.y,3+4*power,.7+.3*power]);}
+        if(!tip)threads.push([pen.x,pen.y,pen.x+.1,pen.y,1.7+2.3*power+.8*beat,1.05+.25*power]);
       }
       // 2. A line that was not a spell lets go, in full view, as grey ash.
       if(p?.miss?.points?.length>1){const u=unit((t-p.miss.at)/(p.miss.until-p.miss.at)),pts=curve(p.miss.points),lit=.26+.74*unit(p.miss.lit??1);if(u<.4)chain(threads,pts.map(q=>({x:q.x,y:q.y+30*u*u})),.7,.55*lit*(1-u/.4));drops(sparks,pts.map(q=>({x:q.x,y:q.y+30*u*u})),clock,{rate:90*lit*(1-u),k:.55*lit*(1-u),rise:1,size:.8});}
@@ -559,7 +569,7 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
         for(let i=0;i<steps;i++){on(g.back,true);patch(k,g.flow,box,{uField:g.front.tex,uT:clock,uDt:dt/steps,uWind:1+.9*bass+.5*beat,uPull:pull});[g.front,g.back]=[g.back,g.front];}
         on(g.front);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);trace(soot,heat,g.soot,{uGrow:3.2,uTint:tint,uT:clock},use);g.at=t;
         gl.disable(gl.BLEND);on(g.mist,true);
-        patch(k,g.smoke,box,{uField:g.front.tex,uT:clock,uK:whole*(1-ss(.95,LINGER,left))*(p?.miss?1-ss(.35,1,(t-p.miss.at)/(p.miss.until-p.miss.at)):1),uBeat:beat,uTurn:mine?ss(0,.40,age):0,uDeep:level?2:3,uInk:look.ink,uHot:look.hot,uEyes:f.eyes,uSafe:f.safe});
+        patch(k,g.smoke,box,{uField:g.front.tex,uT:clock,uK:whole*(1-ss(.95,LINGER,left))*(mine&&age<TIME.gone+LINGER+.3&&!line&&!flowing&&!show.length?1-ss(TIME.armor+.7,TIME.lock-.5,age):1)*(p?.miss?1-ss(.35,1,(t-p.miss.at)/(p.miss.until-p.miss.at)):1),uBeat:beat,uTurn:mine?ss(0,.40,age):0,uDeep:level?2:3,uInk:look.ink,uHot:look.hot,uEyes:f.eyes,uSafe:f.safe});
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER,k.main.fb);gl.viewport(0,0,k.main.w,k.main.h);
       // --- back to front
@@ -568,17 +578,18 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
       if(tex){
         mine.seen??=t;const near=seat(o,0,1),far=seat(o,0,-1),b=[W,H,0,0],tall=118*1.35*(.75+.6*beat)*(o.wall>0?1:0);
         for(let i=0;i<20;i++){const a=i*tau/20,q=seat(o,1.15*sin(a),-1.15*cos(a),i%2?o.gap:0);b[0]=min(b[0],q.x);b[1]=min(b[1],q.y);b[2]=max(b[2],q.x);b[3]=max(b[3],q.y);}
-        patch(k,g.disc,[b[0]-4,min(b[1]-4,o.wall>0?far.y-tall:H),b[2]+4,b[3]+4],{uArt:tex,uC:[o.x,o.y],uR:o.R,uPhi:o.phi,uSway:o.sway,uT:clock,uOpen:o.open,uFrom:PI,uBurn:o.burn,uBeat:beat,uWall:o.wall,uGap:o.gap,uHeart:f.body[2]>0?1-ss(1.0,1.42,abs(o.phi)):1,
+        patch(k,g.disc,[b[0]-4,min(b[1]-4,o.wall>0?far.y-tall:H),b[2]+4,b[3]+4],{uArt:tex,uC:[o.x,o.y],uR:o.R,uPhi:o.phi,uSway:o.sway,uT:clock,uOpen:o.open,uFrom:PI,uBurn:o.burn,uBeat:beat*ss(TIME.circle+1,TIME.circle+1.6,age)*(1-ss(TIME.lock-.6,TIME.lock,age)),uWall:o.wall,uGap:o.gap,uHeart:f.body[2]>0?1-ss(1.0,1.42,abs(o.phi)):1,
           uRelief:level?0:1,uEdge:[far.y-o.y,near.y-o.y],uLean:[cos(f.tilt),sin(f.tilt)],uK:o.k*(mine.seen-mine.at>TIME.circle+.03?ss(-.02,.14,t-mine.seen):1),uInk:look.ink,uHot:look.hot,uEnamel:look.enamel,uFace:f.head,uBody:f.body,uEyes:f.eyes,uSafe:f.safe});
       }
       if(box)patch(k,g.lay,box,{uSmoke:g.mist.tex});
       for(const q of show){
         const L=hypot(q.now[9].x-q.now[0].x,q.now[9].y-q.now[0].y);if(!(L>9))continue;const xs=q.now.map(v=>v.x),ys=q.now.map(v=>v.y),pad=L*.42;
-        const close=pair.length?1:flowing&&aim?unit(1-hypot(q.now[8].x-aim.x,q.now[8].y-aim.y)/40):0,prog=g.palm;use(k,prog,{});const u=prog.at['uJ[0]'];if(u)gl.uniform2fv(u[0],new Float32Array(q.now.flatMap(v=>[v.x,v.y])));
+        const close=pair.length?1:charge>.015&&aim?unit(1-hypot(q.now[8].x-aim.x,q.now[8].y-aim.y)/40):0,prog=g.palm;use(k,prog,{});const u=prog.at['uJ[0]'];if(u)gl.uniform2fv(u[0],new Float32Array(q.now.flatMap(v=>[v.x,v.y])));
         patch(k,prog,[min(...xs)-pad,min(...ys)-pad*1.2,max(...xs)+pad,max(...ys)+pad],{uL:max(L,.62*hypot(q.now[5].x-q.now[17].x,q.now[5].y-q.now[17].y)*1.5),uT:clock,uK:q.k*whole,uBeat:beat,uHeat:(pair.length?.95:.5)*close*charge,uInk:look.ink.map(v=>v*.62),uHot:look.hot.map(v=>v*.55)});
       }
       over();
       trace(threads,sparks,g.thread,{uGrow:7,uCore:mine?look.hot.map(v=>min(4,v*1.08+.25)):[3.5,3.0,2.1],uInk:look.ink,uHot:look.hot,uWide:look.wide,uT:clock,uFray:1.5},use);
+      tip?.light(k,use);
     });
   }
 
@@ -613,8 +624,8 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
     tints.set(deep,made);return made;
   }
   function plain(c,{t,p=null,head,mask=null,wings=null,beat=0,reduced=false,alpha=1}){
-    const whole=wings?unit(wings.k??1):1,show=palms.filter(q=>q.k>.02);if(!c||!p&&!show.length)return false;p||={};
-    const base=c.globalAlpha*alpha,f=figure(head,mask),look=LOOK[p.element]||RAW,[deep,hot]=look.css,set=tint(look.css),clock=reduced?11.3:((t%600)+600)%600;let any=false;
+    const whole=wings?unit(wings.k??1):1,show=palms.filter(q=>q.k>.02);const f=figure(head,mask),tip=finger(t,p?.trace?.points?.length?p.trace:null,f,beat,reduced);if(!c||!p&&!show.length&&!tip?.live())return false;p||={};
+    const base=c.globalAlpha*alpha,look=LOOK[p.element]||RAW,[deep,hot]=look.css,set=tint(look.css),clock=reduced?11.3:((t%600)+600)%600;let any=false;
     c.save();c.lineCap=c.lineJoin='round';
     const over=()=>{c.globalCompositeOperation='source-over';},add=()=>{c.globalCompositeOperation='lighter';};
     const stamp=(pic,x,y,r,k,turn)=>{if(!pic||!(k>.012)||!(r>.2)||!ok(x+y))return;c.globalAlpha=base*unit(k);if(turn===undefined)c.drawImage(pic,x-r,y-r,2*r,2*r);else{c.save();c.translate(x,y);c.rotate(turn);c.drawImage(pic,-r,-r,2*r,2*r);c.restore();}any=true;};
@@ -638,11 +649,12 @@ void main(){float L=uL;vec2 p=vP;vec2 w=vec2(n3(vec3(p*.11,uT*1.4))-.5,n3(vec3(p
       if(l){const q=l.points.at(-1)||l,x=l.x??q.x,y=l.y??q.y,k=l.state==='arming'?(l.progress>=1?1:.62*unit(l.progress)):.7;
         const lit=l.state==='drawing'?.26+.74*unit(l.lit??1):1;
         if(!rich)bare(l.points,lit);else if(l.points.length>1){const pts=curve(l.points);cloudy(pts,.85*lit);burn(pts,lit);}
-        if(ok(x+y)){if(rich)smoke([0,1,2,3].map(i=>[x,y,9+6*k,.7,i*13+90]));add();glow(x,y,11+15*k,.95);}
+        if(ok(x+y)&&!tip){if(rich)smoke([0,1,2,3].map(i=>[x,y,9+6*k,.7,i*13+90]));add();glow(x,y,11+15*k,.95);}
         // Light climbs from the shoulders and heart to the finger.
-        add();if(f.known&&ok(x+y))for(const [a,b] of [[f.x-f.sx,f.sy],[f.x+f.sx,f.sy],[f.x,min(H-6,f.sy+f.bh*.4)]]){const mx=(a+x)/2+(b-y)*.22*Math.sign(a-f.x||1),my=(b+y)/2,at=u=>{const v=1-u;return {x:v*v*a+2*v*u*mx+u*u*x,y:v*v*b+2*v*u*my+u*u*y};},q=Array.from({length:13},(_,i)=>at(i/12*k));
+        add();if(f.known&&!tip&&ok(x+y))for(const [a,b] of [[f.x-f.sx,f.sy],[f.x+f.sx,f.sy],[f.x,min(H-6,f.sy+f.bh*.4)]]){const mx=(a+x)/2+(b-y)*.22*Math.sign(a-f.x||1),my=(b+y)/2,at=u=>{const v=1-u;return {x:v*v*a+2*v*u*mx+u*u*x,y:v*v*b+2*v*u*my+u*u*y};},q=Array.from({length:13},(_,i)=>at(i/12*k));
           if(rich){cloudy(q,.30*k,6);burn(q,.42*k,.62,4.6);add();}else{soft(c,q,6,`rgb(${deep})`,base*.16*k);soft(c,q,1.1,`rgb(${hot})`,base*.42*k);any=true;}for(let i=0;i<9;i++){const u=(i/9+clock*.55)%1,v=at(u*k);glow(v.x,v.y,3.5+4*u,.7*k*ss(0,.15,u));}}
       }
+      if(tip?.plain(c,base))any=true;
       if(p.element&&p.age<TIME.gone){
         const o=reduced?{...circle(TIME.down+3,head,mask),sway:0}:circle(p.age,head,mask),k=reduced?ss(.12,.42,p.age)*(1-ss(TIME.lock,TIME.gone,p.age)):o.k*(1-o.burn);
         if(p.resolve?.points?.length>1&&p.age<.32){const q=p.resolve.points,left=1-ss(.12,.32,p.age);if(!rich)bare(q,left);else{cloudy(q,.8*left);burn(q,left,1.25);}if(p.age<.32){const e=q.at(-1);glow(e.x,e.y,26,1-p.age/.32);}}

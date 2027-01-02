@@ -125,7 +125,7 @@ function mount(win,root){
   // the board is zoomed to fit the window; stage-ui.css divides by --k so its words stay 12px or more on the glass
   if(win.ResizeObserver)new win.ResizeObserver(()=>studio.style.setProperty('--k',String(studio.currentCSSZoom||1))).observe(studio);
   // ---- the More drawer chrome (lives in the classic deck; hidden outside the Studio layout) ----
-  const head=make('header','sp-head','<b>More controls</b><small>Everything that is not on the main desk. Press Esc to go back.</small><span class="sp-head-keys"></span><button type="button" data-sp-close title="Close (Esc)">Close</button>');
+  const head=make('header','sp-head','<b>More controls</b><small>Everything that is not on the main desk. Press Close to go back.</small><span class="sp-head-keys"></span><button type="button" data-sp-close title="Close (Esc)">Close</button>');
   head.querySelector('.sp-head-keys').innerHTML=OPENERS.filter(o=>o[2]!=='bank').map(([id,label])=>'<button type="button" data-sp-open="'+id+'">'+label+'</button>').join('');
   const extra=make('section','sp-extra rd-tile','<h2>Stage extras <small>Test Mochi · Kiss · Auto effects</small></h2>');
   const shade=make('div','sp-shade');shade.dataset.spClose='';

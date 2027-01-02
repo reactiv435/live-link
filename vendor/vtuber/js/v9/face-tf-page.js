@@ -73,6 +73,7 @@
   function ensureLayer() {
     if (S.gl && S.gl.lost) lostNow();
     if (S.failed) return false;
+    if (S.prep && S.prep.warm && !D.running) S.prep.at = now();      // (the warm-up began it earlier: this change gets its own wait)
     if (S.gl || S.prep) return true;
     if (S.made > 0 && typeof GLm.precompile === 'function') {
       let el = null;
@@ -458,14 +459,39 @@
   }
 
   // ---------------------------------------------------------------- warm-up: the layer's programs once, unseen, a while after the first face is drawn
-  function warmSoon() {
-    if (S.warm || S.warmAt || S.prep) return;
+  // (Dec 31) its programs are compiled beside the picture, then it is made, then it is drawn once: three moments. All of it
+  // in one was a second or more without a picture, just after the first Mask had come out from behind the emblem.
+  function warmStep() {
+    setTimeout(() => {
+      if (S.warm || S.failed) return;
+      if (D.running || S.shown || !(S.gl || S.prep)) { S.warmAt = 0; return; }      // the page's 1 s timer asks again after it
+      try {
+        if (S.gl) { S.gl.warm(); S.warm = true; S.idleSince = now(); hookHeroes(); prepIdle(); return; }
+        if (prepStep()) S.idleSince = now();
+      } catch (e) { S.failed = S.failed || 'warm: ' + String(e && e.message || e).slice(0, 120); return; }
+      warmStep();
+    }, 50);
+  }
+  /** the first Mask is being made and the emblem is up. The first drawing of this layer stops the whole picture for a second
+   *  or more (the card compiles the big program again, for two pictures at once): here nobody sees it, 1.5 s later everybody */
+  function behindEmblem() {
+    try { return root.VTMaskPage.debug.S.making === true && ['wait', 'idle', 'cover'].includes(root.RVStageHold.status().mode); } catch (e) { return false; }
+  }
+  function warmSoon(wait = 1500) {
+    if (S.warm || S.warmAt || (S.prep && !S.prep.warm)) return;
     S.warmAt = Date.now();
+    if (S.prep) { warmStep(); return; }
     setTimeout(() => {
       if(S.warm)return;
       if (D.running || S.shown || S.prep) { S.warmAt = 0; return; }      // mid-run: not now (the page's 1 s timer asks again after it; hardening, Dec 3)
+      if (!S.gl && !S.failed && typeof GLm.precompile === 'function') {
+        let el = null;
+        try { el = newCanvas(); S.prep = { el, sz: size(), h: GLm.precompile(el), at: now(), warm: true }; S.idleSince = now(); warmStep(); }
+        catch (e) { S.prep = null; removeCanvas(el); S.failed = 'warm: ' + String(e && e.message || e).slice(0, 120); }
+        return;
+      }
       try { if (layer()) { S.gl.warm(); S.warm = true; S.idleSince = now(); } hookHeroes(); prepIdle(); } catch (e) { S.failed = S.failed || 'warm: ' + String(e && e.message || e).slice(0, 120); }
-    }, 1500);
+    }, wait);
   }
   /** the frames stopped mid-run (OBS stops a hidden source's frames, its timers go on): a cut from the timer, so the
    * faces are never left hidden under the layer's still picture (fix round 2, minor 7; the v9-freeze lesson) */
@@ -473,7 +499,7 @@
     if (!D.running || now() - S.frameAt < STALL) return;
     S.stalls++; S.gen++; cutNow();
   }
-  if (!Boot.MANUAL) setInterval(() => { stallCheck(); if (!S.warm && S.a && S.a.on && oldDrawn(D.current)) warmSoon(); if (!S.scene && root.BABYLON) hookHeroes(); idleWork(); }, 1000);
+  if (!Boot.MANUAL) setInterval(() => { stallCheck(); if (!S.warm && S.a && S.a.on) { if (behindEmblem()) warmSoon(0); else if (oldDrawn(D.current)) warmSoon(); } if (!S.scene && root.BABYLON) hookHeroes(); idleWork(); }, 1000);
 
   Boot.cancelCast = lost => {
     const hit = key => lost.includes(String(key || '').split(':')[1]);

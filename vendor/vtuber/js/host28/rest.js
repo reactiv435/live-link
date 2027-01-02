@@ -26,11 +26,22 @@ function mouthShape(lm,w,h){
   const m={width:distance(61,291)/span,upper:distance(2,13)/span,thickness:(distance(0,13)+distance(14,17))/span};
   return validMouth(m)?m:null;
 }
+// The scan asks for a relaxed face looking ahead. A host who glanced aside in it left a one-sided look as
+// their rest, and that side was then lost to them for good. A small lean stays, more than .12 is a glance.
+// MediaPipe order without _neutral: in left, in right, out left, out right.
+function ahead(rest){
+  const [inL,inR,outL,outR]=[12,13,14,15];
+  for(const [a,b,c,d] of [[outL,inR,inL,outR],[inL,outR,outL,inR]]){
+    const one=(rest[a]+rest[b])/2,most=(rest[c]+rest[d])/2+.12;
+    if(one>most){rest[a]*=most/one;rest[b]*=most/one;}
+  }
+}
 function clean(cal){
   if(cal?.v!==1||!Array.isArray(cal.rest)||cal.rest.length!==52||
      !Array.isArray(cal.sigma)||cal.sigma.length!==52)return null;
   const rest=Array.from(cal.rest),sigma=Array.from(cal.sigma);
   if(!rest.every(v=>finite(v,0,1))||!sigma.every(v=>finite(v,.0029,.061)))return null;
+  ahead(rest);
   const mesh=metrics(cal.mesh)?Object.fromEntries(mm.map(k=>[k,round(cal.mesh[k])])):null;
   return {v:1,rest:rest.map(round),sigma:sigma.map(round),mesh,
     ...(validMouth(cal.oral)?{oral:Object.fromEntries(lips.map(k=>[k,round(cal.oral[k])]))}:null),

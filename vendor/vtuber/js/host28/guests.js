@@ -36,7 +36,7 @@
     }else if(mode!==handMode)reframe();
     handMode=mode;
     if(mode!=='flow'){flow=[];motion.clear();}
-    if(id)crowd()?.configure?.({shown:true,stage:true,host:id,mode,layout:a.mochiLayout,mood:a.mochiMood,pickup:a.mochiPickup,mirror,sounds:a.sounds!==false});
+    if(id)crowd()?.configure?.({shown:a.mochisOn!==false,off:a.mochisOn===false,stage:true,host:id,mode,layout:a.mochiLayout,mood:a.mochiMood,pickup:a.mochiPickup,mirror,sounds:a.sounds!==false});
   }
   // Classic portraits draw their mouths from a face atlas. Their fingertips
   // are the ends of articulated capsules, not part of the imported skeleton.

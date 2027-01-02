@@ -264,7 +264,7 @@
     // the site never finished it (LIVE Link gave up, or no answer 15 s past zero): the songs are not known to have moved (the
     // site may still finish it on its side, as LIVE Link's own line says), so the plate claims nothing about them
     if (kind === 'error' || kind === 'timeout') return n ? n + ' present: ' + (kind === 'error' ? 'songs not confirmed' : 'no answer from ReactivVibe') : 'Roll call could not finish';
-    if (!n) return 'Nobody checked in this time';
+    if (!n) return 'Thank you: see you at the next roll call';
     if (v.songs === false) return n + ' present: thank you for being here';
     if (!moved) return n + ' present: no waiting songs to move';
     if (moved < n) return n + ' present: ' + moved + (moved === 1 ? ' song' : ' songs') + ' moved up';   // walk-ins are present too, only linked viewers' songs move

@@ -110,7 +110,7 @@
       '<button type="button" data-care="'+key+'">'+icon(g)+'<span><b>'+label+'</b><small>'+detail+'</small></span>'+icon('arrow')+'</button>').join('')+'</section>';
     const routes={
       theme:'#rvColors details',timer:'#rvStreamTimer details',sign:'#rvEditSign',keys:'deck:keys',overlay:'deck:overlay',
-      gifts:'deck:gifts',profiles:'#rvFit',wardrobe:'#rvWardrobe',meter:'#rvHypeBar'
+      gifts:'deck:gifts',wardrobe:'#rvWardrobe',meter:'#rvHypeBar'
     };
     // Only the troubleshooting pane contains gesture instructions. Never emit
     // these into feedback or an audience window.
@@ -143,6 +143,7 @@
         '<header class="mx-next" role="status"><div class="mx-path" aria-hidden="true">'+
         ['camera','fit','screen'].map(k=>'<i>'+icon(k)+'</i>').join('')+'</div>'+
         '<div><h3 data-out="next"></h3><p data-out="hint"></p><small id="rdAutoRecordNote">Checking recording settings…</small></div>'+btn('next','arrow','','rd-primary')+'</header>'+
+        '<div class="mx-first"><div class="rd-tile" id="rdPeople"></div><div class="rd-tile" id="rdCameraSlot"></div><div class="rd-tile" id="rdMyShow"></div></div>'+
         '<div class="mx-engine">'+
           '<section class="rd-tile mx-cam"><h2>Camera input <small data-out="app"></small></h2>'+
             '<div class="mx-feed">'+icon('camera')+'<span><b data-out="source"></b><small data-out="feed"></small></span>'+
@@ -150,7 +151,6 @@
             '<div class="mx-controls">'+btn('calibrate','fit','Calibrate face &amp; hands')+btn('express','smile','Face check')+'</div>'+
           '</section><div class="mx-motion"></div>'+
         '</div>'+
-        '<div class="rd-tile" id="rdCameraSlot"></div>'+
         '<div class="rd-tile" id="rdVoiceSlot"></div>'+
         '<section class="mx-send rd-tile"><div>'+icon('screen')+'<h2>OBS output</h2><b data-out="obsLabel"></b></div>'+
           '<p data-out="obsNote"></p>'+btn('obs','screen','Connect OBS')+'</section>'+
@@ -173,6 +173,7 @@
       '<section data-care-page="settings" hidden aria-label="Show settings">'+
         '<div class="mx-settings">'+
           rack('On screen',[
+            ['myshow','layers','What is on my show','Simple, standard or full show'],
             ['theme','colors','Theme &amp; colors','Pick a theme and add your sign'],
             ['sign','sign','Show sign','Video, size and position'],
             ['overlay','layers','Live overlay','Connect and position the overlay'],
@@ -183,7 +184,7 @@
             ['venueMeter','fit','Music for venues','Waiting for show'],
             ['gifts','gift','Gifts &amp; greetings','Sounds, cannon and roll call'],
             ['wardrobe','smile','Avatar controls','Glasses, clothing and signature effects'],
-            ['profiles','arms','Hand profile','Select a saved calibration slot'],
+            ['people','arms','Who is hosting','Each person has their own face scan'],
             ['keys','keys','Keyboard shortcuts','Change your performance keys'],
             ['advanced','gear','All controls','Open the full Show board']
           ])+
@@ -219,6 +220,8 @@
     root.querySelector('.rd-book').appendChild(panel);
     w.RVCameraDesk?.mount($('rdCameraSlot'),v);
     w.RVVoiceDesk?.mount($('rdVoiceSlot'),v);
+    w.RVHostPeople?.mount($('rdPeople'),v,{ready:()=>readings().fresh,scan:()=>{if(!ui.calibrate())feedback?.('Close the rehearsal before calibration.');}});
+    w.RVMyShow?.mount($('rdMyShow'),v);
     const pages=all('[data-care-page]');
     let page='',problem='camera',decision=null,repair=null,waitUntil=0,lastFrame=-1;
     const original=id=>$(id)&&!$(id).hidden&&!$(id).disabled;
@@ -257,6 +260,7 @@
       const phone=fresh&&p?.live,face=fresh&&s?.faceFound;
       const legs=!!(fresh&&b?.active&&b?.host===v.settings.character&&b.confidence>0);
       const heat=phone&&!p.stale&&(p.thermal>=3||p.heatLevel>0);
+      const group=!!reading?.group;
       const calibrated=(w.RVHostCheck?.pulse?.()||'').includes('&fitted=1');
       const count=reading?reading.hands:ready&&Number.isInteger(ack.trackedHands)?ack.trackedHands:0;
       // Recheck the visible window when rendering advice. It can change
@@ -269,7 +273,7 @@
       const source=phone?b?.paired?'Phone + PC':'Phone':fresh?s?.source==='obs'?'OBS':'Desktop':'Offline';
       const lean=t?.settings?.naturalBody;
       const waitingFace=!!(mask&&ready&&face&&reading&&!reading.face);
-      return {link:st.relay,faceCam:!!(mask&&v.settings.camMode),fresh,live,ready,native,phone,mode,face,waitingFace,calibrated,legs,heat,count,obs,name,source,fps,p,b,s,ack,srv,lean};
+      return {link:st.relay,group,faceCam:!!(mask&&v.settings.camMode&&!group),fresh,live,ready,native,phone,mode,face,waitingFace,calibrated,legs,heat,count,obs,name,source,fps,p,b,s,ack,srv,lean};
     }
     function faceDelay(s){
       return [s.faceCam?'Face Cam is waiting for tracking':'Mask is waiting for tracking',
@@ -286,8 +290,14 @@
       b.title=b.disabled?'Waiting for the tracker':'Steadier hands when you lean on phone tracking, with a relaxed arm rest for both 3D hosts.';
     }
     function next(s){
+      if(s.group){
+        if(!s.fresh)return ['Choose your camera','Group camera shows everybody in one picture. Pick a camera of this PC below, or connect your phone with RV Tracker.','mirror','Camera check'];
+        if(!s.live)return ['Start your portrait','Your group camera is ready. Nobody is scanned. Look at the picture here before sending it to OBS.','resume','Start portrait'];
+        if(!s.ready)return ['Waiting for your camera picture','Keep the private picture open. Check your camera if it stays blank.','repair','Troubleshoot'];
+        return ['Your group camera is ready',s.obs?'The OBS scene is linked. Start Virtual Camera in OBS when you’re ready.':'Everybody in the camera is on the show. Connect OBS below when you want the scene.','perform','Performance'];
+      }
       if(!s.fresh&&usb.paused())return [...pausedHelp,usb.busy()?'Checking…':'Reconnect phone'];
-      if(!s.fresh)return ['Choose your camera','Pick a camera of this PC below, connect RV Tracker by USB, or use the camera in OBS.','mirror','Camera check'];
+      if(!s.fresh)return ['Choose your camera','Pick a camera of this PC below, connect RV Tracker by USB, or use the camera in OBS.','ownCamera','Choose camera'];
       if(s.heat&&(!s.native||s.mode==='seated'||s.mode==='off'))return ['Phone heat guard is on','Check the phone temperature and input rates before continuing.','repair','Troubleshoot'];
       if(s.heat)return ['Phone heat guard is on','Choose Seated to stop using phone video for leg tracking while reviewing.','position','See tracking'];
       if(!s.face&&!(s.calibrated&&s.legs))return ['Bring your face into view','Move in close and check that your image is upright before calibration.','mirror','Check framing'];
@@ -308,7 +318,7 @@
       out('next',nextFix[0]);out('hint',nextFix[1]);content(button('next').querySelector('span'),nextFix[3]);
       q('.mx-next').dataset.ready=String(decision==='perform');
       const path=[fresh,ready,obs];all('.mx-path i').forEach((n,i)=>n.dataset.lit=String(!!path[i]));
-      out('app',phone?'RV Tracker'+(p.app?' '+p.app:''):fresh?'Desktop':'Waiting');
+      if(s.group)out('app',!fresh?'Waiting':phone?'RV Tracker':'Group camera');else out('app',phone?'RV Tracker'+(p.app?' '+p.app:''):fresh?'Desktop':'Waiting');
       out('source',name);
       const metrics=phone&&!p.stale?[Number.isFinite(p.battery)?p.battery+'%':null,
         Number.isFinite(p.batteryC)?Math.round(p.batteryC)+' °C':null]:[];
@@ -322,6 +332,10 @@
       content(button('calibrate').querySelector('span'),s.native&&!['off','seated'].includes(s.mode)?'Calibrate face, hands & legs':'Calibrate face & hands');
       out('direction',v.settings.mirror?'Your right moves right':'Your right moves left');
       out('how','Keep your face centered and show both palms. Use Swap sides to reverse the view.');
+      const scan=button('calibrate');scan.disabled=s.group;
+      if(s.group){scan.dataset.why='Group camera scans nobody, so there is nothing to calibrate.';
+        out('direction','Nobody is scanned');out('how','Everybody in the camera picture is on the show. Mirror, Zoom and Turn picture are under Your camera.');}
+      else delete scan.dataset.why;
       paintLean(s);
       const poseOff=button('bodyOff');
       if(poseOff){
@@ -428,6 +442,8 @@
       return [who,advice,'mirror',!s.calibrated?'calibrate':'perform'];
     }
     function advice(s){
+      if(s.group&&['magic','face','arms','legs'].includes(problem))
+        return ['Group camera does not scan anyone','Faces, hands and legs are not read, so no effect can start by accident. Choose Face Cam, a host or a mask when one person wants effects.','mirror','perform'];
       if(problem==='sound'){
         const key=$('rdSoundOn');
         if(!key)return ['Sound controls unavailable','Open Performance and check the mixer.','perform'];
@@ -560,10 +576,13 @@
     function lamps(){
       const lib=w.RVCalibScan,dest=$('rdLegs');
       if(!lib||!dest)return null;
-      const a=v.settings,native=!a.mask&&({cat07:'07',hatter15:'15'})[a.character]||'';
       const cell=dest.parentElement;
-      const lamp=lib.legsLamp({on:!!v.live.on,native,fullBody:!!native&&a['fullBody'+native]===true,
-        posture:native?ui.posture(native):'',base:{signal:cell.dataset.signal||'',text:dest.textContent}});
+      // live-desk.js asks this with its own reading, so the words are written once instead of twice.
+      if(!cell.__lamp)cell.__lamp=base=>{
+        const a=v.settings,native=!a.mask&&({cat07:'07',hatter15:'15'})[a.character]||'';
+        return lib.legsLamp({on:!!v.live.on,native,fullBody:!!native&&a['fullBody'+native]===true,posture:native?ui.posture(native):'',base});
+      };
+      const lamp=cell.__lamp(cell.__base||{signal:cell.dataset.signal||'',text:dest.textContent});
       content(dest,lamp.text);
       if(cell.dataset.signal!==lamp.signal)cell.dataset.signal=lamp.signal;
       if(cell.title!==lamp.title)cell.title=lamp.title;
@@ -625,7 +644,8 @@
         }
         note('sign',$('rvSignName')?.textContent||'Video, size and position');
         note('wardrobe',s.native?'Glasses, clothing and signature effects':'Choose Melanie or Scientist first');
-        note('profiles','Profile '+(ui.hostSlot?.()||1)+' · Choose a saved calibration');
+        note('people',(ui.hostName?.()||'Host 1')+' is hosting · Each person has their own face scan');
+        if(w.RVMyShow)note('myshow',({simple:'Simple show',standard:'Standard show',full:'Full show'})[w.RVMyShow.now()]||'Your own mix');
         note('theme',($('rvColors')?.querySelector('[data-face]')?.textContent||'Pick a theme')+' · Theme and show sign');
         const timer=$('rvStreamTimer')?.querySelector('[data-digit]')?.textContent;
         note('timer',timer?timer+' · Countdown and finish sound':'Countdown, placement and finish sound');
@@ -673,7 +693,8 @@
         if(top&&!top.disabled)top.click();
         else if(!w.RVHostCheck?.openMirror?.())tell('Camera check is unavailable. Finish the current calibration first.');
       }else if(a==='calibrate'){
-        if(!ui.calibrate())tell('Close the rehearsal before calibration.');
+        if(v.settings.mask&&v.settings.camMode&&v.settings.groupCam)tell('Group camera scans nobody, so there is nothing to calibrate.');
+        else if(!ui.calibrate())tell('Close the rehearsal before calibration.');
       }else if(a==='express'){
         if(readings().native)expression.start();
         else if(!v.settings.mask){
@@ -682,7 +703,7 @@
           root.querySelector('[data-bank=look]')?.click();
         }else tell('Face check compares you with a 3D host. Choose Melanie or Scientist first.');
       }
-      else if(a==='resume')v.setOn(true);
+      else if(a==='resume'){if(window.RVDeskHold?.noCamera?.(v))root.querySelector('nav button[data-do="setup"]')?.click();else v.setOn(true);}
       else if(a==='bodyOff'){
         if(readings().mode!=='off'&&original('rvFullBody'))$('rvFullBody').click();
         else tell(readings().mode==='off'?'Body tracking is already off.':'Body tracking cannot be changed yet. Wait for your host to appear.');
@@ -699,6 +720,11 @@
         if(stop&&!stop.disabled)stop.click();else tell('No dance is running.');
       }
       else if(a==='microphone')$('rdVoiceSlot')?.scrollIntoView({block:'center'});
+      else if(a==='ownCamera'||a==='people'||a==='myshow'){
+        root.querySelector('nav [data-do=setup]')?.click();
+        const box=$(a==='people'?'rdPeople':a==='myshow'?'rdMyShow':'rdCameraSlot'),key=()=>a==='people'?box?.querySelector('[aria-pressed=true]'):a==='myshow'?box?.querySelector('[aria-pressed=true]')||box?.querySelector('button'):box?.querySelector('#rdCamUse:not([hidden])')||box?.querySelector('#rdCamList');
+        requestAnimationFrame(()=>{if(!box)return;box.scrollIntoView({block:'nearest'});key()?.focus({preventScroll:true});box.classList.add('rd-found');setTimeout(()=>box.classList.remove('rd-found'),4000);});
+      }
       else if(a==='position'){
         root.querySelector('nav [data-do=setup]')?.click();
         requestAnimationFrame(()=>{rig?.scrollIntoView({block:'center'});rig?.querySelector('#rdPostures button[aria-pressed=true]')?.focus({preventScroll:true});});

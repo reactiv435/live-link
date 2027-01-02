@@ -63,6 +63,10 @@ for (const [url,bytes,sha] of skins) {
   (CAST[id] ||= {})[file] = [bytes,sha];
   routes.set('/'+url, { id, part:file, file, type, model:!file.startsWith('style-') });
 }
+// 3.1.2: the four host masks also come with the app, beside this folder and never inside it (the web server
+// serves this folder). Having the files gives nobody a look: the website's permission is still checked first.
+const BUNDLED = path.join(__dirname,'..','host-masks');
+const IN_APP = new Set(['conjure','toxiccat','neoncat','hatter']);
 const identity = st => [st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join(':');
 
 // Verify each complete look once per process. Every subsequent read opens and checks
@@ -115,23 +119,34 @@ function castPack(options, cache) {
     const ttlMs = permit && Object.values(files).some(Boolean) ? access.ttl() : 0;
     return { t:'cast-session', generation:permit ? serial : 0, files, ttlMs };
   }
-  async function verify(id) {
+  async function complete(id, folder) {
     const pair = {};
+    for (const [url, route] of routes) {
+      if (route.id !== id) continue;
+      if (!granted(id)) return null;
+      const [bytes,digest] = CAST[id][route.part];
+      const file = folder ? path.join(folder,route.file) : path.join(root,url.slice(1));
+      const asset = pair[route.part] = { file, bytes, digest };
+      await (await open(asset)).close();
+    }
+    return granted(id) ? pair : null;
+  }
+  async function verify(id) {
+    const own = source ? '' : path.join(root,id);
     try {
-      for (const [url, route] of routes) {
-        if (route.id !== id) continue;
-        if (!granted(id)) return;
-        const [bytes,digest] = CAST[id][route.part];
-        const file = source ? path.join(root,url.slice(1)) : path.join(root,id,route.file);
-        const asset = pair[route.part] = { file, bytes, digest };
-        await (await open(asset)).close();
+      let pair;
+      try { pair = await complete(id,own); }
+      catch (e) {
+        // no pack on this PC, or only part of one: the app's own copy
+        if (source || !IN_APP.has(id)) throw e;
+        pair = await complete(id,path.join(BUNDLED,id));
       }
-      if (!granted(id)) return;
+      if (!pair) return;
       ready.set(id,pair);
       changed();
     } catch (e) {
       failed.add(id);
-      if (e.code !== 'ENOENT' || Object.keys(pair).length > 1 || fs.existsSync(path.join(root,id))) warn(id);
+      if (e.code !== 'ENOENT' || fs.existsSync(path.join(root,id))) warn(id);
     }
   }
   // A page can arrive before the lease. Only verify granted files, and

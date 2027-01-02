@@ -7,7 +7,11 @@ const {createHash}=require('node:crypto');
 const {ShowNames,SAFE_NAMES,NAME_LOOKUP,ARTIST,FAN,HOST,rude}=require('./show-names');
 const EVERY=3000, AGE=120000, LIMIT=30, MAX_SEEN=500, WIRE=2048;
 const BOOST_CARDS=true;             // false = boosts and tips are thrown away again, as before
-const BOOST_AGE=600000;             // a boost, and what the host gave an artist, may wait this long for its turn. Still only read in its first two minutes
+const BOOST_AGE=600000;             // a boost, and what the host gave an artist, may wait this long for its turn. A boost is still only read in its first two minutes
+const AFTER_SILENCE=true;           // false = after a silence of the website only its last two minutes are read, as before
+const SILENCE=8000;                 // the list is read every three seconds. Without an answer for this long the website was silent
+const OVERLAP=15000;                // read once more from a little before the last answer: a row can be written a moment late
+const verdict=m=>m.kind==='pass'||m.kind==='award';   // a grade of the host. The newest one for a song counts
 const given=m=>['badge','award','pass','gold'].includes(m.kind),patience=m=>m.kind==='boost'||given(m)?BOOST_AGE:AGE;
 const ONE_PRESS=10000;              // the Golden Buzzer writes a badge event too: inside ten seconds they are one press
 const KEEP_ON_DROP=true;            // false = a TikTok drop empties the waiting cards and the list of shown ones, as before
@@ -129,6 +133,8 @@ class ShowMoments{
     this.room=null;this.left=null;this.source=false;this.busy=null;this.after=null;
     this.seen=new Set();this.queue=[];this.next=0;this.failures=0;
     this.boosts=[];this.golds=[];
+    this.answered=null;               // when the website last gave its whole list (our own clock)
+    this.graded=new Map();            // song -> the newest verdict card that the picture took
     this.heard=false;                 // the website has answered with its list of cards since the last change
   }
   // The session object is minted by syncViewerSession. Its identity
@@ -151,7 +157,7 @@ class ShowMoments{
       this.room=room;this.left=null;this.next=this.failures=0;
       this.queue=this.queue.filter(x=>f.now()-x.item.at<(given(x.item)?BOOST_AGE:AGE));
     }else if(room!==this.room){
-      this.reset();this.room=room;this.start=f.mono();
+      this.reset();this.room=room;this.start=this.answered=f.mono();
     }
     return !!(room&&this.source&&f.awaiting==='ready');
   }
@@ -175,7 +181,10 @@ class ShowMoments{
     this.next=f.mono()+EVERY;
     // The site can correct our wall-clock offset after a host pairs.
     // Reconstruct the boundary using elapsed time in this exact session.
-    const since=begin-Math.min(AGE,Math.max(0,Math.floor(f.mono()-this.start)));
+    // Behind a silence of the website the list is read from its last answer on: what the host gave as the silence began
+    // is still news. Never from before this LIVE, and never longer ago than such a card may wait.
+    const asked=f.mono(),gap=AFTER_SILENCE?Math.min(BOOST_AGE,asked-this.answered+OVERLAP):0;
+    const since=begin-Math.min(Math.max(AGE,gap),Math.max(0,Math.floor(asked-this.start)));
     const boundary=this.after&&this.after.at>since?this.after:null;
     try{
       const cursor=boundary?'&or=(created_at.gt.'+encodeURIComponent(boundary.date)+
@@ -192,13 +201,20 @@ class ShowMoments{
       for(const row of rows){
         if(!record(row)||row.host_id!==owner||row.consumed!==false)continue;
         const id=keyOf(row.id),at=when(row.created_at);
-        if(!id||!(at>since&&at<=begin&&at>now-AGE&&at<=now))continue;
+        if(!id||!(at>since&&at<=begin&&at>now-BOOST_AGE&&at<=now))continue;
         last={at,date:row.created_at,id};
         const ask={},item=project(row,owner,id,Math.trunc(at-offset),this.tools,ask);
-        if(!item||this.seen.has(item.id))continue;
+        if(!item||now-at>=AGE&&!given(item))continue;             // only what the host gave is worth more than two minutes
+        if(this.seen.has(item.id)){
+          // The same report card, saved again before the picture had it: the newest grades count.
+          const old=x=>verdict(item)&&x.item.id===item.id&&x.item.at<item.at;
+          if(!this.queue.some(old)&&!fresh.some(old))continue;
+          this.queue=this.queue.filter(x=>!old(x));
+          const i=fresh.findIndex(old);if(i>=0)fresh.splice(i,1);
+        }
         this.seen.add(item.id);
         if(this.seen.size>MAX_SEEN)this.seen.delete(this.seen.values().next().value);
-        fresh.push({item,ask,submission:ask.song,until:f.mono()+patience(item)-(now-at)});
+        fresh.push({item,ask,late:AFTER_SILENCE&&asked-this.answered>=SILENCE,submission:ask.song,until:f.mono()+patience(item)-(now-at)});
       }
       this.failures=0;
       const ready=SAFE_NAMES&&fresh.length?await this.name(fresh,owner):fresh;
@@ -210,6 +226,7 @@ class ShowMoments{
       // Unconsumed records stay in the website queue. Seek past a full
       // page, including ties, without writing to it or using a moving offset.
       if(rows.length===LIMIT&&last)this.after=last;
+      if(rows.length<LIMIT)this.answered=asked;
       for(const x of ready)this.take(x);
       if(this.queue.length)f._emit(false);
     }catch(e){
@@ -260,6 +277,14 @@ class ShowMoments{
     const same=b=>near(b,ONE_PRESS)&&(b.ask.made===ask.made||b.item.title&&b.item.title===m.title||!b.ask.raw||!ask.raw||b.ask.raw===ask.raw);
     if(m.kind==='badge'&&this.golds.some(same))return;
     if(m.kind==='gold'){this.golds=[x];this.queue=this.queue.filter(b=>b.item.kind!=='badge'||!same(b));}
+    // The host changed the verdict while the website was silent: only the newest plays. Without a silence both do, as each
+    // is said in its time. The song's own number decides, never its title. A card that the picture has is named to it.
+    if(x.late&&verdict(m)&&ask.song){
+      const old=b=>verdict(b.item)&&b.ask.song===ask.song;
+      if(this.queue.some(b=>old(b)&&b.item.at>m.at))return;
+      this.queue=this.queue.filter(b=>!old(b));
+      const was=this.graded.get(ask.song);if(was&&was!==m.id)m.instead=was;
+    }
     if(this.queue.length>=MAX_SEEN)this.queue.shift();
     this.queue.push(x);
   }
@@ -333,7 +358,11 @@ class ShowMoments{
   accepted(items){
     if(!Array.isArray(items))return;
     for(const x of items)if(this.queue[0]?.item.id===x.id){
-      const {submission}=this.queue.shift();
+      const {submission,item}=this.queue.shift();
+      if(submission&&verdict(item)){
+        this.graded.delete(submission);this.graded.set(submission,item.id);
+        if(this.graded.size>MAX_SEEN)this.graded.delete(this.graded.keys().next().value);
+      }
       // The recorder keeps a song's verdict cards in its clip. The song stays inside this app.
       if(submission&&['pass','award','gold','badge'].includes(x.kind))try{this.feed.onCard?.({kind:x.kind,song:submission});}catch{}
       this.last={kind:x.kind==='placed'&&x.media==='film'?'film':x.kind,at:Math.trunc(this.feed.now()),owner:this.feed.owner};

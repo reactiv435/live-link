@@ -132,22 +132,40 @@
     if (r.ok) { S.fired++; kick(); }
     return r.ok;
   }
-  /** what the board shows of this page: the idle face on air, the beat that runs. Sent when it changes (and once a second while the idle face is on) */
+  /** what the board shows of this page: the idle face on air, the beat that runs. Sent when it changes (and once a second while the idle face is on or the Outro runs: a desk opened again in the black must learn of it) */
   function ackMaybe(t) {
     if (!Boot || typeof Boot.send !== 'function') return;
     const st = dir.status(), id = idle.status(now()), key = [st.main, st.held ? 1 : 0, st.world, id.idle ? 1 : 0].join('|');
-    if (key === S.ackKey && !(id.idle && t - S.ackAt > 1)) return;
+    if (key === S.ackKey && !((id.idle || st.main === 'outro') && t - S.ackAt > 1)) return;
     S.ackKey = key; S.ackAt = t;
     try { Boot.send({ t: Seq.ACK, main: st.main, held: st.held, world: st.world, idle: id.idle, lost: id.lost, at: Date.now() }); } catch (e) { /* the next one */ }
   }
 
   // ---------------------------------------------------------------- the page's messages (after the Mask's page: it still gets each one first)
+  // Dec 30: the outro's black used to stay over every mask and world picked after it (only Esc took it away), so the show looked
+  // broken until a restart. The shuffle changes looks inside the Mask's page. A world that changed by itself says so (autoLook) and ends nothing.
+  const LOOK = ['on', 'mask', 'maskStyle', 'maskBg', 'character', 'bg', 'hostWorld', 'hostViz', 'hostVisual', 'camMode'];
+  const WHO = ['on', 'mask', 'maskStyle', 'character', 'camMode'];
+  let lookKey = null, whoKey = null;
+  function hostLook(m) {
+    const at = (list) => JSON.stringify(list.map((k) => (m[k] === undefined ? null : m[k])));
+    const key = at(LOOK), who = at(WHO), own = m.autoLook === true ? who !== whoKey : key !== lookKey;      // another mask or host is always their own pick
+    if (lookKey !== null && own) {
+      if (dir.lift()) kick();
+      // and out of Transform, which hides the mask behind his camera (js/v9-show-page.js)
+      const P = root.VTShowPage; if (m.mask && P && typeof P.pick === 'function') P.pick(m.maskStyle || 'classic');
+    }
+    lookKey = key; whoKey = who;
+  }
   if (Boot) {
     const prev = Boot.onAny;
     Boot.onAny = (m) => {
       if (prev) prev(m);
       if (!m || typeof m !== 'object') return;
-      if (m.t === Seq.MSG) { try { cmd(m); } catch (e) { S.errors++; } }
+      if (m.t === 'avatar') { try { hostLook(m); } catch (e) { S.errors++; } }
+      // Opening starts a new show: the last one's Outro is over. Its card only covers the black, which came back after the countdown.
+      else if (m.t === 'show-cmd' && m.do === 'countdown') { if (dir.status().main === 'outro') { dir.clear(); kick(); } }
+      else if (m.t === Seq.MSG) { try { cmd(m); } catch (e) { S.errors++; } }
       else if (m.t === 'mask-audio' && Array.isArray(m.f) && m.f.length >= 8) {
         const t = now() / 1000, f = { bass: m.f[0], mid: m.f[1], high: m.f[2], beat: m.f[3], kick: m.f[4], hit: m.f[5], level: m.f[6], bright: m.f[7] };
         S.audioAt = t;

@@ -236,3 +236,7 @@ html body #rvFitGuide .fitSteps li[data-state=current] i{background:#d8193a}
 #rvPre #rvPreStart{min-width:236px}
 #rvPre #rvOwnFilm{transition:opacity .25s}
 #rvPre #rvOwnFilm[data-held=true]{opacity:.55}
+#rvPre #rvPreWho{display:flex;align-items:center;gap:12px;margin:18px 0 0;color:#e8e0dc;font:600 14px "Segoe UI",sans-serif;text-transform:none;letter-spacing:0}
+#rvPre #rvPreWho span{white-space:nowrap}
+#rvPre #rvPreWho[hidden]{display:none}
+#rvPre #rvPreWho select{min-width:150px;height:38px;padding:0 10px;font:600 14px "Segoe UI",sans-serif;color:#fff;background:#191617;border:1px solid #665456;border-radius:6px}

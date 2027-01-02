@@ -11,7 +11,7 @@
   const warm='#fff6ef',gold='#ffcc7c',silver='#e7ddd6',red='#ff3249';
   const clamp=t=>Math.min(1,Math.max(0,t)),ease=t=>1-Math.pow(1-clamp(t),3);
   let on=false,opening=false,fight='',card=null,n=0,items=[],roster=[],timer=0,frame=0,turn=0,started=-10000;
-  let faceCam=false,hostOn=false,hostTimer=0;      // FIX-F: a 3D / classic host's boss fight (js/host28/host-boss.js) feeds status() too
+  let faceCam=false,groupCam=false,hostOn=false,hostTimer=0;      // FIX-F: a 3D / classic host's boss fight (js/host28/host-boss.js) feeds status() too
   const visible=()=>on;
   let hudBusy=false,hudRankOnly=false,sign=null,overlay=null,requestedSign=null,guideY=R.LIVE.top,cannon='';
   // WATCH PARTY (Dec 25): the host stands small in the corner and a playing film owns the top of the picture. Every card, bar and
@@ -280,8 +280,10 @@
     if(!visible()||reserve()||card?.step==='review'||root.RVTimerStage?.active?.()||
        root.RVReviewMoments?.pending?.()||root.document?.hidden)return null;
     const fresh=h=>h&&performance.now()-h.at<450;
-    if(!head&&faceCam&&(!fresh(latestFace)||!root.RVRealCamera?.tracking?.()))return null;
+    if(!head&&faceCam&&!groupCam&&(!fresh(latestFace)||!root.RVRealCamera?.tracking?.()))return null;
     const bottom=Math.min(788,ceiling)-height,avoid=head?[head]:[];
+    // GROUP CAMERA: no face is known, so the words keep off the framed picture, or off the upper half of a full one.
+    if(!head&&groupCam){const p=root.RVCameraView?.status?.()?.panel;avoid.push(p?[p.y*1280/p.H-8,(p.y+p.h)*1280/p.H+8]:[190,620]);}
     if(!head)for(const h of [fresh(latestFace)&&latestFace,fresh(aim)?aim:currentFocus()]){
       if(h&&h.x+h.faceW>32&&h.x-h.faceW<624)avoid.push([
         performer==='hatter15'?0:h.eye-.52*h.faceH-10,h.eye+.84*h.faceH+10]);
@@ -611,6 +613,10 @@
       }catch{root.RVReviewMoments.disconnect()}
       finally{g.restore()}
     }
+    // The flames of the hype level lie under every card and every name.
+    const hypeOff=headline||textBusy()||card?.step==='review';
+    let flaming=false;
+    if(root.RVSongHype){g.save();try{flaming=root.RVSongHype.flames(g,{blocked:hypeOff})}catch{/* the names go on without them */}finally{g.restore()}}
     const run=!headline&&!opening&&showCard(card,age);
     const y=textTop;
     // Boss and opening graphics own their own copy. Never relocate the host
@@ -636,7 +642,7 @@
       try{
         // Reserve the requested spot through temporary fades so the always-on
         // bar and a finishing timer can move aside before the sign comes back.
-        livePanel=root.RVSongHype.project(g,{head:focus,film,sign:slots(requestedSign,overlay)[0],overlay:slots(requestedSign,overlay)[1],blocked:headline||textBusy()||card?.step==='review',
+        livePanel=root.RVSongHype.project(g,{head:focus,film,sign:slots(requestedSign,overlay)[0],overlay:slots(requestedSign,overlay)[1],blocked:hypeOff,
           onlyHype:!headline&&hudRankOnly&&!opening&&!fight&&!cardUp&&card?.step!=='review',
           occupied:!!(items.length||activeShow||heart),
           copy:copyHeight&&y!==null?{x:44,y:textTop,w:573,h:artistSlot?.sz||copyHeight}:linkCard});
@@ -656,7 +662,7 @@
     const raining=golden?.front(g,liveHead||focus,shower);
     drawHint(now);
     if(drawShots(now)||hint)queue();
-    if(raining||spellFrame||headline||celebration||livePanel||run||activeShow||items.length||heart)queue();
+    if(raining||spellFrame||headline||celebration||livePanel||flaming||run||activeShow||items.length||heart)queue();
     else if(card?.step==='reveal'&&card.line&&age<5300)timer=setTimeout(queue,Math.max(1,5301-age));
   }
   function size(){
@@ -680,7 +686,16 @@
   }
   let mode='',gainStart=1,gainTarget=1,fadeAt=0;
   const gain=()=>gainStart+(gainTarget-gainStart)*ease((performance.now()-fadeAt)/1100);
+  let joinPlates=true;
+  // LIGHTER EFFECTS for every host: the button, or a computer that stays behind by itself (js/mochi/crowd-saver.js). The song cards
+  // (review-moments.js) and the shower read RVEase.step(); resting Mochis are drawn less often.
+  let lightFx=false;
+  root.RVEase={step:()=>lightFx||root.RVCrowdSaver?.status?.().wait>=2?1:0};
+  function lighter(m){lightFx=m?.lightFx===true;if(root.RVCrowdSaver)root.RVCrowdSaver.light=lightFx;}
+  // LIGHTER EFFECTS end
   function avatar(m){
+    lighter(m);
+    if(joinPlates!==(m?.mochisOn!==false)){joinPlates=!joinPlates;root.RVMochiJoined?.setOn?.(joinPlates);}      // Mochis off: no "joined" plates either
     const oldTheme=root.RVColours?.panels();
     root.RVColours?.stage(m);
     root.RVSpellStage?.configure?.(m);
@@ -700,7 +715,7 @@
     const changed=next!==on||mode!==nextMode||JSON.stringify(r)!==JSON.stringify(card);
     if(mode!==nextMode){aim=latestFace=artistSlot=null;hudBusy=hudRankOnly=false;}
     mode=nextMode;
-    on=next;card=r;faceCam=!!(next&&m.mask&&m.camMode);
+    on=next;card=r;faceCam=!!(next&&m.mask&&m.camMode);groupCam=faceCam&&m.groupCam===true;
     enabledSound=(m?.mask?m.maskSounds:m?.sounds)!==false;
     // Timer sound has its own switch, independent of gift sounds.
     root.RVTimerStage?.set(m);

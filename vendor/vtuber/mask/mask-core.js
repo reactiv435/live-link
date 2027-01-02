@@ -333,9 +333,79 @@
     return out;
   }
 
+  /**
+   * Where the irises stand when this person looks straight ahead. Looking straight ahead is even: what one iris has to the
+   * left the other has to the right. A scan in which both stand to the SAME side was taken while looking at something else
+   * (the desk, the phone beside it); kept as it was, the mask looks the other way for the whole show. So the shared part is
+   * held near the middle, and only the person's own, even part is used as it is. Scans saved long ago are read this way too.
+   */
+  function straight(gaze) {
+    const g = gaze || [[0, 0.075], [0, 0.075]], x = clamp((g[0][0] + g[1][0]) / 2, -0.03, 0.03), d = clamp((g[0][0] - g[1][0]) / 2, -0.08, 0.08);
+    const y = clamp((g[0][1] + g[1][1]) / 2, 0.04, 0.115), e = clamp((g[0][1] - g[1][1]) / 2, -0.03, 0.03);
+    return [[x + d, y + e], [x - d, y - e]];
+  }
+  /**
+   * When a lid is shut, in the finder's blink score, for THIS person: heavy lids rest at .3 to .5 and would be drawn half
+   * shut; behind glasses or in poor light a full blink may only reach .5 and would never close. The usual face keeps .38 to
+   * .72. Only short closings count as a blink: a laugh or a squint is long.
+   */
+  function lidSense() {
+    let base = -1, end = 0.72, peak = 0, since = 0, last = 0; const tops = [];
+    return (b, t) => {
+      const dt = last ? clamp((t - last) / 1000, 0, 0.2) : 0; last = t;
+      if (base < 0) base = Math.min(b, 0.5);
+      else if (b < base + 0.12) base += (b - base) * (1 - Math.exp(-dt / (b < base ? 0.8 : 5)));
+      else if (b < 0.6) base += (b - base) * (1 - Math.exp(-dt / 40));
+      if (b > base + 0.22) { if (!peak) since = t; peak = Math.max(peak, b); }
+      else if (peak && b < base + 0.15) {
+        if (t - since < 500) { tops.push(peak); if (tops.length > 5) tops.shift(); if (tops.length > 2) end = clamp(tops.slice().sort((x, y) => x - y)[tops.length >> 1] * 0.94, 0.36, 0.72); }
+        peak = 0;
+      }
+      const from = Math.max(base + 0.12, end * 0.53);
+      return sstep(from, Math.max(end, from + 0.1), b);
+    };
+  }
+
+  /**
+   * This person's resting face, found while the show runs: for a host who skipped the scan (the first picture used to stay
+   * the resting face all show, mid-word or not), and for a saved scan that is of somebody else (a second host on this PC).
+   * Only calm pictures count: lips together, no smile, eyes open, head near straight and still. Two seconds of them do.
+   * add(...) -> a resting face to take over (core.adopt), or null. A saved scan of the same person is never replaced.
+   */
+  const SHAPE = [234, 454, 172, 397, 10, 152, 33, 263, 133, 362, 1, 61, 291, 132, 361];
+  function finder({ names, saved = null } = {}) {
+    const ix = (n) => names.indexOf(n), one = ['jawOpen', 'mouthPucker', 'mouthFunnel', 'browInnerUp'].map(ix), two = [['mouthSmileLeft', 'mouthSmileRight'], ['eyeBlinkLeft', 'eyeBlinkRight']].map((p) => p.map(ix));
+    let pool = [], took = 0, at = -1e9, wait = -1e9, was = null;
+    return {
+      add(lm, bs, mat, size, t, now) {
+        if (took > (saved ? 0 : 1) || !lm || !bs || !mat || t - at < 95) return null;
+        const v = (i) => (i < 0 ? 0 : bs[i] || 0), yaw = Math.atan2(mat[8], mat[10]), pitch = Math.asin(clamp(-mat[9], -1, 1));
+        const nose = [lm[3] * size.width, lm[4] * size.height], wide = Math.hypot((lm[99] - lm[789]) * size.width, (lm[100] - lm[790]) * size.height) || 1;
+        const still = was && Math.hypot(nose[0] - was[0], nose[1] - was[1]) < wide * 0.06; was = nose; at = t;
+        const lips = Math.hypot((lm[39] - lm[42]) * size.width, (lm[40] - lm[43]) * size.height) / wide;
+        if (!still || v(one[0]) > 0.12 || v(one[1]) > 0.5 || v(one[2]) > 0.3 || v(one[3]) > 0.5 || lips > 0.07 || two[0].some((i) => v(i) > 0.25) || two[1].some((i) => v(i) > 0.55) || Math.abs(yaw) > 0.42 || Math.abs(pitch) > 0.42) return null;
+        if (t < wait) return null;
+        // one picture straightened at a time (about a millisecond), so that taking the average never holds up the show
+        const own = calibrate([{ lm, bs, mat }], names, size); own.busy = Math.abs(yaw) * 3 + Math.abs(pitch) * 2; for (const i of one.concat(two[0], two[1])) own.busy += v(i);
+        pool.push(own);
+        if (pool.length < (took ? 60 : 20)) return null;
+        const calm = pool.slice().sort((x, y) => x.busy - y.busy).slice(0, pool.length >> 1), n = { v: 1, lm: new Array(NL * 3).fill(0), frames: calm.length };
+        for (const f of calm) for (let i = 0; i < NL * 3; i++) n.lm[i] += f.lm[i] / calm.length;
+        const mid = (k, j) => { const g = pool.map((f) => f.gaze[k][j]).sort((x, y) => x - y); return g[g.length >> 1]; };
+        n.gaze = [0, 1].map((k) => [mid(k, 0), mid(k, 1)]);                  // where they mostly look, not where one picture looked
+        if (saved) {
+          let e = 0; for (const i of SHAPE) e += (n.lm[i * 3] - now[i * 3]) ** 2 + (n.lm[i * 3 + 1] - now[i * 3 + 1]) ** 2;
+          if (Math.sqrt(e / SHAPE.length) < 0.09) { pool = []; wait = t + 6000; return null; }                 // the same person: look again later
+        }
+        took++; pool = [];
+        return n;
+      },
+    };
+  }
+
   // ---------------------------------------------------------------- per frame
   function create({ neutral, boost = 1, bsNames = null, restR = null } = {}) {
-    const M = buildMesh();
+    const M = { ...buildMesh() };      // (the net is made once for the page; what hangs on THIS face, its resting shape and which way round it is, stays with it)
     const N = Float64Array.from(neutral.lm);
     const coarse = new Float32Array(M.nCoarse * 3);
     // the neutral mask, smooth: the "rest" coordinates the looks paint their patterns in
@@ -343,15 +413,15 @@
     rim(M, coarse);
     const rest = new Float32Array(M.nFine * 3), restN = new Float32Array(M.nFine * 3);
     applyVec(M, coarse, rest); normals(M, rest, restN);
-    // triangles must face outward (toward the camera on the front of the face): flip the list once if they do not
+    // triangles must face outward (toward the camera on the front of the face): flip this face's own list if they do not
     let front = 0;
     for (let i = 0; i < M.nFine; i++) front += restN[i * 3 + 2];
-    if (front < 0 && !M.flipped) { for (let i = 0; i < M.index.length; i += 3) { const t = M.index[i + 1]; M.index[i + 1] = M.index[i + 2]; M.index[i + 2] = t; } M.flipped = true; normals(M, rest, restN); }
+    if (front < 0) { M.index = M.index.slice(); for (let i = 0; i < M.index.length; i += 3) { const t = M.index[i + 1]; M.index[i + 1] = M.index[i + 2]; M.index[i + 2] = t; } normals(M, rest, restN); }
     M.rest = rest; M.restN = restN;
     // feature weight (where the particle look puts more points, where lines are drawn)
     const feat = new Float32Array(M.nFine);
     for (let i = 0; i < M.nFine; i++) feat[i] = clamp01(Math.max(M.mask.lip[i] * 1.2, M.mask.lid[i] * 1.5, M.mask.brow[i] * 0.75));
-    M.mask.feature = feat;
+    M.mask = { ...M.mask, feature: feat };
 
     const nR = RIGID.length, Qr = new Float64Array(nR * 3), cq = [0, 0, 0];
     for (const i of RIGID) for (let k = 0; k < 3; k++) cq[k] += N[i * 3 + k] / nR;
@@ -366,6 +436,23 @@
     const actC = new Float32Array(M.nCoarse), dlt = new Float32Array(NL * 3);
     const neutralEye = (a, b) => { const m = eyeMid(N, a, b); return { c: [m[0], m[1], m[2] - 0.2], w: Math.hypot(N[a * 3] - N[b * 3], N[a * 3 + 1] - N[b * 3 + 1]) }; };
     const eyeN = [neutralEye(33, 133), neutralEye(263, 362)];
+    const restGap = (pairs) => { let g = 0; for (const [u, l] of pairs) g += Math.hypot(N[u * 3] - N[l * 3], N[u * 3 + 1] - N[l * 3 + 1]) / pairs.length; return clamp(g * 0.9, 0.045, 0.11); };      // narrow eyes at rest are open eyes
+    let ahead = straight(neutral.gaze), wide = [restGap(LID_PAIRS_R), restGap(LID_PAIRS_L)], shared = [0, 0];
+    const sense = [lidSense(), lidSense()];
+    let goal = null;
+    /** another resting face, taken over within two seconds, so that nothing on the mask jumps */
+    function adopt(n) { if (!n || !n.lm || n.lm.length < NL * 3) return false; goal = { lm: n.lm, gaze: straight(n.gaze), t0: 0, t: 0 }; return true; }
+    function approach(t) {
+      if (!goal.t0) { goal.t0 = goal.t = t; return; }
+      const done = t - goal.t0 > 2200, k = done ? 1 : 1 - Math.exp(-clamp(t - goal.t, 0, 100) / 380); goal.t = t;
+      for (let i = 0; i < NL * 3; i++) N[i] += (goal.lm[i] - N[i]) * k;
+      for (let kk = 0; kk < 3; kk++) { cq[kk] = 0; for (const i of RIGID) cq[kk] += N[i * 3 + kk] / nR; }
+      RIGID.forEach((i, j) => { for (let kk = 0; kk < 3; kk++) Qr[j * 3 + kk] = N[i * 3 + kk] - cq[kk]; });
+      [[33, 133], [263, 362]].forEach(([a, b], e) => { eyeN[e] = neutralEye(a, b); for (let j = 0; j < 2; j++) ahead[e][j] += (goal.gaze[e][j] - ahead[e][j]) * k; });
+      wide = [restGap(LID_PAIRS_R), restGap(LID_PAIRS_L)];
+      st.boost += (1 - st.boost) * k;
+      if (done) goal = null;
+    }
     const st = {
       mesh: M, pos: new Float32Array(M.nFine * 3), nrm: new Float32Array(M.nFine * 3), act: new Float32Array(M.nFine), coarse,
       pose: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], x: 0, y: 0, size: 0.3 },
@@ -377,7 +464,7 @@
       get bsNames() { return names; },
       setNames(n) { names = Array.from(n || []); BL = bi('eyeBlinkLeft'); BR = bi('eyeBlinkRight'); },
       reset() { filt.reset(); poseF.reset(); st.q = null; },
-      process, rebuild,
+      process, rebuild, adopt,
     };
     if (bsNames) st.setNames(bsNames);
 
@@ -390,6 +477,7 @@
         if (size.rig.cut || (st.rig?.idle && !size.rig.idle && tMs <= st.at)) st.reset();
         else if (!size.rig.idle && st.rig && tMs <= st.at) return false;
       }
+      if (goal) approach(tMs);
       toPixels(lm, W, H, px);
       const cp = [0, 0, 0];
       for (const i of RIGID) for (let k = 0; k < 3; k++) cp[k] += px[i * 3 + k] / nR;
@@ -452,18 +540,24 @@
       // lids: close for real on a blink (person's left = MediaPipe "Left" = picture right = eyes[1])
       const blink = [BR >= 0 && bs ? bs[BR] || 0 : 0, BL >= 0 && bs ? bs[BL] || 0 : 0];
       [LID_PAIRS_R, LID_PAIRS_L].forEach((pairs, e) => {
-        const c = sstep(0.38, 0.72, blink[e]);
+        const c = sense[e](blink[e], tMs);
         let gap = 0;
         for (const [u, l] of pairs) {
           if (c > 0) for (let kk = 0; kk < 3; kk++) coarse[u * 3 + kk] += (coarse[l * 3 + kk] - coarse[u * 3 + kk]) * c * 0.94;
           gap += Math.hypot(coarse[u * 3] - coarse[l * 3], coarse[u * 3 + 1] - coarse[l * 3 + 1]);
         }
-        st.eyes[e].open = clamp01(gap / pairs.length / 0.11);
+        st.eyes[e].open = clamp01(gap / pairs.length / wide[e]);
       });
-      // gaze from the iris points (head space, not boosted), against his neutral
-      [[468, 33, 133], [473, 263, 362]].forEach(([iris, a, b], e) => {
-        const m = eyeMid(L, a, b), gx = (L[iris * 3] - m[0]) / eyeN[e].w - neutral.gaze[e][0], gy = (L[iris * 3 + 1] - m[1]) / eyeN[e].w - neutral.gaze[e][1];
-        let ex = clamp(gx * 2.6, -0.6, 0.6), ey = clamp(gy * 3.2, -0.45, 0.45);
+      // gaze from the iris points (head space, not boosted), against his neutral. A person looks with both eyes at one thing:
+      // the look is shared, an eye that is shut or turned away has little say, and only a trace of the difference stays
+      const turn = Math.atan2(R[2], R[8]), off = [[468, 33, 133], [473, 263, 362]].map(([iris, a, b], e) => {
+        const m = eyeMid(L, a, b), far = (e ? 1 : -1) * turn > 0 ? sstep(0.25, 0.7, Math.abs(turn)) : 0;
+        return [(L[iris * 3] - m[0]) / eyeN[e].w - ahead[e][0], (L[iris * 3 + 1] - m[1]) / eyeN[e].w - ahead[e][1], sstep(0.10, 0.45, st.eyes[e].open) * (1 - 0.85 * far)];
+      }), say = off[0][2] + off[1][2], both = Math.min(off[0][2], off[1][2]);
+      if (say > 0.08) shared = [0, 1].map((k) => (off[0][k] * off[0][2] + off[1][k] * off[1][2]) / say);
+      const apart = clamp((off[0][0] - off[1][0]) / 2, -0.006, 0.006) * both;
+      [[33, 133], [263, 362]].forEach(([a, b], e) => {
+        let ex = clamp((shared[0] + (e ? -apart : apart)) * 2.6, -0.6, 0.6), ey = clamp(shared[1] * 3.2, -0.45, 0.45);
         st.eyes[e].live = [ex, ey];                                         // where HE looks (kept for the numbers)
         // round 5, eyes on camera: the eyes point at the lens whatever he looks at; the head still turns, so in head
         // space the lens is the head's turn undone (R is head -> camera, row-major: its third row is the camera's z)
@@ -491,5 +585,10 @@
     LIP_IN.forEach((i, j) => { for (let kk = 0; kk < 3; kk++) st.mouth.ring[j * 3 + kk] = coarse[i * 3 + kk]; });
     return st;
   }
-  return { create, calibrate, buildMesh, GAIN, LIP_IN, EYE_R, EYE_L, NL };
+  /** is this face whole and the right way round? (its skin looks out of the head; inside out or not a number, nothing of it is lit) */
+  function whole(core) {
+    const n = core.nrm; let s = 0; for (let i = 2; i < n.length; i += 3) s += n[i];
+    return s / (n.length / 3) > 0.05 && Number.isFinite(core.pos[0] + core.pos[1] + core.pos[2]);
+  }
+  return { create, calibrate, whole, straight, finder, buildMesh, GAIN, LIP_IN, EYE_R, EYE_L, NL };
 });

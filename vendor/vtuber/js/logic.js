@@ -90,7 +90,20 @@
   // These looks draw their own wrist effect even without general hand powers.
   // The Hatter shares the picker group but has no built-in hand layer.
   const maskHasHands = style => style !== 'hatter' && MASK_CABLE_STYLES.includes(style);
-  const wantsMaskHands = a => !!(a?.on&&a.mask&&(
+  // GROUP CAMERA: two or more people on the host's own camera and nobody is scanned. It rides on camera mode, so every card, bar
+  // and banner works as it does there; whatever needs one person's face, eyes or hands is taken out of the message here, once.
+  const GROUP_DROPS = ['handFx','handFxKind','handPowers','handTest','camHands','faceCam','eyeColor','faceMoves','faceMovesSens','mochiPickup','fitHands','fitWrists','guestHands','hostHandMode','drawSpells','cast','castAt','roomAt','fitFloor','fitExpressions'];
+  const isGroupCam = a => a?.groupCam===true&&a.mask===true&&a.camMode===true;
+  function groupMessage(m) {
+    const out = {...m};
+    for (const k of GROUP_DROPS) delete out[k];
+    if (m.v8 && typeof m.v8==='object' && !Array.isArray(m.v8)) out.v8 = {...m.v8, hands:false, handMoves:false};
+    if (m.galaxy && typeof m.galaxy==='object' && !Array.isArray(m.galaxy)) out.galaxy = {...m.galaxy, on:false};
+    out.camFrame = {...(m.camFrame&&typeof m.camFrame==='object'&&!Array.isArray(m.camFrame)?m.camFrame:{room:true}), follow:false};
+    if (m.deskCam && typeof m.deskCam==='object') { const {look:_look, wait:_wait, ...cam} = m.deskCam; out.deskCam = {...cam, look:cam.turn}; }
+    return out;
+  }
+  const wantsMaskHands = a => !!(a?.on&&a.mask&&!(a.groupCam===true&&a.camMode===true)&&(
     a.camMode||a.handFx||a.mochiPickup||a.galaxy?.on||maskHasHands(a.maskStyle)||
     (a.v8?.on!==false&&a.v8?.hands===true)||
     ['album','viz','hole','trails','fire'].some(k=>a.camHands?.[k]===true)));
@@ -117,7 +130,7 @@
   // (Aura to Nebula), is the show's own and is never sent: a message without `hypeStyle` = nebula. 'classic' = the V8 ladder.
   const HYPE_STYLES = ['nebula', 'classic', 'aura', 'orbit', 'smoke', 'material', 'stage'];
   // Source of the song strip across every picture, separate from the Mask's rank effects.
-  const HYPE_BARS = Object.freeze(['auto', 'external', 'stage']);
+  const HYPE_BARS = Object.freeze(['auto', 'external', 'stage', 'off']);      // off: no bar and no flames
   /** the look the avatar page is REALLY drawing when it is not the one he picked ('' = nothing to say). The page's answer
    *  lags a click by up to about a second, so only an answer that arrived well AFTER the pick was sent counts (HYPE_ACK_LAG),
    *  and only a fresh one. times in ms on one clock: sentAt = the pick was sent, ackAt = the answer arrived. */
@@ -362,6 +375,7 @@
              (m.mask && ['conjure','toxiccat','neoncat','hatter'].includes(m.maskStyle))) {
       m = { ...m, character:'ryo', mask:false, camMode:false, face:'auto', bg:'black' };
     }
+    if (isGroupCam(m)) m = groupMessage(m);
     const character = isCharacter(m.character) ? m.character : 'ryo';
     const host29=m.on===true&&m.mask!==true&&['cat07','hatter15'].includes(character);
     const classic=m.on===true&&m.mask!==true&&(m.character==='ryo'||m.character==='melanie');
@@ -379,6 +393,9 @@
       ...(m.mask !== true && m.hostV8 && typeof m.hostV8 === 'object' && !Array.isArray(m.hostV8) ? { hostV8: cleanV8(m.hostV8) } : null),
       ...(['prism','velvet','atom'].includes(m.sceneChange)?{sceneChange:m.sceneChange}:null),
       ...(m.sceneBeat===false?{sceneBeat:false}:null),
+      ...(m.mochisOn===false?{mochisOn:false}:null),      // no Mochis on the picture (not there = on)
+      ...(m.lightFx===true?{lightFx:true}:null),      // LIGHTER EFFECTS, whoever the host is (not there = the full look)
+      ...(m.backLights===false?{backLights:false}:null),      // BACK LIGHTS off behind any host (not there = on)
       ...(HYPE_BARS.includes(m.hypeBar) ? { hypeBar: m.hypeBar } : null),
       // Accept palette names only. Account scope and UI choices stay private.
       ...(m.ribbon && globalThis.RVColours ? {ribbon:globalThis.RVColours.pair(m.ribbon)} : null),
@@ -442,7 +459,7 @@
         ...(m.hypeStyle !== 'nebula' && HYPE_STYLES.includes(m.hypeStyle) ? { hypeStyle: m.hypeStyle } : null),   // V9 HYPE: the ranks' look (not there = Aura to Nebula)
         // V9 CAMERA MODE: his real camera is the picture, the Mask draws only the effects (not there = the Mask as before);
         // camAlign = how the tracked picture sits in the page (only when he moved it), camShow = a count: a change shows the Align outline
-        ...(m.camMode === true ? { camMode: true, ...(camAlignSet(m.camAlign) ? { camAlign: cleanCamAlign(m.camAlign) } : null), ...cameraFields(m, num), ...(num(m.camShow, 0, 0, 1e9) ? { camShow: num(m.camShow, 0, 0, 1e9) } : null) } : null),
+        ...(m.camMode === true ? { camMode: true, ...(m.groupCam === true ? { groupCam: true } : null), ...(camAlignSet(m.camAlign) ? { camAlign: cleanCamAlign(m.camAlign) } : null), ...cameraFields(m, num), ...(num(m.camShow, 0, 0, 1e9) ? { camShow: num(m.camShow, 0, 0, 1e9) } : null) } : null),
         // FACE CAM EYE COLOR (js/host28/face-desk.js): only with camera mode, only a known colour (not there = his own eyes)
         ...(m.eyeColor === 'static' || m.eyeColor === 'spiral' ? { eyeColor: m.eyeColor } : m.camMode === true && ['blue', 'ice', 'green', 'hazel', 'honey', 'violet', 'grey', 'ruby'].includes(m.eyeColor) ? { eyeColor: m.eyeColor } : null),
         // V7: a colour he picked ('#rrggbb'; not there = Auto), and whether the music still moves it (not there = yes)
@@ -652,7 +669,7 @@
 
   return {
     BOSS_ATTACKS, bossAvailable,
-    clamp, seededRandom, CHARACTERS, FACE_KEYS, BACKGROUNDS, VENUES, MASK_BACKGROUNDS, MASK_WORLDS, MASK_VISUALS, maskBgKnown, hostWorldKnown, MASK_VISUALIZERS, MASK_STYLES, MASK_CABLE_STYLES, MASK_STYLES_ALL, maskHasHands, wantsMaskHands, CAM_ALIGN_HOME, cleanCamAlign, camAlignSet, HYPE_STYLES, HYPE_ACK_LAG, hypeMismatch, V9_SHOW, v9Shows, maskStylesOffered, FACE_TF, faceTfOffered, PLACE, PLACE_HOME, placeUp, cleanPlace, cleanHex, MASK_SWATCHES, SHUFFLE_LEVELS, hsvToHex, hexToHsv, HANDS_HINT, handsRarelySeen, isCharacter, validFace, moodFace,
+    clamp, seededRandom, CHARACTERS, FACE_KEYS, BACKGROUNDS, VENUES, MASK_BACKGROUNDS, MASK_WORLDS, MASK_VISUALS, maskBgKnown, hostWorldKnown, MASK_VISUALIZERS, MASK_STYLES, MASK_CABLE_STYLES, MASK_STYLES_ALL, maskHasHands, wantsMaskHands, isGroupCam, groupMessage, CAM_ALIGN_HOME, cleanCamAlign, camAlignSet, HYPE_STYLES, HYPE_ACK_LAG, hypeMismatch, V9_SHOW, v9Shows, maskStylesOffered, FACE_TF, faceTfOffered, PLACE, PLACE_HOME, placeUp, cleanPlace, cleanHex, MASK_SWATCHES, SHUFFLE_LEVELS, hsvToHex, hexToHsv, HANDS_HINT, handsRarelySeen, isCharacter, validFace, moodFace,
     MOUTH_DEFAULTS, MouthGate, BLINK, BlinkClock, TRACKED_BLINK, TrackedBlink, HEAD_LIMIT, headTarget, Damped, pickFace, readAvatarMessage,
     lumaOf, pictureLook, PictureWatch, HYPE_BARS,
     V8_DEFAULTS, V8_BARS, cleanV8, eatLine, V8_ACTIONS, V8_KEYS, keyAllowed, keyLabel, cleanKeys, setKey, keyAction,

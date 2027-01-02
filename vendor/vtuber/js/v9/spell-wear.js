@@ -41,7 +41,7 @@
   }
   const side=(f,s)=>EYE[f.element==='void'&&!f.hole?(s<0?'red':'blue'):f.element];
   function wake(c,f,k){
-    if(past.length<3)return;
+    if(past.length<3||own())return;
     const n=past.length-1,a=c.globalAlpha,W=f.faceW/200;
     c.save();c.globalCompositeOperation='lighter';c.lineCap='round';
     for(const s of [0,1]){
@@ -57,7 +57,10 @@
     const still=f.reduced,flare=still?0:ss(0,.10,f.age)*(1-ss(.75,1.9,f.age));
     return {flare,k:(.74+.07*(still?0:sin(f.t*3.1))+.26*f.beat+.8*flare)*ss(0,.12,f.age)*ss(0,.35,f.remain)};
   }
+  // Face Cam with Eye color off (js/v9/rv28-camera.js): a spell never lights the host's own eyes.
+  const own=()=>!!root.RVRealCamera?.ownEyes?.();
   function eyes(c,f){
+    if(own())return;
     const {t,beat}=f,still=f.reduced,{k,flare}=shine(f);
     if(k<=.01)return;
     const base=c.globalAlpha,gap=apart(f),big=max(1,min(1.7,gap/39));
@@ -212,6 +215,6 @@
     c.restore();
   }
   // Ask for the costume pictures while nobody is casting.
-  const warm=()=>{root.RVSpellSuit?.warm?.();};
+  const warm=()=>{root.RVSpellSuit?.warm?.(['star']);};      // only the star is still thrown; the costumes of the others are not worn any more and stay on the disk
   return Object.freeze({draw,gaze,cast,trim,muzzles,warm,KINDS});
 });

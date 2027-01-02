@@ -34,7 +34,7 @@
     // flung out as a curled tail (the same baked river, a narrower piece of it)
     const WN = 61, mkWrap = () => ({ k: 0, n: WN, P: new Float32Array(WN * 2), Nr: new Float32Array(WN * 2), half: new Float32Array(WN), u: new Float32Array(WN), f: 0, u0: 0, u1: 1 });
     const wrapPool = [mkWrap(), mkWrap(), mkWrap(), mkWrap()];
-    const out = { river, sphere, halos: [], wraps: [], bursts: [], waves: [], bright: 0 };
+    const out = { river, sphere, halos: [], wraps: [], bursts: [], waves: [], bright: 0, clear: [0, 0, 0, 0] };      // clear: the face, x y and two half widths: a splash is not drawn over it (Jan 1)
 
     function step(o, env) {
       const e = env || {}, t = num(e.t, 0), au = e.au || {}; let dt = num(e.dt, 0); if (!(dt > 0)) dt = 0; if (dt > 0.25) dt = 0.25;
@@ -46,13 +46,14 @@
       // ---- what hits it: a kick; a splash (a palm push, a drop, a big gift). NOTHING HERE MOVES IN A STRAIGHT LINE: the
       // stream's size hangs on a SPRING that every hit kicks (it swells past its size, comes back, settles), and a
       // splash is ANNOUNCED: the stream pulls in for a moment (70 ms), then it bursts.
+      const fc = e.face, known = !!fc && Number.isFinite(fc.x) && Number.isFinite(fc.y); out.clear[0] = known ? fc.x : 0; out.clear[1] = known ? fc.y - 0.09 * w : 0; out.clear[2] = known ? 0.62 * w : 0; out.clear[3] = known ? 0.72 * w : 0;
       const ev = (o && o.events) || []; let fire = 0;
       for (const q of ev) if (q === 'burst') fire = Math.max(fire, 1);
       if (scatter > st.lastScatter + 0.30) fire = Math.max(fire, scatter);
       st.lastScatter = scatter;
       if (fire > 0 && K > 0.05) {
         if (st.bursts.length >= 3) st.bursts.shift();
-        st.bursts.push({ t0: t + 0.07, x: (ax + bx) / 2, y: (ay + by) / 2, r: clamp(Math.max(Math.hypot(bx - ax, by - ay) * 0.85, w * 1.5) * (0.8 + 0.4 * fire), 0.05, 2.2), s: clamp(fire, 0.3, 1), let: false });
+        st.bursts.push({ t0: t + 0.07, x: (ax + bx) / 2, y: (ay + by) / 2, r: clamp(Math.max(Math.hypot(bx - ax, by - ay) * 0.85, w * 1.5) * (0.8 + 0.4 * fire) * (0.78 + 0.22 * held), 0.05, 2.2), s: clamp(fire, 0.3, 1), let: false });
         st.sv -= 7 * fire;                                                           // the pull-in
       }
       for (const b of st.bursts) if (!b.let && t >= b.t0) { b.let = true; st.sv += 15 * b.s; }      // ... and the release

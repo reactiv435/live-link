@@ -302,6 +302,9 @@
     const P = Object.assign({}, DEFAULTS, opts || {});
     const native = !!hero.spec?.faceit && (hero.id === 'cat07' || hero.id === 'hatter15');
     // TRACK GUARD (tracking/lib/track-guard.js): the shared loss / reacquire rules. ?smooth=0 = the arms exactly as before.
+    // painted hosts: a hand missed for a third of a second does not drop the arm
+    const WG = global.RVTrackGuard && (!global.RVSmooth || global.RVSmooth.on) ? global.RVTrackGuard : null;
+    const PAINT = WG ? { holdMs: 340, fadeOutMs: 400 } : { holdMs: 0, fadeOutMs: P.fadeOutMs };      // ?smooth=0: exactly the old arms
     const TG = native && global.RVTrackGuard && (!global.RVSmooth || global.RVSmooth.on) ? global.RVTrackGuard : null;
     try {
       if (typeof location !== 'undefined' && location && new URLSearchParams(location.search || '').get('v7arms') === '0') { P.edgeArms = false; P.torsoCue = false; P.shrugLiftArm = 0; }
@@ -647,9 +650,10 @@
       if (gap > 0 && gap < 1000) b.gap += (clamp(gap, 8, 600) - b.gap) * 0.3;       // the real time between body samples (not capped like `interval`)
       b.s0 = gap > 0 && gap < 250 ? b.s1 : null; b.t0 = b.t1;
       b.s1 = extract(perf); b.t1 = at + b.offset; b.lastAt = at; b.lastArrive = observed;
-      if (native && TG) {
+      if (WG) {      // painted hosts too: one bad hand reading threw the whole arm
         // TRACK GUARD: a wrist that teleports is held back one sample unless the next sample confirms it
-        b.gate = b.gate || { l: new TG.OutlierGate(TG.TUNE.wrist), r: new TG.OutlierGate(TG.TUNE.wrist) };
+        const wristRule = native ? WG.TUNE.wrist : WG.TUNE.wristPaint;
+        b.gate = b.gate || { l: new WG.OutlierGate(wristRule), r: new WG.OutlierGate(wristRule) };
         for (const s of ['l', 'r']) { const arm = b.s1.arm[s]; if (arm) { const w = b.gate[s].push(arm.w, at); if (w !== arm.w) { arm.w = w.slice(); arm.e = null; } } }
       }
       if (native) {
@@ -1271,7 +1275,7 @@
         st.pole = st.pole ? norm(lerp3(st.pole, pole, 1 - Math.exp(-dt * (st.sparse?8:14)))) : pole;
       }
       // how long a lost arm is held: 200 ms, or a little over one body check when those come slowly
-      const holdMs = native ? grace(st.edge) : holdFor(st.edge);
+      const holdMs = native ? grace(st.edge) : Math.max(PAINT.holdMs, holdFor(st.edge));
       const held = st.have && st.src === 'real' && tMs - st.seenAt < holdMs;
       if (native && TG && !sa && held && st.goal && st.gv) {
         // TRACK GUARD: a lost hand is not frozen where it was last seen: it coasts on along its last motion, slowing to a stop
@@ -1309,7 +1313,7 @@
       // Reshape only the draw blend. An isolated missed check nudges
       // the sleeve instead of dropping the elbow. No sample age, live
       // flag or interaction window is extended.
-      const fadeOut=st.src==='gest'?P.gestFadeOutMs:P.restHands?P.restLetDownMs:TG?TG.TUNE.arm.fadeOutMs:P.fadeOutMs;
+      const fadeOut=st.src==='gest'?P.gestFadeOutMs:P.restHands?P.restLetDownMs:TG?TG.TUNE.arm.fadeOutMs:native?P.fadeOutMs:PAINT.fadeOutMs;
       const fadeRate=(last,ms)=>st.sparse&&st.src==='real'?
         .24+1.52*clamp((tMs-last-holdMs-dt*500)/ms,0,1):1;
       // The arm can fade while its portrait is parked. Count only

@@ -164,7 +164,7 @@
     // Effect lighting remains independent of the control palette and sign.
     + '<div class="dk-lgroup dk-themeg"><div class="dk-lbl">Effect lighting <em id="dkThemeWhy"></em><span class="dk-k" id="dkThemeKey" title="Press ] for the next light or [ for the previous one">' + D.THEME_KEYS.prev.label + ' ' + D.THEME_KEYS.next.label + '</span></div><div class="dk-themerow"><div class="dk-themes" id="dkThemes"></div>'
     + '<div class="dk-strobe"><button class="dk-sw" id="dkStrobe" aria-pressed="false" title="Starts off each session. Turn on for up to three flashes per second in the selected lighting colours."><span>Strobe<small id="dkStrobeSub">off</small></span><span class="dk-k" id="dkStrobeKey" title="Toggle strobe">' + D.THEME_KEYS.strobe.label + '</span><i></i></button>'
-    + '<label class="dk-strobeamt" title="Low gives a colour wash. High gives a stronger club light."><span>Intensity <b id="dkStrobeVal">60</b></span><input type="range" class="dk-range" id="dkStrobeAmt" min="0" max="100" step="1" value="60" aria-label="Strobe intensity"></label></div></div><div class="dk-beatrow"><button type="button" class="dk-beatsw" id="dkCBeat" aria-pressed="false" title="Step the Mask through the lighting colours on the beat, up to three changes per second."><i></i>Colour beat</button><button type="button" class="dk-beatsw" id="dkGShift" aria-pressed="false" title="Blend the Mask lighting smoothly between colours on the beat."><i></i>Gradient shift</button></div></div>'
+    + '<label class="dk-strobeamt" title="Low gives a colour wash. High gives a stronger club light."><span>Intensity <b id="dkStrobeVal">60</b></span><input type="range" class="dk-range" id="dkStrobeAmt" min="0" max="100" step="1" value="60" aria-label="Strobe intensity"></label></div></div><div class="dk-beatrow"><button type="button" class="dk-beatsw" id="dkCBeat" aria-pressed="false" title="Step the Mask through the lighting colours on the beat, up to three changes per second."><i></i>Colour beat</button><button type="button" class="dk-beatsw" id="dkGShift" aria-pressed="false" title="Blend the Mask lighting smoothly between colours on the beat."><i></i>Gradient shift</button><button type="button" class="dk-beatsw" id="dkBackLights" aria-pressed="true" title="The moving lamps, beams, lasers, sparks and fire behind you. Off leaves just the world."><i></i>Back lights</button></div></div>'
     + '<div class="dk-ask" id="dkAsk" hidden><div class="dk-lbl">Your camera <em>click the picture that shows you</em></div><div id="dkAlertSlot"></div></div>'
     + '</div>'
     // ---- STATUS
@@ -377,6 +377,7 @@
   $('dkTfBeat').addEventListener('click', () => press('faceTfBeat'));
   $('dkCamMode').addEventListener('click', () => press('camMode'));
   $('dkSmartCam').addEventListener('click', () => press('smartCam'));
+  $('dkBackLights').addEventListener('click', (e) => { vt.setBackLights(S.backLights === false); say('Back lights ' + (S.backLights ? 'on.' : 'off. Your world stays as it is.')); e.currentTarget.blur(); });      // BACK LIGHTS
   $('dkSignOn').addEventListener('click', () => press('signOn'));
   $('dkSignHide').addEventListener('click', () => press('signShow'));
   $('dkOverlayOn').addEventListener('click', () => press('overlayOn'));
@@ -742,6 +743,7 @@
       sw($('dkCamMode'), !!S.camMode, !cm ? notIn : maskWhy);
       const scWhy = !S.mask ? W.mask : !L.v9Shows('smartcam') || !$('smartCam') ? W.smartcam : '';
       sw($('dkSmartCam'), !!S.maskCam, scWhy);
+      C($('dkBackLights'), 'on', S.backLights !== false); $('dkBackLights').setAttribute('aria-pressed', String(S.backLights !== false));      // BACK LIGHTS
       const taken = vt.smartCamKeyTaken();
       HID($('dkSmartKey'), !!taken || !!scWhy); TIP($('dkSmartKey'), taken ? 'K belongs to Mask tricks right now: use the switch.' : 'K, while this window is in front');
       // the show sign and the live overlay (URL) (the show-sign update; R31: the URL frame's ids are 'overlay', 'hype' is the meter)

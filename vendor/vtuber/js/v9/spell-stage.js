@@ -30,7 +30,7 @@
     warmed=true;
     // The graphics come first. They need no quiet moment and are never given
     // up on: until the card has them, a spell can only be painted plainly.
-    const jobs=['light','vanish','play','forms','fire','lightning','dragon','wear'];
+    const jobs=['light','vanish','play','fire','lightning','dragon','wear'];
     let waits=0,polls=0;
     function prepare(idle){
       if(!root.RVHandSpells?.enabled?.()){warmed=false;return;}
@@ -50,11 +50,6 @@
         let ready=true;
         try{ready=!root.RVSpellPlay||root.RVSpellPlay.warm()||root.RVSpellPlay.status().off;}catch{/* 2D stays */}
         if(!ready&&++polls<900)jobs.push('play');
-      }
-      else if(kind==='forms'){
-        let ready=true;
-        try{ready=root.RVSpellForms?.warm()!==false;}catch{/* the outlines need no texture */}
-        if(!ready&&++polls<900)jobs.push('forms');
       }
       else if(kind==='wear')try{root.RVSpellWear?.warm?.();}catch{/* drawn on first use */}
       else if(kind==='light'){
@@ -178,25 +173,78 @@
     const u=unit((t-p.veil.at-.30)/.55),k=1-u*u*(3-2*u);
     return k>.01?{power:1,k}:null;
   }
-  // The measured edge of the performer's own face, in stage units. Only Face Cam
-  // has one. A mask or a hero gets the shape of its measured size.
-  const OVAL=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
-  function contour(){
-    if(!/^cam\b/.test(key))return null;
-    try{
-      const a=root.RVRealCamera?.anchor?.(),lm=root.RVFacePose?.sample?.(root.performance.now())?.lm;if(!a?.to||!lm)return null;
-      const w=root.innerWidth||360,h=root.innerHeight||640,k=Math.min(w/360,h/640),W=a.W||720,H=a.H||1280,flat=finite(lm[0]);
-      const out=OVAL.map(i=>{const q=flat?a.to(lm[i*3],lm[i*3+1]):a.to(lm[i][0]??lm[i].x,lm[i][1]??lm[i].y);return [180+(q[0]/W-.5)*w/k,320+(q[1]/H-.5)*h/k];});
-      return out.every(q=>finite(q[0])&&finite(q[1]))?out:null;
-    }catch{return null;}
+  // What a power does to its host: one soft light behind and around the body (body-glow.js, shared with the hype), in the
+  // power's own colour. Ryan, Dec 30: "the powers can also be integrated into that. Because I don't like the face mask."
+  // No costume, helmet, mark or flame touches the face, on any host.
+  function shine(p,h,{age,alpha,reduced,beat=null,gather=false}){
+    if(!(alpha>.005))return;
+    const w=p.power,last=w?.supers?.at(-1),burst=last&&last.age<1.1?last.age/1.1:-1;
+    try{root.RVBodyGlow?.power?.({element:gather?'raw':p.element==='space'?'star':p.element,k:alpha,age,gather,reduced,beat,
+      charge:w?Math.max(w.k||0,burst>=0?last.k*unit((.55-burst)/.35):0):0,burst,force:last?.k||0,
+      head:h?{x:h.x,eye:h.eye,faceW:h.faceW,faceH:h.faceH,tilt:finite(h.tilt)?h.tilt:0}:null});}catch{/* one frame */}
   }
-  // The supercharge on the face: the shared forms, and their burst on release.
-  function evolve(c,p,h,o){
-    const w=p.power;if(!w||!h||!root.RVSpellForms)return;
-    const last=w.supers?.at(-1),burst=last&&last.age<1.1?last.age/1.1:-1,k=Math.max(w.k,burst>=0?last.k*unit((.55-burst)/.35):0);
-    if(!(k>.02)&&burst<0)return;
-    const element=p.element==='space'?'star':p.element;
-    try{root.RVSpellForms.level(k,{c,x:h.x,eye:h.eye,faceW:h.faceW,faceH:h.faceH,tilt:h.tilt,gap:h.gap,outline:p.hole?null:contour(),element,burst,...o});}catch{/* one frame */}
+  // Face Cam with Eye color switched on, and only then: the eyes take the light, as before.
+  function eyes(c,p,h,k,{t,beat,reduced}){
+    const cam=root.RVRealCamera;if(!h||!(k>.03)||!/^cam\b/.test(key)||!cam?.ownEyes||cam.ownEyes())return;
+    try{root.RVSpellWear?.gaze?.(c,{x:h.x,eye:h.eye,faceW:h.faceW,faceH:h.faceH,tilt:finite(h.tilt)?h.tilt:0,gap:h.gap,t,beat,reduced,...(p.element?{element:p.element}:null)},k);}catch{/* one frame */}
+  }
+  // What is left of the circle. A power that is on, with no hand in the picture, showed nothing at all once its circle had gone: now its heat
+  // stays low before the chest, soft uneven smoke lit in the power's colour with a few embers that rise slowly and fade. No line and no edge
+  // anywhere. A 3D host is small under a large head, so there it lies before the chest, where the necklace is, and never on the belt. A held power is the light in the hand, so it steps back for that. At the very end it flares up once and is gone. Never on the
+  // face, and the music does not move it.
+  const hash=n=>{const x=Math.sin(n*127.1+11.7)*43758.5453;return x-Math.floor(x);},soft=(a,b,x)=>{const u=unit((x-a)/(b-a));return u*u*(3-2*u);};
+  let left=0,leftAt=-Infinity,puffs={ink:'',list:[]},row=0;
+  // Four small pictures: a plain soft glow, then three of smoke, hotter where it is thick. Every edge fades to nothing. Their shape is worked out
+  // once, a few rows a frame while the circle is still there, and only the colour is new for another power. No frame waits for it.
+  const PUFF=80,thick=new Float32Array(4*PUFF*PUFF),dice=Float32Array.from({length:4096},(_,i)=>hash(i));
+  function shape(rows){
+    const grid=(x,y,n)=>{const i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,u=a*a*(3-2*a),v=b*b*(3-2*b),at=n*289+i+j*57;return (dice[at&4095]*(1-u)+dice[at+1&4095]*u)*(1-v)+(dice[at+57&4095]*(1-u)+dice[at+58&4095]*u)*v;};
+    for(const last=Math.min(4*PUFF,row+rows);row<last;row++)for(let x=0;x<PUFF;x++){
+      const k=Math.floor(row/PUFF),X=(x+.5)/PUFF*2-1,Y=(row%PUFF+.5)/PUFF*2-1,R=Math.hypot(X,Y);let d=0;
+      if(R<1&&!k){d=soft(1,0,R);d*=d;}
+      else if(R<1){const n=k*7,wx=X+.5*(grid(X*2+9,Y*2+9,n+1)-.5),wy=Y+.5*(grid(X*2+9,Y*2+9,n+2)-.5);
+        d=soft(1,.1,Math.hypot(wx,wy))*soft(1,.75,R)*soft(.16,.82,.55*grid(wx*2.2+9,wy*2.2+9,n+3)+.3*grid(wx*4.6+19,wy*4.6+19,n+4)+.15*grid(wx*9+29,wy*9+29,n+5));}
+      thick[row*PUFF+x]=d;
+    }
+    return row>=4*PUFF;
+  }
+  function puff(ink,deep,hot){
+    if(puffs.ink!==ink)puffs={ink,list:[]};
+    const list=puffs.list,k=list.length;if(k>3||!shape(8)||typeof root.OffscreenCanvas!=='function')return list;
+    try{
+      const cv=new root.OffscreenCanvas(PUFF,PUFF),g=cv.getContext('2d'),im=g.createImageData(PUFF,PUFF),A=deep.split(',').map(Number),B=hot.split(',').map(Number);
+      for(let i=0;i<PUFF*PUFF;i++){const d=thick[k*PUFF*PUFF+i],h=k?.6*d*d:0;for(let j=0;j<3;j++)im.data[i*4+j]=A[j]+(B[j]-A[j])*h;im.data[i*4+3]=255*d;}
+      g.putImageData(im,0,0);list.push(cv);
+    }catch{/* the embers alone */}
+    return list;
+  }
+  function remains(c,p,h,{t,reduced,alpha,busy}){
+    const own=root.RVSpellRite,T=own?.TIME;if(!T||!own.circle||!own.figure)return;
+    const dt=t-leftAt>.5||t<leftAt?0:t-leftAt,end=p.toy?0:1-unit(p.remain/.95),to=p.age<T.lock||busy&&!end?0:1;leftAt=t;
+    left+=(to-left)*(1-Math.exp(-dt*(to<left?6:end?9:3)));if(p.age<T.lock)left=0;
+    const [deep,hot]=(own.LOOK?.[p.element]||own.LOOK?.[p.element==='space'?'star':'fire'])?.css||['255,92,10','255,206,96'],list=puff(p.element+deep,deep,hot);
+    const flare=soft(0,.4,end),K=left*alpha*(1-soft(.5,1,end));if(!h||!(K>.01))return;
+    const f=own.figure(h,look),clock=reduced?7.3:t,o={...own.circle(T.down+3,h,look),sway:0};
+    const solid=!look&&!/^cam\b/.test(key),[hx,hy,ha,hb]=f.head;
+    let seat=own.seat(o,Math.sin(Math.PI),-Math.cos(Math.PI)),chin=Math.max(hb,h.eye+.62*h.faceH-hy),wide=1,tall=1,bed=1,rise=1;
+    if(solid){const jaw=h.bodyW?h.eye+.37*h.faceH:f.chin;seat={x:f.x,y:jaw+.50*f.bh};chin=jaw+13-hy;wide=Math.max(.6,Math.min(1,.8*f.bw/100));tall=1.35;bed=.62;rise=1.35;}
+    // a light of radius r stays off the head altogether
+    const clear=(x,y,r)=>soft(1.0,1.18,Math.hypot((x-hx)/(ha+r),(y-hy)/((y>hy?chin:hb)+r)));
+    c.save();
+    try{
+      const now=c.globalAlpha,cloud=(i,x,y,r,flat,k)=>{const s=i<0?list[0]:list[1+i%3]||list[0];k*=clear(x,y,r*.55);if(!s||!(k>.004))return;c.globalAlpha=now*unit(k);c.drawImage(s,x-r,y-r*flat,2*r,2*r*flat);};
+      // the heat that stays where the front of the circle was
+      cloud(-1,seat.x-26*wide,seat.y+6,92*wide,.62*tall,K*bed*(.44+.3*flare));cloud(-1,seat.x+52*wide,seat.y-2,74*wide,.7*tall,K*bed*(.36+.3*flare));
+      for(let i=0;i<5;i++){const v=clock*.22+i*3.7,n=Math.floor(v),w=hash(n+i*31)+(hash(n+1+i*31)-hash(n+i*31))*soft(0,1,v-n);
+        cloud(i,seat.x+((i-2)*34+16*hash(i+5)-8)*wide,seat.y+4+34*(hash(i+11)-.5)*tall-10*flare,(38+34*hash(i+17))*wide*(1+.2*flare),.66*tall,K*bed*(.40+.52*w)*(1+.6*flare));}
+      // smoke that comes off it, every wisp from its own place and at its own pace
+      for(let i=0;i<9;i++){const life=3.6+2*hash(i+23),v=clock/life+hash(i+60),n=Math.floor(v),u=v-n,side=hash(n*17+i*5)*2-1;
+        cloud(i+n,seat.x+(96*side+(14*hash(n+i*3)-7+10*side)*u)*wide,seat.y+(tall>1?26*hash(n*7+i)-2:8)-(40+30*hash(n*3+i)+16*flare)*u,(13+27*u)*wide,1.15,K*.86*rise*Math.sin(Math.PI*Math.pow(u,.7))*(1+.7*flare));}
+      for(let i=0;i<(reduced?0:13);i++){
+        const life=2.4+1.4*hash(i+3),v=clock/life+hash(i+40),n=Math.floor(v),u=v-n,side=hash(n*13+i*7)*2-1,X=seat.x+(88+13*u)*side*wide+3.5*Math.sin(clock*1.1+i*2),Y=seat.y+16*hash(n+i*9)-(44+34*hash(n*5+i)+46*flare)*u,size=(1+1.0*hash(i*3+n))*(1-.45*u),k=K*Math.sin(Math.PI*Math.pow(u,.6))*clear(X,Y,size*4);
+        for(const [r,ink,s] of [[4.5,deep,.12],[2.3,deep,.34],[1,hot,1]]){c.globalAlpha=now*unit(k*s);c.fillStyle=`rgb(${ink})`;c.beginPath();c.arc(X,Y,size*r,0,tau);c.fill();}
+      }
+    }catch{/* one frame */}finally{c.restore();}
   }
   // The gathered power beside a spell that paints itself, such as Space.
   function power(c,p,o,host){
@@ -265,33 +313,27 @@
         waiting=false;
         const shown=root.RVSpellPlay?.draw(c,{element:p.element,toy:p.toy,t,reduced,face:h,beat:reduced||t<at?0:kick*unit((.45-(t-at))/.24)})===true;
         const on=p.power&&(p.power.k>.02||p.power.supers.length);
-        if(on&&host)evolve(c,p,fitted(host),{t,beat,reduced,alpha:there});
+        if(host)shine(p,fitted(host),{age:p.age,alpha:there*unit(p.remain/.32),reduced,beat});
         if(on)power(c,p,{t,beat,bass,reduced,alpha:1},host);
-        return shown||glow||!!on;
+        remains(c,p,host?fitted(host):null,{t,reduced,alpha:there,busy:shown||!!on||!!root.RVSpellRite?.live?.()});
+        return shown||glow||!!on||left>.01;
       }
       if(p.trace||p.miss){
         const h=host?fitted(host):null,at={t,beat,bass,reduced};
         rite(c,p,h,at);
-        // The eyes fill with light while the power gathers.
+        // While the power gathers, a first quiet light in the brand's own gold comes up behind the host.
         const k=p.trace?root.RVSpellRite?.gaze?.()||0:0;
-        if(h&&k>.03)try{root.RVSpellWear?.gaze?.(c,{x:h.x,eye:h.eye,faceW:h.faceW,faceH:h.faceH,tilt:finite(h.tilt)?h.tilt:0,gap:h.gap,t,beat,reduced},k*.85*there);}catch{/* one frame */}
+        if(h&&k>.03){shine(p,h,{age:0,alpha:.34*k*there,reduced,gather:true});eyes(c,p,h,k*.85*there,at);}
         return true;
       }
       const alpha=unit(p.remain/.32);
-      // Line, circle, eyes, armor. The hands may fight from the first moment.
+      // Line, circle, light. The hands may fight from the first moment.
       const show=root.RVSpellRite,later=show&&!reduced;
-      const lit=later?p.age-show.TIME.eyes:p.age,worn=later?p.age-show.TIME.armor:p.age;
+      const lit=later?p.age-show.TIME.eyes:p.age;
       if(hasHead&&lit>=0){
-        const h=host;
-        root.RVSpellFace?.draw(c,{x:h.x,eye:h.eye,faceW:h.faceW,faceH:h.faceH,
-          tilt:finite(h.tilt)?h.tilt:0,t,age:lit,remain:p.remain,
-          beat,reduced,element:p.element,alpha:alpha*there});
-        try{
-          const h=fitted(host);
-          const f=p.hole?follow(h):{x:h.x,eye:h.eye,faceW:h.faceW,faceH:h.faceH,tilt:finite(h.tilt)?h.tilt:0,yaw:finite(h.yaw)?h.yaw:0,...sized(h,1),clear:1};
-          root.RVSpellWear?.draw(c,{...p,...f,bare:headOnly(),age:lit,suitAge:worn,t,beat,reduced,alpha:alpha*there*f.clear});
-          evolve(c,p,f,{t,beat,reduced,alpha:alpha*there*f.clear});
-        }catch{/* the spell goes on without it */}
+        const h=fitted(host),f=p.hole?follow(h):{...h,clear:1},rise=reduced?1:unit(lit/1.2);
+        shine(p,f,{age:lit,alpha:alpha*there*f.clear*(rise*rise*(3-2*rise)),reduced,beat});
+        eyes(c,p,f,alpha*there*f.clear*unit(lit/.4)*.9,{t,beat,reduced});
       }
       const charge=p.power&&(p.power.hands.length||p.power.supers.length);
       const flight=p.hands.length||p.shots.length||p.impacts.length||p.bursts?.length||!!p.hole||!!charge;
@@ -315,6 +357,7 @@
           c.globalAlpha=was;
         }
       }
+      if(show&&!p.hole)remains(c,p,host?fitted(host):null,{t,reduced,alpha:alpha*there,busy:flight});
       waiting=!hasHead&&!flight&&!fresh;
       return !waiting;
     }finally{c.restore();}

@@ -43,7 +43,7 @@
       if(!v&&energy[k]<.012)energy[k]=0;
     }
   }
-  let restPuff=0, restCount=0, A, camera, enabled=false, mode='off', menu=false, open=false, lens=false, reaction=false, choice='', biteAt=-10;
+  let restPuff=0, restCount=0, A, camera, enabled=false, group=false, mode='off', menu=false, open=false, lens=false, reaction=false, choice='', biteAt=-10;
   let boost=false; // Strength belongs to this camera session. It never changes expression detection.
   let cheek=null,nearHandUntil=-1,pinchReserved=false,privateFaceUntil=-1,cardArming=false,lastTest=null,testUntil=-1;
   let roundMouth=0,tearsAt=-100;
@@ -92,6 +92,7 @@
   let natural=null;
   // A measured frown still gets its brief reaction. Only an uninterrupted,
   // closed-mouth stage hold can promote that to a full-length performance.
+  let cries=[],sadAt=-1;
   let autoTears=false,cryStart=-1,cryPackets=0,cryLock=false,relaxAt=-1,showSerial=null;
   function stopCry(lock=true){
     tearsAt=-100;tearSpan=TEAR_SECONDS;autoTears=false;cryStart=relaxAt=-1;cryPackets=0;cryLock=lock;
@@ -149,7 +150,10 @@
       if(autoTears&&sad&&tearSpan<TEAR_SECONDS&&tearLeft(t)<2)tearSpan=Math.min(TEAR_SECONDS,t-tearsAt+2);
       return;
     }
-    if(sad&&stamp&&!cryVeto(t)){tearsAt=t;tearSpan=SHORT_CRY;autoTears=true;cryStart=-1;cryPackets=0;return;}
+    // Dec 31: the third natural cry inside ninety seconds has to be held on purpose.
+    while(cries.length&&t-cries[0]>90)cries.shift();
+    if(!sad)sadAt=-1;else if(sadAt<0)sadAt=t;
+    if(sad&&stamp&&!cryVeto(t)&&(cries.length<2||t-sadAt>=1.6)){cries.push(t);tearsAt=t;tearSpan=SHORT_CRY;autoTears=true;cryStart=-1;cryPackets=0;return;}
     const span=(i,j)=>Math.hypot((points[3*i]-points[3*j])*f.w,(points[3*i+1]-points[3*j+1])*f.h);
     const level=root.RVMagicAuto?.faceScale?.()?.level||1;
     const strong=Math.max(.52,.72*level);
@@ -394,19 +398,25 @@
     const quietFace=brows<.25&&both('browDown')<.22&&both('mouthSmile')<.22&&
       wide<.18&&sad<.12&&both('eyeLookDown')<.3&&both('eyeLookUp')<.3;
     readDetail(f,t,dt,quietFace,blink,roundMouth,v,both);
-    const joy=clamp((happy-.37)*2.65)*clamp(.44+cheeks*1.8+happy*.34);
-    const wow=clamp((Math.max(wide,detail.wide,shape.wide?.455:0)-.16)*3.1)*clamp((brows-.14)*3.3)*(1-blink);
+    // Dec 31: every bare score is read against this host's own resting face, which the reader has learned.
+    const own=natural?.ready&&reader?.rest?.()||null,past=(x,n)=>Math.max(0,x-Math.max(0,n-.12)),base=k=>own?Math.min(own[k+'Left'],own[k+'Right']):0;
+    const glad=past(happy,base('mouthSmile')),open2=past(wide,base('eyeWide')),lifted=own?past(brows,Math.max(own.browInnerUp,base('browOuterUp'))):brows;
+    const joy=clamp((glad-.37)*2.65)*clamp(.44+cheeks*1.8+glad*.34);
+    const wow=clamp((Math.max(open2,detail.wide,shape.wide?.455:0)-.16)*3.1)*clamp((lifted-.14)*3.3)*(1-blink);
     // A held pout on a phone often has unequal corners. Require a real
     // downturn on BOTH sides and an inner brow lift. Never use jaw energy.
     const bend=sad>.15?Math.min(sad+.08,both('mouthFrown')):sad;
-    const grief=Math.max(shape.sad?.92:shape.water?.54:0,clamp((Math.max(bend,detail.sad)-.09)*4.1)*clamp((up-.105)*3.9)*(1-happy));
+    // Dec 31: High brows and a low mouth are how some faces are built: only what goes past them is grief.
+    const bent=own?past(bend,Math.min(own.mouthFrownLeft,own.mouthFrownRight)):bend,raised=own?past(up,own.browInnerUp):up;
+    // The reader knows the resting face: when it says this is not yet sorrow, a gently raised brow does not wet the eyes.
+    const grief=own&&!(natural.raw?.sad>=1)&&!natural.level.sad?0:Math.max(shape.sad?.92:shape.water?.54:0,clamp((Math.max(bent,detail.sad)-.09)*4.1)*clamp((raised-.105)*3.9)*(1-happy));
     const N=k=>natural?.level[k]||0;
     measure('joy',Math.max(joy,N('smile')),t,N('smile')>0);
     measure('wow',Math.max(wow,N('wow')),t,N('wow')>0);
     measure('sad',Math.max(grief*(1-joy)*(1-.8*wow),N('sad')),t,N('sad')>0);
     measure('puff',Math.max(N('puff'),lens?clamp((puff-.28)*1.84)*(1-jaw)*(1-happy):0),t,N('puff')>0);
     try{
-      root.RVCameraReacts?.read?.(f,t,dt,{v,both,jaw,happy,blink,joy,wow,grief,puff,shape,natural,
+      root.RVCameraReacts?.read?.(f,t,dt,{v,both,jaw,happy,blink,joy,wow,grief,puff,shape,natural,rest:own,
         boost,enabled:reaction,blocked:!tracking()||stageBlocked(t)});
     }catch(_){/* optional reactions cannot interrupt the tracker */}
     readCry(f,t,stamp,grief,both('eyeLookDown'),blink);
@@ -755,6 +765,34 @@
     [362,263,386,374,380,425,352,473,332,284,356,[362,398,384,385,386,387,388,466,263,249,390,373,374,380,381,382]]
   ];
   const dist=(p,q)=>Math.hypot(q[0]-p[0],q[1]-p[1]);
+  // EYE COLOR OFF, the start for everyone (the switch: js/host28/face-desk.js): in Face Cam no
+  // feature may color or light the host's own eyes. Whoever paints light over the face asks here.
+  const ownEyes=()=>enabled&&!eyeInk;
+  // Leaves both eye openings out of everything painted on c from now on, until its restore().
+  // Without lm and to: the face on screen now. stage: c counts in stage units, 1 = 360 x 640, 2 = 720 x 1280.
+  // via: where a bent picture shows a point. guess: the face of a spell, for a moment without a measured one.
+  function spareEyes(c,{lm,to,stage=0,via,guess}={}){
+    if(!ownEyes()||!c?.clip)return false;
+    let at=to;
+    if(!lm){lm=root.RVFacePose?.sample?.()?.lm;at=tracking()?A?.to:null;}
+    if(stage&&at){
+      const w=root.innerWidth||360,h=root.innerHeight||640,k=Math.min(w/360,h/640),W=A?.W||720,H=A?.H||1280,put=at;
+      at=(x,y)=>{const p=put(x,y);let q={x:180+(p[0]/W-.5)*w/k,y:320+(p[1]/H-.5)*h/k};q=via?.(q.x,q.y)||q;return [q.x*stage,q.y*stage];};
+    }
+    let holes=[];
+    if(lm?.length>=468*3&&typeof at==='function')holes=eyes.map(e=>{
+      const ring=e[11].map(i=>at(lm[i*3],lm[i*3+1])),mid=[0,1].map(n=>ring.reduce((s,p)=>s+p[n],0)/ring.length);
+      return ring.map(p=>[mid[0]+(p[0]-mid[0])*1.14,mid[1]+(p[1]-mid[1])*1.14]);
+    }).filter(r=>r.every(p=>Number.isFinite(p[0]+p[1])));
+    if(!holes.length&&guess&&[guess.x,guess.eye,guess.faceW,guess.faceH].every(Number.isFinite)){
+      const q=guess,s=stage||1,a=q.tilt||0,g=(q.gap>8&&q.gap<90?q.gap:39)*q.faceW/200,co=Math.cos(a),si=Math.sin(a);
+      holes=[-1,1].map(n=>Array.from({length:16},(_,i)=>{const u=i*Math.PI/8,x=n*g+.115*q.faceW*Math.cos(u),y=.052*q.faceH*Math.sin(u);return [s*(q.x+x*co-y*si),s*(q.eye+x*si+y*co)];}));
+    }
+    if(!holes.length)return false;
+    c.beginPath();c.rect(-1e4,-1e4,3e4,3e4);
+    for(const r of holes){c.moveTo(r[0][0],r[0][1]);for(let i=1;i<r.length;i++)c.lineTo(r[i][0],r[i][1]);c.closePath();}
+    c.clip('evenodd');return true;
+  }
   const blend=(p,q,k=.5)=>[p[0]+(q[0]-p[0])*k,p[1]+(q[1]-p[1])*k];
   const heading=(p,q)=>Math.atan2(q[1]-p[1],q[0]-p[0]);
   const rise=x=>{const z=clamp(x);return z*z*(3-2*z);};
@@ -902,7 +940,7 @@
     const P=i=>to(lm[i*3],lm[i*3+1]),centers=[blend(P(33),P(133)),blend(P(263),P(362))];
     const u=dist(...centers);if(!(u>=13&&Number.isFinite(u)))return false;
     const age=Math.max(0,seconds||0),sway=Math.sin(age*1.57),op=c.globalAlpha??1;
-    const weight=boost?1.18:1,min=Math.max(.23,.66-u/190)*weight;
+    const own=ownEyes(),weight=boost?1.18:1,min=Math.max(.23,.66-u/190)*weight;
     c.save();
     try {
       c.globalCompositeOperation='source-over';
@@ -912,6 +950,7 @@
         if(!(w>u*.13&&w<u*.91&&opening<w*.89))continue;
         const tilt=heading(i,o),left=o[0]<i[0],k=op*rise((w/u-.13)/.23);
         const cheek=blend(P(innerCheek),P(outerCheek),.49);
+        if(own){c.save();spareEyes(c,{lm,to});}
         // Unequal key and fill at the actual hairline. Short tapered pools
         // at the temple and hair part leave forehead, eyes and background clear.
         if(rim>.008){
@@ -937,7 +976,8 @@
           light(c,upper,w*.62,w*.147,tilt,'155,217,255',cool*(boost?.36:.24));
           light(c,bottom,w*.36,w*.055,tilt,'230,248,255',cool*.34);
         }
-        if(peak>.008&&opening>w*.09){
+        if(own)c.restore();
+        else if(peak>.008&&opening>w*.09){
           const gain=k*peak*rise((opening/w-.09)/.21);
           const eye=lm.length>(iris*3+1)?P(iris):centers[j];
           const glint=dist(eye,centers[j])<w*.43?eye:centers[j];
@@ -1317,7 +1357,8 @@
     finally {c.restore();}
   }
   function configure(a,cam,apply){
-    enabled=!!(a?.on&&a.camMode&&cam);
+    group=!!(a?.on&&a.camMode&&a.groupCam&&cam);          // GROUP CAMERA: the picture only. No face, no gesture, no effect on anybody.
+    enabled=!!(a?.on&&a.camMode&&!a.groupCam&&cam);
     if(enabled)for(const n of ['RVFaceGlass','RVFaceExtras','RVFaceProps','RVCameraReacts'])root[n]?.warm?.(); // got ready beside the show, never in the middle of it
     eyeInk=enabled&&typeof a.eyeColor==='string'&&a.eyeColor!=='natural'?a.eyeColor:'';
     const next=enabled?root.RVStageHands?.modeFor?.(a)||'off':'off';
@@ -1363,12 +1404,12 @@
       root.RVFaceExtras?.active?.(t)||(gates.sad.on?'sad':gates.wow.on?'wow':gates.joy.on?'joy':gates.puff.on?'puff':'');
   }
   root.RVRealCamera={
-    face,warp,feed,configure,showContext,glint,options,mouth,drawAccents,command:switchOn,bite(t){biteAt=t;},
+    face,warp,feed,configure,showContext,glint,options,mouth,drawAccents,ownEyes,spareEyes,command:switchOn,bite(t){biteAt=t;},
     observeHands,pullCheek,wantsCheek:()=>checkCheek(now()),cancelCheek(){cheek=null;},
     pulling:()=>!!(cheek?.held||cheek?.release!=null),
     anchor:()=>tracking()?A:null, reservesClap:()=>enabled&&menu, open:()=>open,
     exclusive,tracking,silkOnly,captureAt:()=>tracking()?capture:0,
-    status:()=>({on:enabled,source:enabled&&root.__phoneBg?.()?.live?root.__phoneBg().direct?'camera':'phone':input!=='phone'&&fresh()?'obs':'',
+    status:()=>({on:enabled,group,source:(enabled||group)&&root.__phoneBg?.()?.live?root.__phoneBg().direct?'camera':'phone':input!=='phone'&&fresh()?'obs':'',
       input:enabled&&now()-inputAt<.8?input:'',lensReady:lensReady(),lens,reaction,boost,open,menu,choice,
       cheekReady:cheekReady(),cheekArmed:!!cheek,cheekHeld:!!cheek?.held,
       tearsLeft:Math.ceil(tearLeft(now())),eyes:enabled?root.RVFaceGlass?.state?.()||'none':'',

@@ -338,3 +338,13 @@ dialog#rvFitGuide #rvFitNext{min-width:170px;border-color:#ff8b97;background:lin
 /* the older board behind All controls: its first row starts beside the way back, not under it */
 #rdBack:not([data-stranded=true]){top:5px;padding:8px 18px}
 body:has(>#rdBack:not([hidden],[data-stranded=true])) #shTab .sh-top{padding-left:176px}
+
+/* BACK LIGHTS (js/host28/back-lights.js): the third place in the Worlds box, and a row in the Worlds tab and the All worlds drawer */
+/* words and switch side by side where the place is wide (Simple), one above the other where it is narrow (Studio, Split) */
+#rdLive .rd-venue .bl-cell{display:flex;flex-wrap:wrap;align-items:center;align-content:center;justify-content:space-between;gap:5px 8px;min-width:0;min-height:0;padding:4px 9px;border-radius:13px;border:1px solid #ffffff26;background:var(--s-chrome);box-shadow:var(--s-lip)}
+#rdLive .rd-venue .bl-cell span{flex:1 0 98px;min-width:0}
+#rdLive .rd-venue .bl-cell small{white-space:nowrap;letter-spacing:-.01em}
+#rdLive .bl-cell span b{display:block;font:700 max(14px,calc(13px/var(--k,1)))/1.15 RDLabel,'Chakra Petch',sans-serif;color:var(--s-ink)}
+#rdLive .bl-cell span small{display:block;margin-top:3px;font:500 max(12px,calc(12px/var(--k,1)))/1.2 "Noto Sans","Segoe UI",sans-serif;color:var(--s-dim)}
+#rdLive .wp .bl-row{margin:8px 0}
+#rdLive #wpDrawer .bl-row{gap:14px}

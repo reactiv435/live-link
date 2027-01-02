@@ -78,6 +78,13 @@
  #rdLive .pp-mochi h3{flex-wrap:wrap;row-gap:10px}
  #rdLive .pp-mochi h3 .pp-layout,#rdLive #rvStudio .sp-group .pp-mochi .pp-layout{order:1;flex:1 1 40%;max-width:none;height:32px;margin:0}
 }
+/* With the test gifts there as well (never in a live room), that extra line left half of Cheer, Pile on me, Jump at me and Bite
+   under Test Rose. From 424 px both choices fit beside the title with every word whole. */
+@container pp-mochi (min-width:424px) and (max-width:460px){
+ #rdLive#rdLive .pp-mochi h3:has(~.pp-gifts:not(.pp-viewers):not([hidden])){flex-wrap:nowrap;column-gap:6px}
+ #rdLive#rdLive#rdLive .pp-mochi h3:has(~.pp-gifts:not(.pp-viewers):not([hidden])) .pp-layout{order:0;flex:1 1 0;margin-inline:0;padding-inline:4px}
+ #rdLive#rdLive#rdLive .pp-mochi h3:has(~.pp-gifts:not(.pp-viewers):not([hidden])) .pp-mood{flex:0 0 114px}
+}
 #rdLive .pp-fx h3 .pp-signal{margin-left:auto;flex:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;font:700 13px/1 'Chakra Petch',system-ui,sans-serif;min-height:28px;min-width:91px;border:1px solid #454352;background:linear-gradient(180deg,#252630,#171821);border-radius:6px;padding:3px 8px;color:#dddde7}
 #rdLive .pp-fx h3 .pp-signal:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
 #rdLive .pp-fx h3 .pp-signal[data-level=on]{color:#86f3cc;border-color:#438573}

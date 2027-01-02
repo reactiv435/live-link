@@ -1,16 +1,16 @@
 {
- "points": 43166,
- "indices": 177780,
+ "points": 30441,
+ "indices": 179997,
  "posScale": 16000,
  "halves": [
   [
    0,
-   89040
+   89997
   ],
   [
-   89040,
-   88740
+   89997,
+   90000
   ]
  ],
- "rows": "x y z nx ny nz gold fold, int16; then uint16 triangles"
+ "rows": "x y z (round space of the skull, mask-crown.js seat) nx ny nz (head) open height, int16; then uint16 triangles"
 }

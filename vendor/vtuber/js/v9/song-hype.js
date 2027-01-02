@@ -12,7 +12,7 @@
   const paint=()=>root.RVStage?.redraw?.();
   const clip=(s,n)=>root.RV27Review?.clean?.(s,n)||'';
   const stamp=(at,t)=>Number.isFinite(at)&&at>0&&t-at>=-1500&&t-at<15000;
-  const profile={on:false,native:true,mask:false,theme:'crimson',always:true};
+  const profile={on:false,native:true,off:false,mask:false,theme:'crimson',always:true};
   // 19 Dec OWNER DECISION: the bar stays on stream for the whole song (GPT's look, ranks and flares unchanged). It still
   // steps aside for a card, a gift or a question, and is gone between songs. Hidden switch: avatar message hypeAlways:false.
   let record=null,previous=null,breakCard=null,turn=0,lastTip=-Infinity;
@@ -147,13 +147,13 @@
     const on=m?.on===true,mask=!!m?.mask;
     const url=mask&&m.overlay?.show!==false&&m.overlay?.url;
     const web=url&&(root.VTSign?.overlayUrl?root.VTSign.overlayUrl(url,root.location?.host):true);
-    const native=m?.hypeBar==='stage'||(m?.hypeBar!=='external'&&!web);
+    const off=m?.hypeBar==='off',native=!off&&(m?.hypeBar==='stage'||(m?.hypeBar!=='external'&&!web));      // off: no bar and no flames
     const guides=m?.audienceCards?.enabled!==false&&root.location?.host!=='127.0.0.1:18791';
     if(!guides)endBreak();
-    const change=profile.on!==on||profile.native!==!!native||profile.mask!==mask;
+    const change=profile.on!==on||profile.native!==!!native||profile.off!==off||profile.mask!==mask;
     const hostChanged=profile.mask!==mask;
     const theme=root.RVColours?.panels()||'crimson',newPalette=theme!==profile.theme;
-    Object.assign(profile,{on,mask,guides,native:!!native,theme,always:m?.hypeAlways!==false,host:mask?'':String(m?.character||'')});
+    Object.assign(profile,{on,mask,guides,native:!!native,off,theme,always:m?.hypeAlways!==false,host:mask?'':String(m?.character||'')});
     if(change){
       if(!on)blocked=false;
       if(hostChanged||!on){finishPoll();retireRelay();}
@@ -189,6 +189,8 @@
       }).catch(()=>{});
     }else img.src='/api/pic?u='+encodeURIComponent(src);
   }
+  // Where the strip asks for taps it says in turn what this is: four seconds of twelve, and first of all.
+  const tells=(r,t)=>(t-r.start)%12000<4000;
   function shown(r,t){
     return Math.round(r.from+(r.taps-r.from)*ease((t-r.changed)/365));
   }
@@ -414,18 +416,24 @@
   }
   // In 720 x 1280 picture coordinates. Preserve the welcome area at 780,
   // right control rail, faces, host video, overlay, and other active copy.
-  let place=null,painted=null;
+  let place=null,painted=null,flare={at:0,side:'',gone:0};
   const TOP_BAND=198,CHAT_TOP=800;      // under the waveform strip (y 160-192); TikTok's chat from ~64% (GPT)
+  // The bar and, for its moment, the rank banner beside it. Others keep clear of both.
+  function whole(){
+    const p=painted,b=p?.banner;
+    return b?{x:p.x,y:Math.min(p.y,b.y),w:p.w,h:p.h+b.h}:p;
+  }
   function layoutChanged(head,sign,overlay){
     if(!painted||painted.forced)return false;      // FIX-F: a last-resort bar is re-placed on the next redraw anyway
+    const all=whole();
     if(painted.hair&&head&&Number.isFinite(head.eye))return painted.y+painted.h>head.eye-.45*Math.max(48,head.faceH||117);
     if(head&&Number.isFinite(head.eye)){
       const w=Math.max(41,head.faceW||96),z=Math.max(48,head.faceH||117);
       const b={x:head.x-w,y:head.eye-.67*z-11,w:w*2,h:z*1.85+15};
-      if(intersects(painted,b))return true;
+      if(intersects(all,b))return true;
     }
     for(const r of [sign,overlay]){
-      if(r&&intersects(painted,{x:r.x/1.5,y:r.y/1.5,w:r.w/1.5,h:r.h/1.5}))return true;
+      if(r&&intersects(all,{x:r.x/1.5,y:r.y/1.5,w:r.w/1.5,h:r.h/1.5}))return true;
     }
     return false;
   }
@@ -436,8 +444,8 @@
     // 19 Dec owner review (TikTok LIVE): the bottom third of the portrait is TikTok's chat, gift bar and comment box, the
     // top ~12% its host badge / viewers / close (GPT's audience monitor, Studio-31 audience.css). So the bar's FIRST home
     // is the TOP BAND: right under the waveform strip (js/v9/stage-wave.js, y 160-192), above the head, never over the
-    // face. A rank-up flare (107 px over the bar) pushes the bar down by its own height for the moment. Only when the
-    // face is too high for the band (the flare's transparent wing tips may use the 6 px gap under the strip) does it go to mid-chest (half a face height under the chin, the cards' rule), and
+    // face. Dec 31: a rank-up never moves the bar. Its banner takes the free place over the bar, else the one under it, else
+    // the bar says the rank by itself. Only when the face is too high for the band does the bar go to mid-chest (half a face height under the chin, the cards' rule), and
     // never below CHAT_TOP 800. No face = the band, then the rows as before.
     let faceLow=null,chest=null;
     if(head&&Number.isFinite(head.eye)){
@@ -480,15 +488,23 @@
     }
     for(const small of [false,true])for(const pass of faceLow===null?['top','old']:['top','chest','old']){
       const height=small?58:h,bottom=Math.min(pass==='old'?748:CHAT_TOP,signUp?717:Infinity)-height;      // FIX-F: <=56 % with the sign up
-      for(const full of celebrate&&!small?[true,false]:[false]){
-        const rows=pass==='top'?[TOP_BAND+(full?101:0)]:pass==='chest'?[place?.y,Math.round(chest-height/2),Math.ceil(faceLow+8),...taken.map(a=>Math.ceil(a.y+a.h+8))]:
+      {
+        const rows=pass==='top'?[TOP_BAND]:pass==='chest'?[place?.y,Math.round(chest-height/2),Math.ceil(faceLow+8),...taken.map(a=>Math.ceil(a.y+a.h+8))]:
           [place?.y,Math.min(626,bottom),bottom,314,420,518,258,...taken.flatMap(a=>[Math.ceil(a.y+a.h+8),Math.floor(a.y-height-8)])];
         for(const edge of rows){
           if(!Number.isFinite(edge))continue;
-          const y=Math.round(edge),box={x:40,y:y-(full?107:0),w:576,h:height+(full?107:0)};
-          if(box.y<TOP_BAND-(full?6:0)||y>bottom||(pass==='chest'&&box.y<faceLow)||taken.some(a=>intersects(box,a)))continue;
-          painted=box;
-          return place={x:40,y,w:576,calm:!!media?.matches,quiet:!full,small};
+          const y=Math.round(edge),box={x:40,y,w:576,h:height};
+          if(y<TOP_BAND||y>bottom||(pass==='chest'&&y<faceLow)||taken.some(a=>intersects(box,a)))continue;
+          // Where the banner goes is decided once for each rank-up, with a little room to spare. If a face or a sign needs
+          // the place later, it fades and stays away until the next rank-up. A nod never makes it blink.
+          const spots={over:{x:40,y:y-107,w:576,h:107},below:{x:40,y:y+height,w:576,h:101}};
+          const fits=(b,spare)=>b.y>=TOP_BAND-6&&b.y+b.h<=(signUp?717:CHAT_TOP)&&clearOf({x:b.x,w:b.w,y:b.y-spare,h:b.h+2*spare},taken);
+          if(celebrate&&flare.at!==celebrate.at)
+            flare={at:celebrate.at,side:small?'':fits(spots.over,8)?'over':fits(spots.below,8)?'below':'',gone:0};
+          if(celebrate&&flare.side&&!flare.gone&&(small||!fits(spots[flare.side],0)))flare.gone=celebrate.now;
+          const fade=celebrate&&!small&&flare.side?flare.gone?1-ease((celebrate.now-flare.gone)/260):1:0,banner=fade>0?spots[flare.side]:null;
+          painted=banner?{...box,banner}:box;
+          return place={x:40,y,w:576,calm:!!media?.matches,quiet:!banner,small,below:!!banner&&flare.side==='below',fade};
         }
       }
     }
@@ -512,13 +528,13 @@
       finishPoll();place=null;
     }else arm(t+225);
   }
-  // The host's own forms (hype-forms.js) are painted under the bar, on every look, bar or no bar.
-  function project(c,args){
-    const forms=root.RVHypeForms;let alive=false;
-    if(forms?.paint)try{alive=forms.paint(c,{hype:enabled()?sample():null,blocked:!!args.blocked,box:painted})===true}catch{/* the bar goes on without them */}
-    return panel(c,args)||alive;
+  // The host's own forms (hype-forms.js), on every look, bar or no bar. The stage paints them before the
+  // names of a gift and before the bar, so a giver's thank-you is never under the flames.
+  function flames(c,{blocked=false}={}){
+    const forms=root.RVHypeForms;if(!forms?.paint)return false;
+    try{return forms.paint(c,{hype:enabled()&&!profile.off?sample():null,blocked:!!blocked,box:whole()})===true}catch{return false/* the bar goes on without them */}
   }
-  function panel(c,args){
+  function project(c,args){
     const t=now(),r=record;
     const active=open(r,t);
     painted=null;
@@ -563,11 +579,12 @@
       if(r.show&&!flaring&&!r.show.leaving){r.show.end=Math.min(r.show.end,t+420);r.show.leaving=true}   // fade out, don't blink
     }
     if(r.show&&profile.native&&(!occupied||r.show.reason==='rank'&&(!relay||flaring)||relay&&r.show.leaving)){
-      const where=lane(args,f.rise>.001,106,true);
+      const where=lane(args,f.rise>.001&&{at:r.riseAt,now:t},106,true);      // which rank-up it is, and when
+      if(f.rise>.001&&flare.at!==r.riseAt)flare={at:r.riseAt,side:'',gone:0};      // it began on a small bar: that one has no banner
       if(where){
         let a=ease((t-r.show.at)/235)*ease((r.show.end-t)/420);
         c.save();c.globalAlpha*=a;
-        art.draw(c,{...f,cover:r.img,title:r.title,artist:r.artist},where);
+        art.draw(c,{...f,cover:r.img,title:r.title,artist:r.artist,tell:tells(r,t)},where);
         let live=false;try{live=root.RVHypeForms?.bar?.(c,f,painted)===true}catch{/* no sparks */}
         c.restore();
         anim=a<1||f.rise>0||f.phase<1||f.wavePhase<1||t-r.changed<380||live;
@@ -626,12 +643,12 @@
     if(r.show)arm(r.show.end);
     return anim;
   }
-  root.RVSongHype=Object.freeze({configure,observe,event,audience,disconnect,sample,project,flush,layoutChanged,
-    linkedRoom,chatPoll,arrivalReady:()=>wardrobe&&linkedRoom(),occupiedBox:()=>painted,takeover:()=>takeover,
+  root.RVSongHype=Object.freeze({configure,observe,event,audience,disconnect,sample,flames,project,flush,layoutChanged,
+    linkedRoom,chatPoll,arrivalReady:()=>wardrobe&&linkedRoom(),occupiedBox:()=>whole(),takeover:()=>takeover,
     flaring:()=>!!record&&open(record,now())&&now()<(record.flareEnd||0),
     active:()=>open(record,now()),
     native:()=>profile.native&&open(record,now()),
-    clearNameTop:y=>painted&&intersects(painted,{x:40,y,w:576,h:48})?Math.ceil(painted.y+painted.h+8):y,
+    clearNameTop:y=>{const b=whole();return b&&intersects(b,{x:40,y,w:576,h:48})?Math.ceil(b.y+b.h+8):y;},
     questionBusy:()=>!!poll,
     guiding:()=>!!breakCard,
     isVoting:()=>!!poll?.visible});

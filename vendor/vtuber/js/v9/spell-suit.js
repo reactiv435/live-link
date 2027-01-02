@@ -59,7 +59,7 @@
   }
   const first=e=>e.group==='come'&&e.i<FIRST;
   function rest(){for(const p of packs.values())free(p,first);shown='';}
-  function warm(){for(const k of KINDS)open(k);}
+  function warm(kinds=KINDS){for(const k of kinds)open(k);}
   function best(p,group,i,back){
     const e=p.live.get(group+i);if(e?.ready)return e;
     let pick=null;for(const q of p.live.values())if(q.group===group&&q.ready&&(!pick||(back?abs(q.i-i)<abs(pick.i-i):q.i<=i&&(pick.i>i||q.i>pick.i))))pick=q;

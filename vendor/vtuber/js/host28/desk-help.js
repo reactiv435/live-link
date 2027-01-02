@@ -3,13 +3,14 @@
 // Names live where the buttons are built; this file only explains them.
 (function(root){
   'use strict';
+  const BACK='The moving lamps, beams, lasers, sparks and fire behind you, in every world. Off leaves just the world. Your choice is remembered.';
   const T={
     // pages and frame
     'do:setup':'Get ready before a show: camera, face scan and picture checks.',
     'do:review':'Listen to songs, score them and run the queue.',
     'do:perform':'Everything you use while you are live.',
     'do:repair':'Something wrong? Start here. It finds the problem and restarts just that part.',
-    'do:settings':'Colors, sign, timer and hand profiles.',
+    'do:settings':'Colors, sign and timer.',
     'do:mirror':'See your own camera beside your character, to check framing.',
     'do:advanced':'Every control in one searchable list.',
     'bk:help':'Short answers and a replay of the first-run tour.',
@@ -44,7 +45,8 @@
     '#openCards':'Cards viewers see: grades, welcomes, countdown. Choose which are on.',
     'cards:clear':'Takes the card off the stream now.',
     // pads
-    'do:lights':'Moves the stage lights in the 3D rooms.',
+    '#rdBackLights':BACK,'#wpBackLights':BACK,'#wpBackLights2':BACK,'mirror:dkBackLights':BACK,
+    'do:lights':'A short light cue in the 3D rooms. The lights that always move behind you are “Back lights”.',
     'pp:take':'Changes to the room you picked, with the transition on the left.',
     'pp:fx:power':'Turns every effect your hands make on or off. Picking up Mochis has its own switch.',
     '.pp-signal':'What your hands are doing right now. Press it if an effect does not follow your hands.',
@@ -73,6 +75,8 @@
     'magic:level':'How easily your face and hands set off effects. Low needs a big move, High reacts to small ones. The Mochi mood is a separate key.',
     // face cam
     'do:face':'Shows your real face with effects on it.',
+    '#mxGroupCam':'Two or more people in one camera picture, with the full show on top. Nobody is scanned. Press again to go back.',
+    '#rdCamGroup':'Two or more people in one camera picture, with the full show on top. Nobody is scanned. Press again to go back.',
     'target:rvLens':'Stretches your real face when you smile, frown or gasp, like a cartoon.',
     'target:rvReaction':'Adds shine, sparkle and tears to your real face when it shows a feeling.',
     'target:rvBoost':'Makes the face effects bigger, so they read on a small phone.',
@@ -139,7 +143,7 @@
     'sample:cheer':'Hear the cheer after a song.','sample:gold':'Hear the Golden Buzzer cheer.','toggleTalk:':'Stops or starts Mochi chatter. Cheers stay on.','hush:':'Silences every Mochi sound.','#mxRate':'How often the Mochis chatter.',
     // show bank
     'target:rvGo-call':'Welcomes the artist by name with their cover on stage.','target:rvGo-listen':'Calm picture while the song plays.','target:rvGo-vibe':'Livelier picture that moves with the song.','target:rvGo-reveal':'Shows the grade you just gave, with fireworks.',
-    'mirror:dkTransform':'Changes your mask’s look with the style you picked below.','mirror:dkTfBeat':'Waits for the next beat before changing.',
+    'mirror:dkTransform':'Burns the mask away to your real face. Press again to bring the mask back.','mirror:dkTfBeat':'Waits for the next beat before changing.',
     'mirror:dkSignHide':'Shows or hides your sign on the stream.','mirror:dkSignOn':'Uses a sign in this show.','mirror:dkOverlayHide':'Shows or hides the TikTok overlay.','mirror:dkOverlayOn':'Uses the TikTok overlay in this show.',
     'mirror:dkCdStart':'Starts or stops the countdown.','mirror:dkMinDown':'One minute less.','mirror:dkMinUp':'One minute more.','mirror:dkCdMusic':'Plays music during the countdown.','mirror:dkCdFade':'Fades the countdown music out.','range:dkCdVol':'How loud the countdown music is.',
     'watch:pad':'Your character turns to watch a video with the viewers.','watch:switch':'Does that by itself when a song video plays.','watch:stream':'Shows the video on the stream too. Off means only you see it.','watch:look':'Mochis face the screen, or sit with their backs to you like a cinema.',
@@ -175,7 +179,7 @@
     'care:safe':'Lighter effects right now, for a slow computer. Press again to go back.','care:auto':'If the picture is choppy for five seconds, effects get lighter by themselves.','care:log':'Saves a list of what happened in this show, for when you ask for help.',
     // settings
     'care:theme':'Pick the theme of this desk and of your cards, and add your show sign.','care:sign':'The video or picture on your sign, its size and its place.','care:overlay':'Connect the TikTok overlay and choose where it sits.','care:timer':'A timer viewers can see: how long, where it sits and the sound at the end.',
-    'care:meter':'Which song and which taps the hype bar and Now Playing follow.','care:gifts':'Gift sounds, the gift cannon and the roll call.','care:wardrobe':'Glasses, clothes and special effects of the 3D characters.','care:profiles':'Switch between the hand scans you saved.',
+    'care:meter':'Which song and which taps the hype bar and Now Playing follow.','care:gifts':'Gift sounds, the gift cannon and the roll call.','care:wardrobe':'Glasses, clothes and special effects of the 3D characters.','care:people':'Goes to Setup, where you choose who hosts. Each person has their own face scan.',
     'care:keys':'See and change which keyboard keys do what.','care:advanced':'Every control in one searchable list.','care:setup':'Your camera, microphone and face scan.','care:repair':'Something wrong? Start here. It finds the problem and restarts just that part.',
     // your camera, and the empty room picture for Vanish
     '#rdCamUse':'Puts a camera of this computer on the show, or stops using it.','#rdCamList':'Every camera on this computer. Pick the one that shows you.',
@@ -186,7 +190,18 @@
     '#rvHypeBar':'Where the hype bar gets its numbers.','#hypeBar':'Where the hype bar gets its numbers.','#rvWakeHere':'Turns on the names on the picture: roll call, new links, and viewers who say here.','#rvGiftRetry':'Loads the gift animation again if it does not show.',
     '#rvCameraWatch':'Shows the chosen camera here, so you can check it.','#rvSmallPicture':'Shows or hides a small picture of your camera, for you only.','#rvReaction':'Draws tears and highlights on your real face with your expressions.',
     '#rvBoost':'Natural copies you exactly. Stage makes every expression bigger.','#rvHeat':'Your real face turns hot and red.','#rvConfused':'Question marks for when you are confused.','#rvTears':'Tears run down your real face.',
-    '#rvHost':'Switch between the hand scans you saved.','#spKeys':'Shows which keyboard key starts each card.','#spSong':'The song’s name on the card. Leave it empty to use the one playing.','#spSender':'Who sent the song.','#spScore':'The grade on the card, from 0 to 10.','#rvHostRetry':'Loads your character again if it does not show.','#rvExport':'Saves a list of what happened in this show, for when you ask for help.','#shFmLess':'A wink or nod has to be bigger before it counts.','#shFmMore':'Small winks and nods count too.','#shClose':'Leaves this page.',
+    '#rvHost':'Who is hosting. Each person has their own face scan and hand size.',
+    // WHAT IS ON MY SHOW (my-show.js)
+    '#rdMyMix-simple':'You, the song, the names and the Mochis. Everything that moves by itself goes off. Your look and camera stay.',
+    '#rdMyMix-standard':'Adds lights, hand magic, the gift cannon and a few calm moments.',
+    '#rdMyMix-full':'Everything is on, with more moments and louder Mochi jokes.','#rdMyUndo':'Goes back to the mix you had before you pressed Simple show, Standard show or Full show.',
+    '#rdMyRow-cards':'Cards for the song, the grade, a pass and a thank-you.','#rdMyRow-hype':'The hype bar and the flames around you, both together.','#rdMyRow-mochis':'All Mochis at once. Off clears them from the stream; the people who are there come back when it is on again.',
+    '#rdMyRow-names':'Viewer names, new links and the roll call board.','#rdMyRow-banner':'A small sign that tells viewers the next song and how the show works.','#rdMyRow-wave':'The sound wave of the song.',
+    '#rdMyRow-lights':'The lamps, beams, lasers, sparks and fire behind you.','#rdMyRow-face':'Lets your face and hands start effects without a key.','#rdMyRow-hands':'Spells and effects from your hands. Picking up Mochis has its own switch.',
+    '#rdMyRow-auto':'Small moments the show picks by itself. How many is set at the bottom of the desk.','#rdMyRow-jokes':'What the Mochis say in their bubbles.','#rdMyRow-cannon':'Shoots gifts at you. Off: a mask plays its own gift effect.',
+    '#rdMyRow-tricks':'Words in the chat set off tricks on your mask.','#rdMyRow-votes':'Lets a vote for the chat start by itself.','care:myshow':'Simple show, Standard show or Full show, and a switch for every part.',
+    ...Object.fromEntries([1,2,3].map(n=>['#rdWho'+n,'Press the person who hosts tonight. Each person has their own face scan, hand size and hand magic.'])),'#rdWhoScan':'Scans the face of the person who is chosen here.','#rdWhoName':'Gives this person a name on this computer. Viewers never see it.',
+    '#rdWhoText':'The name of the person who is chosen here. Only this computer knows it.','#rdWhoSave':'Keeps the name you typed.','#rdWhoCancel':'Closes this and keeps the old name.','#spKeys':'Shows which keyboard key starts each card.','#spSong':'The song’s name on the card. Leave it empty to use the one playing.','#spSender':'Who sent the song.','#spScore':'The grade on the card, from 0 to 10.','#rvHostRetry':'Loads your character again if it does not show.','#rvExport':'Saves a list of what happened in this show, for when you ask for help.','#shFmLess':'A wink or nod has to be bigger before it counts.','#shFmMore':'Small winks and nods count too.','#shClose':'Leaves this page.',
     '#dkAlertGo':'Opens the OBS link settings.','#dkClose':'Closes these settings.','#dkMicSens':'How strongly your voice moves the mouth.','#dkMicGate':'Ignores quiet room noise. Turn it up if the mouth moves while you are silent.','#dkMicOn':'Starts or stops the microphone that moves the mouth.','#dkFaceHold':'How long a face you pick stays before your own face leads again.','#dkBossMusic':'Plays Mortis Rex under a boss fight when no song is on.',
     '#fcPreset':'Default is everything on. Chill keeps four small ones. Wild has everything and reacts sooner.','#fcPulse':'The edges of the picture pulse with the beat.','#fcTongue':'How far your lips must open before your tongue counts. Left is easier.','#fcReset':'Puts these face effects back to standard.',
     '#camMode':'Shows your real face with effects instead of a mask.','#zoom':'Makes you bigger or smaller in the picture.','#offx':'Moves you left or right in the picture.','#offy':'Moves you up or down in the picture.','#placeReset':'Puts you back in the middle.',
@@ -203,7 +218,7 @@
   const PLACE={ // the row of keys that open more controls, and the tabs inside
     all:'Every other control, all in one place.',hosts:'Choose which character is on the stream.',masks:'Choose a mask to wear.',worlds:'Choose the room behind you.',
     camera:'Show your real face, with effects on it.',dance:'Dances for your character.',hands:'What your hands can make: fire, space and more.',look:'Faces, a kiss and costume tricks for your character.',
-    lights:'Stage lights, colors and how rooms change.',crowd:'Mochis, chat votes and gifts.',show:'Countdown, welcome, your sign and the cards viewers see.',boss:'Boss fights with your viewers.',
+    lights:'Back lights, colors and how rooms change.',crowd:'Mochis, chat votes and gifts.',show:'Countdown, welcome, your sign and the cards viewers see.',boss:'Boss fights with your viewers.',
     sounds:'Every sound effect, 16 at a time.',mix:'Zoom or move your picture, and set how loud the sounds are.'};
   const G={ // when a control has no line of its own
     legacy:l=>'Switch to '+l+'. Viewers see a short branded transition, never a blank screen.',
@@ -283,14 +298,14 @@
   const FULL={'Masks only: On stage, Masks':'Masks only. Open Masks under On stage and pick one.','Face Cam only: On stage, Face Cam':'Face Cam only. Press Use Face Cam first.','Start the portrait first':'Start the portrait first.'};
   const FACE_KEYS=/^rv(Tears|Heat|Confused|Cheek|Reaction|Lens|Shelf|Boost)$/,PAUSED='Press Start portrait first.';
   const LOOKS=['do','target','mirror','pick','range','text','attack','hold','viz','place','world','mask','maskface','legacy','mood','liveFace','sample','samplecard','beat','fade','chipOf','fav'];
-  const settings=()=>root.__vt?.settings||{},wearing=()=>settings().mask?settings().camMode?'cam':'mask':'';
+  const settings=()=>root.__vt?.settings||{},wearing=()=>settings().mask?settings().camMode?'cam':'mask':'',many=()=>wearing()==='cam'&&settings().groupCam===true;
   // votes and boss bars: the older board already works out why (no mask, or Mask tricks is off)
   const tricks=()=>{const t=plain(root.document?.getElementById('dkBarsWhy')?.textContent||''),s=t&&root.RVDeskBanks?root.RVDeskBanks.shortWhy(t):t;return FULL[s]||s;};
   function because(el,on){
     const d=el.dataset||{},w=wearing(),k=['do','dr','target','mirror','pick','range','text'].map(a=>d[a]?a+':'+d[a]:'').find(Boolean)||'';
     if(WHY[k])return WHY[k];
     if(k.startsWith('do:dance-'))return on===false?PAUSED:!settings().mask&&/^(cat07|hatter15)$/.test(settings().character||'')?'Waiting for your host to appear.':'Dances need Melanie or Scientist on screen.';
-    if(k.startsWith('do:world-')||d.world)return w==='cam'?'Face Cam shows your own room. Choose a character or a mask first.':'';
+    if(k.startsWith('do:world-')||d.world)return w==='cam'?(many()?'Group camera':'Face Cam')+' shows your own room. Choose a character or a mask first.':'';
     if(/^(pick:dkVoteWhich|range:dkBarsY|text:dkOwn[QA])$/.test(k))return tricks()||(d.text?'Choose “My own question” in Which vote first.':'');
     return w==='cam'&&(FACE_KEYS.test(d.target||'')||'rearmFace' in d)?on===false?PAUSED:'Waiting for your camera.':'';
   }
@@ -303,7 +318,7 @@
     // Only a key that belongs to a look may blame the look. A key of Setup, Settings or a window is simply not ready.
     const d=el.dataset||{};
     if(!late&&!('why' in d)&&!LOOKS.some(k=>k in d))return 'Not ready yet. Wait a moment, then press it again.';
-    return late?'Waiting for your mask to appear.':wearing()==='cam'?'Face Cam cannot do that. Choose a character or a mask.':'This look cannot do that. Try another character, a mask or Face Cam.';
+    return late?'Waiting for your mask to appear.':wearing()==='cam'?(many()?'Group camera':'Face Cam')+' cannot do that. Choose a character or a mask.':'This look cannot do that. Try another character, a mask or Face Cam.';
   }
   const api={TEXT:T,GROUPS:G,ATTRS,lookup,boardLine,oldLine,whyNot,because,WHY,label};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}

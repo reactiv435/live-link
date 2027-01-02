@@ -10,6 +10,10 @@ let el,host,local=false;
 // 19 Dec playtest: ON by default (the owner never found the switch, so no card ever showed). Cards still fire only
 // from the paired site feed; this file still issues no award or verdict. The Studio desk mirrors these switches.
 const state={enabled:true,sound:false,landing:false,chat:true,arrive:true,intro:true,pass:true,gold:true,award:true,boost:true,placed:true};
+// Jan 1: a switch stays as the host left it, also after a restart. Only the switches above, only on or off.
+const KEPT='rv-audience-cards';
+try{const was=JSON.parse(root.localStorage.getItem(KEPT));if(was&&typeof was==='object'&&!Array.isArray(was))for(const k of Object.keys(state))if(Object.hasOwn(was,k)&&typeof was[k]==='boolean')state[k]=was[k]}catch{}
+const keep=()=>{if(!local)try{root.localStorage.setItem(KEPT,JSON.stringify(state))}catch{}};
 const put=(s,v)=>{if(s.textContent!==v)s.textContent=v};
 const opts=(k,title)=>'<label><input type="checkbox" data-card-setting="'+k+'" '+(state[k]?'checked':'')+'>'+title+'</label>';
 // Sample cards and stale acknowledgments cannot substantiate a public
@@ -64,7 +68,7 @@ function mount(target,read,privateMode){
  el.addEventListener('change',e=>{
    const key=e.target.dataset.cardSetting;
    if(!Object.hasOwn(state,key)||key==='enabled'&&local)return;
-   state[key]=e.target.checked===true;const v=host();if(!v)return;v.claim();v.sendAvatar();paint(v)
+   state[key]=e.target.checked===true;keep();const v=host();if(!v)return;v.claim();v.sendAvatar();paint(v)
  });
  el.addEventListener('click',e=>{
    const b=e.target.closest('button');if(!b||b.disabled)return;
@@ -77,7 +81,7 @@ function mount(target,read,privateMode){
 const KEYS=['enabled',...sets.map(s=>s[0])];
 function set(key,on){
  if(!KEYS.includes(key)||local)return false;
- state[key]=on===true;
+ state[key]=on===true;keep();
  const box=el?.querySelector('[data-card-setting="'+key+'"]');if(box)box.checked=state[key];
  const v=host?.();if(v){v.claim();v.sendAvatar();paint(v)}
  return true

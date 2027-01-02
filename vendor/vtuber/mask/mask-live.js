@@ -77,6 +77,8 @@
     function before(t){
       const q=pending;if(!q)return;
       q.take=false;
+      // The wait counts from the first picture drawn: a page may be open long before Start.
+      if(!q.drawn){q.drawn=true;q.at=t;}
       const status=check(q.name);
       if(status==='fail'||(status!=='ready'&&t-q.at>(/3d$/.test(q.name)?45:15))){
         failed=q.name;cancel();return;
@@ -141,7 +143,7 @@
     canvas.width = width; canvas.height = height;
     const G = GL.create(canvas);
     const t0 = performance.now(), now = () => (performance.now() - t0) / 1000;
-    let core = null, looks = null, provisional = false;
+    let core = null, looks = null, provisional = false, finder = null, found = null;
     // V9 (mask-v9.js): a high-end STYLE switched on top of the look. Nothing of it is made until one is asked for.
     let v9 = null;
     // V9 HANDS (mask-hands.js + an effect file): his hands and a live visual between them. Nothing of it is made until it is switched on.
@@ -192,9 +194,10 @@
     function build(n) {
       core = Core.create({ neutral: n, bsNames, restR, boost: provisional ? 0 : 1 });
       core.eyeLock = S.eyeLock;
+      finder = Core.finder({ names: bsNames, saved: provisional ? null : n });      // no scan, or somebody else's: their own resting face, from calm moments of the show
       looks = Looks.create(G, core);
       if (v9) v9.setCore(core);
-      head = null; cx = null;
+      head = null; cx = null; S.look1 = now() + 1;
       warm();
     }
     /**
@@ -229,8 +232,9 @@
     }
     function setNeutral(n) {
       // A new host without a saved neutral uses the original first-frame path.
+      if(!n&&found){provisional=false;build(found);return;}
       if(!n){core=null;head=null;cx=null;provisional=true;return;}
-      provisional = false; build(n);
+      provisional = false; found = null; build(n);
     }
     if (neutral) build(neutral);
     if (style && style !== 'classic') setStyle(style);
@@ -373,6 +377,8 @@
         try { provisional = true; build(Core.calibrate([{ lm, bs, mat }, { lm, bs, mat }, { lm, bs, mat }, { lm, bs, mat }, { lm, bs, mat }, { lm, bs, mat }, { lm, bs, mat }, { lm, bs, mat }], bsNames, size)); } catch (e) { return false; }
       }
       const b = performance.now();
+      const own = !idle && finder && finder.add(lm, bs, mat, size, tMs, core.neutral);
+      if (own) { core.adopt(own); found = own; }
       const ok = core.process(lm, bs, mat, size, tMs);
       if (hfx && !idle) hfx.face(lm, size);
       S.coreMs += (performance.now() - b - S.coreMs) * 0.05;
@@ -450,6 +456,11 @@
     function busy() { const s = fx.sample(now()); return !!((stage && stage.busy()) || s.busy > 0 || s.missiles.length || s.glints.length || s.lock || Math.abs(s.scale - 1) > 0.02 || s.shatter > 0.05 || s.brace > 0.05 || s.rainbow > 0.05); }
     /** V9: 'classic' (what the Mask has always been) or a style on top of it ('core' = Reactiv Core). The change is a transform, about 1.5 s. */
     function setStyle(name) {
+      const was = S.style || 'classic', ok = putStyle(name);
+      if (ok && name !== was) { S.look1 = now() + 1; S.mended = false; }      // a change keeps the face that is there: look at it again, and mend it once if it is empty
+      return ok;
+    }
+    function putStyle(name) {
       if (name === 'classic') { S.style = name; if (v9) v9.setStyle(name); if (stage && stage.setHypeTone) stage.setHypeTone('classic', false); return true; }
       const m = styleOn(); if (!m || !m.setStyle(name)) return false;
       S.style = name; if (stage && stage.setHypeTone) stage.setHypeTone(name === 'quantum' || name === 'matrix' ? name : 'classic', name !== 'classic'); return true;
@@ -635,11 +646,29 @@
     /** 0..1: how loud the mask's own gift sounds are right now (0 = none sounding, or sounds off). From what was scheduled, not measured. */
     function sfxLevel() { const t = now(); let v = 0; for (const p of playing) if (t >= p[0] - 0.05 && t < p[1]) v = Math.max(v, p[2] * Math.min(1, (p[1] - t) / 0.25 + 0.2)); return S.sounds ? v : 0; }
     function hfxFail(e) { if (!S.hfxErr) { S.hfxErr = String(e); console.warn('V9 HANDS:', e); } }
+    /** GROUP CAMERA: two or more people on his real camera and nobody is scanned. place(w, h) = where the boss battle happens; null = one
+     *  host again. No face is waited for, and the Mask nobody sees is not worked out: only the effects layer is drawn. */
+    function nobody(place) {
+      const fn = typeof place === 'function' ? place : null;
+      if (fn === (S.nobody || null)) return true;
+      S.nobody = fn; if (camOn()) cam.still(fn);
+      return true;
+    }
+    function drawNobody() {
+      const b = performance.now(), t = now(); S.lastDraw = t; S.hit = 0;
+      sounds(t);
+      if (cam && cam.active(t)) cam.frame(t, { core: null, fx: fx.sample(t), pic: null });
+      S.drawMs += (performance.now() - b - S.drawMs) * 0.05;
+      return true;
+    }
     function draw() {
+      if (S.nobody) return drawNobody();
       if (!core) return false;
       if (!head) { if (!S.worldOnly) return false; head = { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], x: 0, y: 0, scale: 1 }; }      // HOST WORLDS: no tracked face is needed for a world behind a host
       const b = performance.now(), t = now(), dt = S.lastDraw === null ? 1 / 30 : Math.min(0.1, t - S.lastDraw);
       S.lastDraw = t;
+      // one look at the face a second after it is made: an empty or inside-out one (Core without its gold) is made again, once, from the face that is there (Face Cam shows none: it waits)
+      if (S.look1 && t > S.look1 && !(cam && cam.active(t))) { S.look1 = 0; if (!S.worldOnly && !S.mended && !Core.whole(core)) { S.mended = true; console.warn('the mask came up empty: made again'); core = null; head = null; cx = null; provisional = true; return false; } }
       if (core.compact) {
         const age = b - core.compact.received;
         if (age >= 340) compactFace(null);
@@ -716,6 +745,8 @@
       // Behind a hero (HOST WORLDS) it is the hero who goes, and the world is told the same way.
       scene.away = root.RVSpellVanish?.away?.() || 0; scene.tear = !S.worldOnly && root.RVSpellVanish?.tear?.() || null;
       if (scene.tear?.k > .95) { scene.faceK = 0; scene.v8 = null; }
+      // the body glow (js/v9/body-glow.js) lies behind this Mask: it takes its outline from what is drawn after the room
+      if (!S.worldOnly && !S.visual) try { window.RVBodyGlow?.mask?.(G, scene, canvas); } catch (e) { /* no light this frame */ }
       looks.draw(look, scene);
       if (S.mode === 'face' && !S.visual && !S.worldOnly && scene.faceK !== 0) S.visibleAt = t;
       if (melt) melt.restore();      // V9 MELT: the mesh is his again (if the drawing threw: put back at the start of the next picture)
@@ -799,7 +830,7 @@
       /** V9: sounds for a layer outside the Mask (the fight in camera mode): [{ t (the Mask's clock), kind, size, dur }]; and how loud the fight's sounds are (1 = as tuned, lower while a song plays) */
       cues: (list) => { if (Array.isArray(list)) for (const c of list) if (c && typeof c.kind === 'string') extra.push(c); if (extra.length > 200) extra.splice(0, 100); }, setDuck: (v) => { duck = Math.min(1, Math.max(0.2, Number(v) || 1)); }, duck: () => duck,
       /** V9 CAMERA MODE: the effects-only layer (mask-cam.js: layer, set, align, showAlign, face, k, anchor, hooks), or null when that file is not loaded */
-      camera: () => camOn(),
+      camera: () => camOn(), nobody,
       /** DEC 9 CAMERA HANDS: the music as the Mask hears it right now (null when it has heard nothing for 1.5 s); lastKick = [t, strength, big] */
       audioNow: () => (a && now() - S.audioAt < 1.5 ? { bass: a.bass, mid: a.mid, high: a.high, beat: a.beat, level: a.level, lastKick: kicks.length ? kicks[kicks.length - 1] : null } : null),
       /** V9: the styles this build has (the first is the classic Mask) and what the style is doing right now */
@@ -809,7 +840,7 @@
       styleSnap: () => { if (v9 && typeof v9.snap === 'function') v9.snap(); },      // V9 TRANSFORMS (js/v9/face-tf-page.js): the asked-for style whole at once, under its transform
       /** the short-lived names to show right now: [{ text, kind: 'follow' | 'share' | 'gift', age (s, of 2.5) }], at most two. The page draws them. */
       names: () => fx.sample(now()).names,
-      stats: () => ({ drawMs: S.drawMs, coreMs: S.coreMs, frames: S.frames, faces: S.faces, mode: S.mode, visualizer: S.viz, visualizers: Fx.VISUALIZERS.slice(), background: S.bg, backgrounds: BACKGROUNDS.concat(Worlds ? Worlds.LISTED : []), audio: now() - S.audioAt < 1.5, warm: !!S.warm, eyeLock: S.eyeLock, place: S.place || null, colour: S.colour ? S.colour.hex : '', colourMusic: S.colour ? S.colour.music : true, sfxLevel: sfxLevel(), neutral: core && !core.displayOnly ? (provisional ? 'provisional' : 'set') : 'none', renderer: G.info.renderer, style: S.style || 'classic', ...(cam ? { camera: cam.stats() } : null) }),
+      stats: () => ({ drawMs: S.drawMs, coreMs: S.coreMs, frames: S.frames, faces: S.faces, mode: S.mode, visualizer: S.viz, visualizers: Fx.VISUALIZERS.slice(), background: S.bg, backgrounds: BACKGROUNDS.concat(Worlds ? Worlds.LISTED : []), audio: now() - S.audioAt < 1.5, warm: !!S.warm, eyeLock: S.eyeLock, place: S.place || null, colour: S.colour ? S.colour.hex : '', colourMusic: S.colour ? S.colour.music : true, sfxLevel: sfxLevel(), neutral: core && !core.displayOnly ? (found ? 'found' : provisional ? 'provisional' : 'set') : 'none', renderer: G.info.renderer, style: S.style || 'classic', ...(cam ? { camera: cam.stats() } : null) }),
       destroy() { room.reset(); try { if (actx) actx.close(); } catch (e) { /* ignore */ } const lose = G.gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); },
     };
   }

@@ -5,6 +5,8 @@
 /* The old board and deck lie fully covered under the desk, yet each kept full-window layers on the graphics card.
    Hidden like this they keep their size and their state, and cost nothing. The deck's settings drawer (dk-set) stays. */
 html.rd-over :is(#bd,#dk:not(.dk-set)),html.rd-over :is(#bd,#dk:not(.dk-set)) *{visibility:hidden!important}
+/* Nor does anything blink back there: a looping glow nobody sees still made the page work out its styles on every frame. */
+html.rd-over :is(#shTab.rd-covered,#bd,#dk:not(.dk-set)) *{animation:none!important}
 #rdLive[hidden],#rdLive [hidden],#rdBack[hidden]{display:none!important}
 #rdBack{display:flex;align-items:center;gap:9px;align-self:flex-start;position:fixed;top:9px;left:12px;z-index:2147482600!important;background:#451427;border:1px solid #e34864;color:white;font:700 14px RDLabel;padding:10px 18px;z-index:4;border-radius:5px}
 #rdBack svg,#rdLive svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}

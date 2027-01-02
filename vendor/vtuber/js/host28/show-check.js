@@ -22,10 +22,37 @@
     return bad('No camera or phone is sending.','Go to camera','camera');
   }
   function tracking(s){
+    if(s.group&&s.fresh)return skip('Group camera scans nobody.');
     if(!s.fresh)return bad('Waits for the camera.','Go to camera','camera');
     if(!s.portrait)return bad('Your picture is not started, so your face cannot move it.','Go to Performance','start');
+    // Just my camera shows the real picture: two people, or nobody tracked, is fine there.
+    if(s.faceCam)return s.face?good('Face found. Just my camera needs no face scan.'):skip('No face found. Just my camera works without one.');
     if(!s.face)return bad('Your face is not found. Look into the camera, with light on your face.','Camera check','mirror');
+    // Without a scan the picture starts with an average face: other eyes, other shape. During a LIVE it is only a word for next time.
+    if(s.scan===false)return ['writing','empty','waiting','stalled'].includes(s.rec?.state)?good('Face found, without a face scan. Do the scan before your next show.'):
+      bad('No face scan for this camera yet, so your eyes and face may not match you.','Go to Calibrate','scan');
     return good(s.hands>1?'Face and both hands found.':s.hands===1?'Face and one hand found.':'Face found. Hold up your hands to test them.');
+  }
+  const LIVE=['writing','empty','waiting','stalled'];
+  // Two hosts on one computer: the scan has to belong to the person in the chair (js/host28/host-people.js).
+  function who(s){
+    if(s.group)return skip('Group camera scans nobody. Everybody in the picture is on the show.');
+    const p=s.who,change=text=>({...good(text),key:'Change person',go:'people'});
+    if(p.kind==='shared'&&!s.faceCam&&!LIVE.includes(s.rec?.state))return bad('This face scan may be somebody else’s. Scan '+p.name+' again.','Show me','people');
+    return change(p.old?p.name+' is hosting, with the scan from before the update. Two hosts here? Then scan once more.':p.kind==='own'?p.name+' is hosting, with their own face scan.':p.name+' is hosting.');
+  }
+  function songs(s){
+    const open=['Open Review','review'],n=s.songs;
+    if(s.practice)return skip(PRACTICE);
+    if(!s.feed?.on)return skip('Waits for the website song list.');
+    if(n===null)return {...skip('Not counted yet. Open Review once.'),key:open[0],go:open[1]};
+    return n>0?good(n+(n===1?' song waits':' songs wait')+' in the queue.'):{...skip('No songs yet. They show up in Review when viewers send them.'),key:open[0],go:open[1]};
+  }
+  function disk(s){
+    const gb=s.pc?.freeGb;
+    if(s.pcBusy)return wait('Measuring…');
+    if(['spaceLow','spaceFolder','spaceUnknown'].includes(s.rec?.state)||!Number.isFinite(gb))return skip('See Recording and clips.');
+    return gb<10?bad('Only '+gb+' GB is free for recordings. A long show can fill that. Delete old recordings.',...OPEN):good(gb+' GB free for recordings.');
   }
   function microphone(s){
     if(s.voice==='on')return good('On. It moves your mouth.');
@@ -36,7 +63,7 @@
   }
   const sound=s=>s.sound?good('Show sounds are on.'):bad('Show sounds are off. Viewers hear no effects.','Go to Sound on','sound');
   function obs(s){
-    if(s.obs!=='ok')return bad('OBS is closed or does not answer. Open OBS.','Show me','obs');
+    if(s.obs!=='ok')return bad(s.why||'OBS is closed or does not answer. Open OBS.','Show me','obs');
     if(s.aside)return bad('Viewers see your backup, not the show.','Show me','rescue');
     if(s.air?.fault||!['live','linked'].includes(s.air?.state))return bad(s.air?.text||'The show is not linked to OBS yet.','Show me','obs');
     return good(s.air.state==='live'?'OBS shows your picture and is running.':'OBS shows your picture.');
@@ -80,9 +107,11 @@
     if(f?.count>=3||f?.longest>=1500)return bad('The show stood still '+f.count+(f.count===1?' time':' times')+' in ten minutes, up to '+secs(f.longest)+'.',...again);
     return good('Fast enough. Processor '+p.cpu+'% busy.');
   }
-  const LIST=[['camera','Phone or camera',camera],['tracking','Face and hands',tracking],['mic','Microphone',microphone],['sound','Sound',sound],['obs','OBS picture',obs],
-    ['tiktok','TikTok',tiktok],['site','Website and songs',site],['rec','Recording and clips',recording],['pc','PC speed',pc]];
-  const rows=s=>LIST.map(([id,label,f])=>({id,label,...f(s)}));
+  const LIST=[['who','Who is hosting',who,'who'],['camera','Phone or camera',camera],['tracking','Face and hands',tracking],['mic','Microphone',microphone],['sound','Sound',sound],['obs','OBS picture',obs],
+    ['tiktok','TikTok',tiktok],['site','Website song list',site],['songs','Songs in the queue',songs,'songs'],['rec','Recording and clips',recording],['disk','Disk space',disk,'disk'],['pc','PC speed',pc]];
+  // A line that needs a fact the desk does not have at all (an older app, practice) is left out, never shown as fine.
+  const has=(s,fact)=>!fact||(fact==='disk'?!s.practice&&(!!s.pcBusy||s.pc?.freeGb!==undefined):s[fact]!==undefined);
+  const rows=s=>LIST.filter(([,,,fact])=>has(s,fact)).map(([id,label,f])=>({id,label,...f(s)}));
   function headline(list){
     const n=list.filter(r=>r.tone==='bad').length;
     return n?n+(n===1?' thing needs you':' things need you'):list.some(r=>r.tone==='wait')?'Checking…':'Your show is ready';
@@ -94,7 +123,8 @@ border:1px solid #a9843f;border-radius:8px;color:#e9e6ea;font:500 14px/1.35 "Seg
 #rdLive #rdCheckPanel header{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:0;background:none;border:0}
 #rdLive #rdCheckPanel h2{flex:1;margin:0;font:700 20px/1.2 RDHead,"Segoe UI",sans-serif;color:#fff3dc}
 #rdLive #rdCheckPanel ul{list-style:none;margin:0;padding:0}
-#rdLive #rdCheckPanel li{display:grid;grid-template-columns:16px minmax(0,1fr) 132px;gap:12px;align-items:center;min-height:52px;padding:5px 0;border-top:1px solid #6d4b3055}
+#rdLive #rdCheckPanel li{display:grid;grid-template-columns:16px minmax(0,1fr) 132px;gap:12px;align-items:center;min-height:46px;padding:3px 0;border-top:1px solid #6d4b3055}
+#rdLive #rdCheckPanel li[hidden]{display:none}
 #rdLive #rdCheckPanel li i{width:13px;height:13px;border-radius:50%;background:#555865;box-shadow:inset 0 1px 2px #fff6,0 0 0 1px #000}
 #rdLive #rdCheckPanel li[data-tone=good] i{background:#35d3a4}
 #rdLive #rdCheckPanel li[data-tone=bad] i{border-radius:2px;transform:rotate(45deg);background:#ff3f5d;box-shadow:inset 0 1px 2px #fff8,0 0 10px #ff3f5d88}
@@ -121,15 +151,17 @@ border:1px solid #a9843f;border-radius:8px;color:#e9e6ea;font:500 14px/1.35 "Seg
     let timer=0,phone=null,rec=null,pcRead=null,pcBusy=false,asking=false;
     function read(){
       const v=w.__vt,st=v?.st||{},set=v?.settings||{},stats=v?.tracker?.()?.stats,seen=v?.deskTracking?.(set.mask?st.maskAck:st.heroAck,stats)||{},air=id('rdAir'),link=id('rdLink');
-      return {phone,rec,pc:pcRead,pcBusy,fresh:!!seen.fresh,phoneLive:!!stats?.phone?.live,portrait:!!v?.live?.on,face:!!seen.face,hands:seen.hands||0,
+      const n=id('rvBoard3')?.shadowRoot?.getElementById('qsize')?.textContent;
+      return {who:w.RVHostPeople?.now?.(),faceCam:!!(set.mask&&set.camMode),group:!!(set.mask&&set.camMode&&set.groupCam),songs:/^\d+$/.test(n||'')?Number(n):null,phone,rec,pc:pcRead,pcBusy,fresh:!!seen.fresh,phoneLive:!!stats?.phone?.live,portrait:!!v?.live?.on,face:!!seen.face,scan:{0:false,1:true}[/&fitted=([01])/.exec(w.RVHostCheck?.pulse?.()||'')?.[1]]??null,hands:seen.hands||0,
         host3d:!set.mask&&['cat07','hatter15'].includes(set.character),voice:id('rdVoiceSlot')?.dataset.voice||'',sound:id('rdSoundOn')?.dataset.on==='true',
-        obs:st.srvFails>=3?'':st.srv?.obs,aside:w.RVPictureCondition?.()==='aside',
+        obs:st.srvFails>=3?'':st.srv?.obs,why:st.srvFails>=3?'':w.RVObsWords?.say(st.srv?.obs),aside:w.RVPictureCondition?.()==='aside',
         air:{state:air?.dataset.air,fault:air?.dataset.fault==='yes',text:(air?.title||'').replace(/ ?Click for picture repairs\.$/,'')},
         practice:rec?.state==='hardware'||link?.dataset.hardware==='yes',feed:{on:link?.dataset.on==='yes',issue:link?.textContent==='Check queue'}};
     }
     let now=[];
     function paint(){
       now=rows(read());text(box.querySelector('h2'),headline(now));
+      for(const li of box.querySelectorAll('li'))li.hidden=!now.some(r=>r.id===li.dataset.row);
       for(const r of now){
         const li=box.querySelector('[data-row="'+r.id+'"]'),b=li.querySelector('button');
         if(li.dataset.tone!==r.tone)li.dataset.tone=r.tone;
@@ -162,7 +194,7 @@ border:1px solid #a9843f;border-radius:8px;color:#e9e6ea;font:500 14px/1.35 "Seg
         e.classList.add('rd-found');w.setTimeout(()=>e.classList.remove('rd-found'),4000);
       },120);
     }
-    const GO={camera:()=>lead('setup','#rdCameraSlot'),mic:()=>lead('setup','#rdVoiceSlot'),sound:()=>lead('perform','#rdSoundOn'),start:()=>lead('perform','#rdWait [data-do=resume]'),
+    const GO={people:()=>lead('setup','#rdPeople'),camera:()=>lead('setup','#rdCameraSlot'),scan:()=>lead('setup','[data-care=calibrate]'),mic:()=>lead('setup','#rdVoiceSlot'),sound:()=>lead('perform','#rdSoundOn'),start:()=>lead('perform','#rdWait [data-do=resume]'),
       obs:()=>{lead('repair');id('rdAir')?.click();},rescue:()=>lead('perform','#rdRescue'),review:()=>lead('review'),mirror:()=>q('.rd-main [data-do=mirror]')?.click(),app:()=>w.RVOpenLiveLink?.()};
     key.addEventListener('click',()=>box.hidden?open():close());
     box.addEventListener('click',e=>{

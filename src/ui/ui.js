@@ -434,6 +434,13 @@
   });
 
   document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => bridge.open(b.dataset.open)));
+  // the short text for Skydive goes to the clipboard; the key says so for three seconds and keeps its size
+  let aiSaid = 0;
+  $('ai-copy').addEventListener('click', async () => {
+    const ok = await Promise.resolve(bridge.open('skydive')).catch(() => false);
+    $('ai-copy').textContent = ok ? 'Copied. Paste it in Skydive' : 'Not copied. Open the full guide'; clearTimeout(aiSaid);
+    aiSaid = setTimeout(() => { $('ai-copy').textContent = 'Copy for Skydive'; }, 3000);
+  });
   $('retry').addEventListener('click', () => bridge.retry());
   $('steps-summary').addEventListener('click', () => { stepsOpen = !stepsOpen; if (current) renderSteps(current.steps || []); });
 

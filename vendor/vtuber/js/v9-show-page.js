@@ -113,7 +113,7 @@
   function fire(kind, mask) {
     const t = mask.clock(); S.lastT = t;
     const r = S.tf.fire(kind, t, { beat: beatInfo(), power: S.power, lead: kind === 'cardToReal' ? 1.1 : null });
-    if (r) S.fired++;
+    if (r) { S.fired++; S.tfKind = kind; }
     return !!r;
   }
   /** the one button (and the hand gesture): his real face -> the Mask, or the Mask -> his real face */
@@ -126,7 +126,21 @@
     try { S.style = mask.styleStats().style || 'classic'; } catch (e) { S.style = 'classic'; }
     return fire('toReal', mask);
   }
+  /**
+   * Dec 30: the host picked a mask or a world. While his camera shows (Transform) the mask is hidden, so the pick would never be
+   * seen and a stream without a camera is black: the mask comes back wearing it. Kept until a mask draws (it may be made again,
+   * or be parked behind a 3D host, when the pick is made).
+   */
+  function pick(style) { if (S.state === 'real' || (S.tf.running && S.tfKind === 'toReal')) S.picked = { style: typeof style === 'string' ? style : '' }; }
+  function pickedStep(mask) {
+    if (!S.picked || S.tf.running) return;
+    const p = S.picked; S.picked = null;
+    if (S.state !== 'real') return;
+    if (p.style) S.style = p.style;
+    S.queued = false; fire('toMask', mask);
+  }
   function stop(mask, canvas) {
+    S.picked = null;
     if (S.music) { try { S.music.stop(0.5); } catch (e) { /* silent */ } }      // COUNTDOWN MUSIC
     S.tf.cancel(); S.cd = null; S.cdFired = false; S.queued = false;
     release2();
@@ -454,6 +468,7 @@
   /** a change of background: asked for now, done right after the Mask's next picture (which is kept and burns into the new one) */
   function swap(fn) { if (S.state !== 'off' || S.tf.running) { fn(); return false; } if (S.swap) { try { S.swap(); } catch (e) { /* the newer one counts */ } } S.swap = fn; return true; }
   function afterDraw(mask, canvas, o) {
+    pickedStep(mask);
     const s0 = S.state;
     S.drawAt = performance.now();      // (Dec 18: js/v9-show-any.js takes a countdown over when the Mask stops drawing; this says it still draws)
     if (S.swap) {
@@ -533,7 +548,7 @@
       if(S.gl||S.warmTried||S.state!=='off'||S.tf.running||S.up)return;
       S.warmTried=true;layers(canvas);
     },
-    cmd, event, audio, face, show, afterDraw, stop, rest, swap, holdsFace, beforeDraw, holdsLook,
+    cmd, pick, event, audio, face, show, afterDraw, stop, rest, swap, holdsFace, beforeDraw, holdsLook,
     /** Dec 18 (js/v9-show-any.js): give a running countdown away (the Mask stopped drawing, or he switched host): the seconds
      *  left to the SAME zero and the taps / gifts so far; this page's card is put away, his look given back, its song plays on */
     handOff() {

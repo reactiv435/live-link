@@ -16,6 +16,15 @@
 #rdLive .rd-stage #rdEndSpell:hover{border-color:#fff}
 #rdLive .rd-stage #rdEndSpell:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #rdLive .rd-stage #rdEndSpell:active{transform:translateX(-50%) translateY(1px)}
+/* The viewers cannot see the picture (Outro's black, or Transform): js/showpack/board.js puts this over the desk's own picture. */
+#rdLive .rd-stage:has(#rdHidden:not([hidden])){position:relative}
+#rdLive .rd-stage #rdHidden[hidden]{display:none!important}
+#rdLive .rd-stage #rdHidden{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:12;box-sizing:border-box;width:max-content;max-width:calc(100% - 16px);
+ display:grid;gap:10px;justify-items:center;padding:14px 16px;border:1px solid #ff6b7a;border-radius:12px;background:linear-gradient(#2a1418f7,#12080af7);color:#fff;
+ font:700 16px/1.3 "Segoe UI",system-ui,sans-serif;text-align:center;text-wrap:balance;box-shadow:0 6px 24px #000c;cursor:pointer}
+#rdLive .rd-stage #rdHidden b{padding:8px 16px;border-radius:8px;background:#e0263c;color:#fff;font:inherit}
+#rdLive .rd-stage #rdHidden:hover{border-color:#fff}
+#rdLive .rd-stage #rdHidden:focus-visible{outline:2px solid #fff;outline-offset:2px}
 /* Why the last drawing did not cast. It sits where End sits, on the desk only. */
 #rdLive .rd-stage:has(#rdSpellWhy:not([hidden])){position:relative}
 #rdLive .rd-stage #rdSpellWhy[hidden]{display:none!important}

@@ -121,6 +121,7 @@
 <script src="mask/face-topology.js"></script>
 <script src="mask/mask-core.js"></script>
 <script src="mask/mask-gl.js"></script>
+<script src="js/v9/mask-material.js"></script>      <!-- the shared material of the masks: maps and studio light (before every file that draws with it) -->
 <script src="mask/mask-looks.js"></script>
 <script src="mask/mask-mood.js"></script>
 <script src="mask/v9/worlds.js"></script>      <!-- V9 BACKGROUNDS: the newer backgrounds (nothing made until one is picked) -->
@@ -145,7 +146,10 @@
 <!-- V9: the styles on top of the Mask (nothing of them runs until one is picked) -->
 <script src="mask/face-canonical.js"></script>
 <script src="mask/mask-v9.js"></script>
+<script src="js/v9/mask-crown.js"></script>
 <script src="js/v9/mask-brain.js"></script>
+<script src="js/v9/mask-orbits.js"></script>
+<script src="js/v9/mask-mouth.js"></script>
 <script src="js/v9/mask-eyes.js"></script>
 <!-- V9 cables: the cable looks (Quantum Flow) and the stream between his hands; nothing of them runs until the look is picked -->
 <script src="js/v9/cable-rig.js"></script>
@@ -224,6 +228,7 @@
 <script src="js/v9/flame-dragon.js"></script>
 <script src="js/v9/spell-particles.js"></script>
 <script src="js/v9/spell-pace.js"></script>
+<script src="js/v9/spell-finger.js"></script>
 <script src="js/v9/spell-rite.js"></script>
 <script src="js/v9/spell-gl.js"></script>
 <script src="js/v9/spell-play.js"></script>
@@ -233,6 +238,8 @@
 <script src="js/v9/spell-wear.js"></script>
 <script src="js/v9/spell-masks.js"></script>
 <script src="js/v9/spell-forms.js"></script>
+<script src="js/v9/aura-wisps.js"></script>
+<script src="js/v9/body-glow.js"></script>
 <script src="js/v9/spell-stage.js"></script>
 <script src="js/v9/hype-forms.js"></script>
 <script src="js/v9/rv27-stage.js"></script>
@@ -243,6 +250,7 @@
   <script src="js/mochi/Mochi-Doll.js"></script>
   <script src="js/mochi/Mochi-Cheers.js"></script>
   <script src="js/mochi/physics-pose.js"></script>
+  <script src="js/mochi/crowd-saver.js"></script>      <!-- SPEED (Jan 1): resting Mochis are drawn in turns, so a full room leaves the computer free for the host -->
   <script src="js/mochi/mochi-panic.js"></script>
   <script src="js/mochi/touch.js"></script>
   <script src="js/mochi/touch-art.js"></script>
@@ -264,6 +272,7 @@
   <script src="js/v9/camera-open.js"></script>
   <script src="js/v9/camera-source.js"></script>
   <script src="js/v9/rv28-camera.js"></script>
+  <script src="js/v9/group-stage.js"></script>
   <script src="js/v9/rv28-hands.js"></script>
 <script src="js/host28/show-layers.js"></script>
 <script src="js/host28/fitted.js"></script>
@@ -274,12 +283,14 @@
 <script src="js/host28/extras.js"></script>
 <script src="js/host28/host-world.js"></script>      <!-- SHOW 3.1 HOST WORLDS: every Mask world / visualizer as the layer behind a 3D or classic host (nothing made until one is picked) -->
 <script src="js/host28/host-boss.js"></script>      <!-- SHOW 3.1 HOST BOSS: the boss fight's attacks on a 3D or classic host, anchored to its head, mouth, eyes and hands (nothing made until a fight or a move) -->
+<script src="js/host28/whole-look.js"></script>      <!-- THE FIRST PICTURE IS THE LOOK HE CHOSE (Dec 31): the emblem opens on the finished Mask in its chosen room (before js/mask-page.js) -->
 <script src="js/mask-page.js"></script>
 <script src="js/host28/mask-ready.js"></script>      <!-- SPEED (Dec 24): the Masks' drawing programs are prepared before the show, so the first Mask or Face Cam no longer stops the picture -->
 <script src="js/v9-show-any.js"></script>      <!-- SHOW OPENING FOR EVERY HOST (Dec 18): the countdown card + its burn-away over whatever host is picked (after js/mask-page.js: it wraps its message handler) -->
 <script src="js/showpack/page.js"></script>
 <script src="js/host28/show-director.js"></script>      <!-- SHOW 3.1 SHOW DIRECTOR, stage half only: { t:'rv-director', do:'mochi' } -> RVMochiLive.roomAction (the Mochi pile / pop). Nothing else runs on this page -->
 <script src="js/host28/watch-party.js"></script>      <!-- SHOW 3.1 WATCH PARTY, stage half: { t:'rv-watch', on } -> the host goes small in a corner, the Mochi watch the screen with popcorn. Nothing is made until the first watch -->
+<script src="js/host28/first-use.js"></script>      <!-- THE FIRST TIME (Dec 31): the shapes of the first boost and the first review film are drawn once before the show, unseen, so neither stops the picture -->
 <script src="js/v9/stage-wave.js"></script>      <!-- SHOW 3.1 WAVEFORM ON STREAM, stage half: { t:'rv-wave' } -> the song's waveform strip along the bottom of the picture (nothing drawn without real peaks) -->
 <script src="js/v9/show-banner.js"></script>      <!-- VIEWER BANNER, stage half: { t:'rv-banner' } from the desk; gone four seconds after the desk goes quiet -->
 
@@ -300,6 +311,7 @@
 <script src="js/face.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/expr.js"></script>
+<script src="js/host28/classic-face.js"></script>      <!-- painted hosts: the face from a phone that sends scores without points -->
 <script src="js/face-map.js"></script>
 <script src="js/face2.js"></script>
 <script src="tracking/lib/track-guard.js"></script>      <!-- SHOW 3.1 TRACK GUARD: loss / reacquire / joint limits / health (before js/body.js) -->

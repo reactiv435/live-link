@@ -52,7 +52,10 @@
       if(cue||intent){after=Math.max(after,t+.3);armed=false;}
       cue=intent='';time=rest=0;return;
     }
-    const {v,both}=a;
+    // Dec 31: heavy low brows, narrow eyes or tight lips are how some faces are built. What counts is what goes past
+    // this host's own resting face (rv28-camera hands it over, face-read.js learns it), as for joy, wow and sorrow.
+    const own=a.rest||null,learning=!!a.natural&&!a.natural.ready;
+    const v=own?k=>own[k]>.12?Math.max(0,a.v(k)-own[k]+.12):a.v(k):a.v,both=own?k=>(v(k+'Left')+v(k+'Right'))*.5:a.both;
     const downL=v('browDownLeft'),downR=v('browDownRight');
     const low=Math.min(downL,downR), upL=v('browOuterUpLeft'), upR=v('browOuterUpRight');
     const slant=upL-upR;
@@ -63,8 +66,9 @@
     // The same host setting controls the existing tears and these two
     // reactions. Never soften the independent reading/sip/speech guards.
     const scale=root.RVMagicAuto?.faceScale?.()||{level:1,dwell:1};
-    const free=a.blink<.49&&a.happy<.32&&a.jaw<.30&&a.wow<.27&&a.grief<.31&&a.puff<.49&&
-      Math.max(v('mouthPucker'),v('mouthFunnel'))<.4&&both('eyeLookDown')<.48;
+    // In its first moment nobody knows this face yet, so nothing starts from a bare score.
+    const free=!learning&&a.blink<.49&&a.happy<.32&&a.jaw<.30&&a.wow<.27&&a.grief<.31&&a.puff<.49&&
+      Math.max(v('mouthPucker'),v('mouthFunnel'))<.4&&a.both('eyeLookDown')<.48;
     // Brows alone are common when reading chat. Require another cue from a different region.
     const hot=free&&Math.abs(slant)<.23&&(a.shape?.hot||
       low>.36*scale.level&&brace>.15&&pinch+.8*brace>.37*scale.level||
@@ -72,7 +76,7 @@
       // the lips. Require a second measured zone and a resting mouth.
       low>.32*scale.level&&both('browDown')>.39*scale.level&&
       Math.min(v('eyeSquintLeft'),v('eyeSquintRight'))>.28*scale.level&&
-      a.jaw<.13&&a.happy<.16&&both('eyeLookDown')<.24);
+      a.jaw<.13&&a.happy<.16&&a.both('eyeLookDown')<.24);
 
     const smileL=v('mouthSmileLeft'),smileR=v('mouthSmileRight');
     const grin=Math.max(smileL,smileR),crooked=Math.abs(smileL-smileR);

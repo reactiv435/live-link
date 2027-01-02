@@ -77,6 +77,7 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
     </div>
     <div data-tray="camera" hidden>
       <div id="mxFaceSlot"></div>
+      <button type="button" class="rd-flat mx-group" id="mxGroupCam" data-group-cam aria-pressed="false" title="Two or more people in one camera picture, with your full show on top. Nobody is scanned. Press again to go back."><b>Use Group camera</b><small>Two or more people. No face tracking.</small></button>
       <div class="mx-travel">${controls([['rvLens','Cartoon stretch'],['rvReaction','Mood effects'],['rvBoost','Bigger effects'],['rvShelf','Clap for menu'],['rvTears','Tears'],['rvHeat','Steam'],['rvConfused','Confused'],['rvCheek','Stretch cheek'],['shFaceMoves','Wink & nod']])}
       ${controls([['shFcP-default','Normal faces'],['shFcP-chill','Big faces only'],['shFcP-wild','Any small face']])}
       ${more('#shFaceSetup','Tune face triggers')}${tip('Camera effects are available in Face Cam.')}</div>
@@ -102,7 +103,7 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
       ${row([control('rvPopper','Star blaster'),`<button type="button" data-make-yours title="Your theme and show sign">${graphic('gear')}<span>Theme &amp; colors</span></button>`])}
       ${bxh('hands')}
     </div>
-    <div data-bankbody="lights" hidden>${bxh('lights')}${tip('Effect lighting, strobe and hype looks colour the mask and its effects. Stage lights (Melanie and Scientist) is a private-fitting cue only: it does not run on the show build.')}</div>
+    <div data-bankbody="lights" hidden>${bxh('lights')}${tip('Back lights are the moving lamps, beams and fire behind you. Effect lighting, strobe and hype looks colour the mask and its effects. Stage lights (Melanie and Scientist) is a private-fitting cue only: it does not run on the show build.')}</div>
     <div data-bankbody="look" hidden>
       <div data-context="hero">
         <div id="mxWardrobe"></div>
@@ -248,7 +249,7 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
     const s=v.settings,mask=s.mask&&!isCam(),hero=!s.mask,on=v.live.on,adult=!!nativeId();
     const state={hero,mask,nomask:!mask,cam:isCam(),adult};
     const armed=vo.active();
-    paintTest();
+    paintTest();paintGroup();
     mute.hidden=!armed;
     const dock=get('.mx-voice-landing');
     dock.hidden=armed||activePage!=='review';
@@ -256,7 +257,7 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
     if(activePage==='perform'||activePage==='review'){
       const busy=vo.status(),inReview=activePage==='review';
       if(!inReview)buttons.hidden=activeBank==='sounds';
-      const selected=isCam()?'Face Cam':mask?styleList.find(a=>a.id===s.maskStyle)?.label:({cat07:'Melanie',hatter15:'Scientist'})[s.character]||L.CHARACTERS[s.character]?.label;
+      const selected=isCam()?s.groupCam?'Group camera':'Face Cam':mask?styleList.find(a=>a.id===s.maskStyle)?.label:({cat07:'Melanie',hatter15:'Scientist'})[s.character]||L.CHARACTERS[s.character]?.label;
       content($('mxActive'),selected||'Choose a host');
       content($('mxGesture'),({flow:'Flow',fire:'Fire',space:'Space',custom:'Custom',off:'Off'})[v.handMode()]||'Off');
       content($('mxTalkState'),!armed?'Off':busy.cue?({cheer:'Cheering',gold:'Buzzer cheer',squeeze:'Squeak',pick1:'Picked up',pick2:'Picked up'})[busy.cue]||'Chattering':!vo.level()?'Volume at zero':busy.playing?'Quiet during music':!busy.guests?'Waiting for guests':busy.waiting?'Waiting for song gap':!vo.talking()?'Cheer & pickup only':'Chatter on');
@@ -302,7 +303,9 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
       $('mxWardrobe').hidden=!adult;
       for(const b of linked){
         const t=sourceOf(b);
-        b.disabled=!t||t.disabled||t.hidden;
+        // Another look owns this key right now (desk-banks.js greyed it and says so): switching it on and off again on every pass redrew the page.
+        const shut='ctxoff' in b.dataset;
+        if(!shut)b.disabled=!t||t.disabled||t.hidden;
         b.hidden=!!(b.dataset.target==='rvLayer'&&(!t||t.hidden||s.character==='cat07'))||
           // 19 Dec sweep 2 (E5): Star blaster and the five sample cards press a key that Show 3.1 never makes (offline
           // fitting only). A key with nothing behind it is hidden, not left as a dead button; it comes back with its source.
@@ -315,6 +318,7 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
         const id=b.dataset.target;
         if(labels[id])buttonLabel(b,$(labels[id])?.textContent);
         if(['rvFight','rvMusic'].includes(id))buttonLabel(b,brief(t));
+        if(shut)continue;
         if(t.title)b.title=t.title;
         else if(why[id])b.title=b.disabled?why[id]:'';
       }
@@ -329,7 +333,13 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
         select(b,sel);
         if(d.place)b.disabled=isCam()||!(mask?L.maskBgKnown(d.place):L.BACKGROUNDS.includes(d.place));
       }
-      for(const b of all('[data-attack],[data-hold]'))b.disabled=!mask||!on||!s.v8?.on||v.KILL.v8;
+      // Without a mask the five boss moves answer to bossPadReason alone. Marked, so no other pass writes its own answer in between.
+      const ownPad=b=>ownBoss&&(['mouth','swat','blast','laser'].includes(b.dataset.attack)||b.dataset.hold==='hyper');
+      for(const b of all('[data-attack],[data-hold]')){
+        const own=ownPad(b);
+        if(own!==('ownboss' in b.dataset)){if(own)b.dataset.ownboss='1';else{delete b.dataset.ownboss;b.dataset.hadwhy='1';}}
+        if(!own)b.disabled=!mask||!on||!s.v8?.on||v.KILL.v8;
+      }
       for(const b of all('[data-sample]')){
         const quiet=!on?'Start the portrait first':!armed?'Start Mochi voices first':!vo.level()?'Mochi volume is at zero':busy.playing?'Quiet during music':'';
         b.disabled=!!quiet;if(quiet)b.dataset.why=quiet;else delete b.dataset.why;
@@ -342,7 +352,7 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
       // Override only the five attacks the host and camera engines accept.
       if(ownBoss){
         for(const b of all('[data-attack],[data-hold]')){
-          if(!['mouth','swat','blast','laser'].includes(b.dataset.attack)&&b.dataset.hold!=='hyper')continue;
+          if(!ownPad(b))continue;
           b.disabled=!!bossWhy;b.title=bossWhy;
           if(bossWhy)b.dataset.why=bossWhy;else delete b.dataset.why;
           if(b.disabled&&hold?.b===b)release();
@@ -448,6 +458,7 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
     if(!show31||!testState().count)return;
     v.v8Cmd({action:'test-mochi',op:'cue',kind:kind==='chat1'?'chat':kind,at:Date.now()});
   }
+  function paintGroup(){const k=lib.querySelector('[data-group-cam]'),on=String(!!(isCam()&&v.settings.groupCam));if(k&&k.getAttribute('aria-pressed')!==on)k.setAttribute('aria-pressed',on);}
   function paintTest(){
     const s=testState();
     content($('mxTestState'),s.roomLive?'Off while your room is live':s.count?s.count+' on stage \u00b7 TEST':'None on stage');
@@ -481,6 +492,7 @@ window.RVControlRoom=function RVControlRoom({root,v,ui,content,select,feedback,a
       window.RVSceneDesk?.touched();
       if(v.settings.mask)v.setMaskBg(d.place);else v.setBg(d.place);
     }else if(d.viz){v.setMaskViz(d.viz);v.setMode('visualizer');}
+    else if('groupCam' in d)v.setGroupCam?.(!(isCam()&&v.settings.groupCam));
     else if(d.maskface)v.setMode('face');
     else if(d.attack)v.v8Cmd({action:'tap',name:d.attack});
     else if(d.more)advanced(d.more,['#shFaceSetup','#shHandSetup'].includes(d.more));

@@ -30,7 +30,8 @@
   function pick(book,name){
     // The phone already sends a tall picture: it stays exactly as it is until he asks for something else.
     const key=label(name);
-    return clean(book&&typeof book==='object'&&Object.prototype.hasOwnProperty.call(book,key)?book[key]:/^Phone: /.test(key)?{follow:false}:null);
+    return clean(book&&typeof book==='object'&&Object.prototype.hasOwnProperty.call(book,key)?book[key]:
+      /^Group: /.test(key)?{follow:false,room:true}:/^Phone: /.test(key)?{follow:false}:null);      // (Group camera starts with everybody in the picture)
   }
 
   /** the host's head in one picture, from the face points: parts of the picture, hair included */

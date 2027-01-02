@@ -17,7 +17,8 @@ const given=u=>['award','badge','pass','gold'].includes(u?.event.kind);
 const PATIENCE=600;
 // How late the website may tell of it when the next song is already on. A silent website is asked again after 1.5, 3, 6, 12,
 // 24 and 30 seconds, so a silence of a minute and a quarter is over within 90 seconds. It must be a song that was on air here.
-const LATE=90000,UNNAMED=8000;
+// A silence of the whole website does not count: nobody could tell us anything in that time (Dec 31).
+const LATE=90000,UNNAMED=8000,SILENT=15000;
 // samples play in the order the host asked for; the yes to a pressed buzzer goes on from its drum roll at once
 const rank=u=>u.demo?0:u.from?4.5:given(u)?3:priority[u.event.kind];
 const before=(a,b)=>rank(a)>rank(b)||rank(a)===rank(b)&&given(a)&&!a.demo&&
@@ -34,6 +35,8 @@ let airId='',onAir=null,paper=null;
 let on=false,options={},hostModel='',engine,hot=null,prior='',serial=null,cardSerial=0,clock=0,inputAt=0;
 let playing=null,vote=null,paused=false,sound=null,box=null,deadline=0,lastGold=null,goldSong='',boostAt=-9,songAt=0;
 let aired=[];            // the last songs that were on air here: what a late verdict may belong to
+let answered=0,silences=[];   // when the website last said what is on stage, and the times without any answer
+const silent=(from,to)=>silences.reduce((n,[a,b])=>n+Math.max(0,Math.min(b,to)-Math.max(a,from)),0);
 // 19 Dec playtest "bring the song up": the song PRESENTATION (GPT's Studio-31 'intro' card: record jacket, cover, NOW
 // PLAYING, title, artist) plays by itself when a new song goes on air, and on the desk's Present key. It does NOT need the
 // Audience cards switch (that switch still owns the other cards). Real feed values only; the desk can turn auto off.
@@ -107,7 +110,7 @@ function introduce(){
  const req=want;want=null;
  if(!autoPresent||options.enabled&&options.intro===false||presented===lastSong.key||onAir.playback?.playing===true)return;
  presented=lastSong.key;
- add({id:'ready/'+lastSong.key,kind:'intro',title:lastSong.title,artist:lastSong.artist,cover:lastSong.cover,at:req.at,requestAt:req.at,manual:true,ready:true})
+ add({id:'ready/'+lastSong.key,song:req.song,kind:'intro',title:lastSong.title,artist:lastSong.artist,cover:lastSong.cover,at:req.at,requestAt:req.at,manual:true,ready:true})
 }
 function talking(u,t){
  if(!u.event.ready)return false;
@@ -117,9 +120,10 @@ function talking(u,t){
  if(queue.length||t-u.talk>TALK){u.event.ready=false;return false}
  u.until=Math.max(u.until,t+3);return true
 }
-function retireIntro(){
- if(hot?.event.kind==='intro')release();
- for(let i=queue.length-1;i>=0;i--)if(queue[i].event.kind==='intro')queue.splice(i,1)
+function retireIntro(keep){
+ const old=u=>u.event.kind==='intro'&&!(keep&&u.held&&u.event.song===keep);
+ if(hot&&old(hot))release();
+ for(let i=queue.length-1;i>=0;i--)if(old(queue[i]))queue.splice(i,1)
 }
 function disconnect(){
  receipts.length=0;liveAt=0;
@@ -128,9 +132,12 @@ function disconnect(){
 // The feed stopped for a moment, in the same room. Everything goes, as before, except boosts: they were sent by a
 // person, so they keep their place in line, and one that is on screen plays to its end. So does what the host gave.
 // A practice song leaves by itself while its cards still wait (Dec 24 evening). They play on until another song is live.
-function pause(){
+// quiet = the website itself gives no answer: then the card of the song that the host is just introducing stays too. When the
+// website is back, it stays only for that same song.
+function pause(quiet){
  if(serial===null&&!inputAt&&!liveAt)return;
- const kept=[hot,...queue].filter(u=>isBoost(u)||given(u)&&!u.demo||u?.demo&&u.event.practice===true),shown=kept[0]===hot&&hot?.begun?kept.shift():null;
+ if(quiet===true&&hot?.begun&&hot.event.ready===true&&hot.event.song)hot.held=true;
+ const kept=[hot,...queue].filter(u=>isBoost(u)||given(u)&&!u.demo||u?.held||u?.demo&&u.event.practice===true),shown=kept[0]===hot&&hot?.begun?kept.shift():null;
  if(shown){hot=null;const at=box;disconnect();hot=shown;box=at}else disconnect();
  queue.push(...kept);save()
 }
@@ -253,7 +260,7 @@ function add(event,demo=false){
  }
  // Dec 24 evening rule: a result that arrives when another artist's song is live never covers it. The desk has it.
  // One that was given before that song came, and only now is told by the website, was simply on its way (Dec 25).
- const told=wall()-event.at,ours=told<=UNNAMED||told<=LATE&&known(event);
+ const told=wall()-event.at,late=told-silent(event.at,wall()),ours=told<=UNNAMED||late<=LATE&&known(event);
  const onWay=['award','badge','pass','gold'].includes(event.kind)&&event.at<songAt&&ours;
  if(!demo&&!onWay&&event.manual!==true&&event.forSong!==true&&onAir&&['award','badge','placed','pass','gold'].includes(event.kind)&&
    !about(onAir,event)&&(clean(onAir.artist)||event.title&&event.title!==clean(onAir.title)))return;
@@ -267,7 +274,7 @@ function add(event,demo=false){
  if(age>=limit)return;
  if(event.kind==='badge'&&!demo&&lastGold&&onePress(lastGold,event))return;
  // A slow yes still brings the gold, once for a song, and only while that song is the one on air (Dec 25).
- if(event.kind==='gold'&&!demo&&event.replay!==true&&(!onAir&&age>12&&!ours||
+ if(event.kind==='gold'&&!demo&&event.replay!==true&&(!onAir&&late>12000&&!ours||
    lastGold&&goldSong===airId&&lastGold.title===event.title&&lastGold.artist===event.artist))return;
  if(event.kind==='gold'&&!demo){
    lastGold=event;goldSong=airId;
@@ -277,6 +284,11 @@ function add(event,demo=false){
  // A late result of the same artist may play, but cannot cancel this
  // artist's welcome. A stale row cannot cancel anything.
  if(event.kind==='intro'||track||event.kind==='gold'&&same)retireIntro();
+ // The host changed the verdict and the first card has not begun: only the newest plays. One on screen is never cut.
+ if(!demo&&event.instead){
+   for(let i=queue.length-1;i>=0;i--)if(queue[i].event.id===event.instead&&!queue[i].begun)queue.splice(i,1);
+   if(hot&&!hot.begun&&hot.event.id===event.instead)release()
+ }
  const scope=track&&playNumber>0?{id:track,serial,cardSerial,playSerial:playNumber}:null;
  const req={event,demo,track,scope,take:track?playing.since:0,until:t+limit-age,age:0,armed:false,cheered:false};
  if(queue.length>=40){
@@ -294,9 +306,13 @@ function observe(s,rx){
  if(!Number.isSafeInteger(rx)||rx<liveAt)return;
  if(!ctx||ctx.state!=='ready'||rx>w+1500||w-rx>=15000||!Number.isSafeInteger(ctx.serial)||ctx.serial<0||
    (ctx.checkedAt!=null&&(!Number.isSafeInteger(ctx.checkedAt)||ctx.checkedAt>w+1500||w-ctx.checkedAt>=15000))){
-   if(ctx&&(ctx.cardSerial||0)===cardSerial)pause();else disconnect();return
+   if(ctx&&(ctx.cardSerial||0)===cardSerial)pause(ctx.state==='stale');else disconnect();return
  }
  if(serial!==null&&ctx.serial!==serial||inputAt&&rx-inputAt>=15000)pause();
+ if(ctx.checkedAt>0){
+   if(answered&&ctx.checkedAt-answered>=SILENT)silences=[...silences,[answered,ctx.checkedAt]].slice(-20);
+   answered=Math.max(answered,ctx.checkedAt)
+ }
  const nextRoom=Number.isSafeInteger(ctx.cardSerial)?ctx.cardSerial:0;
  if((serial!==null||hot||queue.length)&&nextRoom!==cardSerial){disconnect();aired=[]}
  if(serial===null&&queue.length)wake();
@@ -317,8 +333,12 @@ function observe(s,rx){
    if(replay)replayAfter=playClock;
    if(rev)playNumber=rev;
    if(!playing||prior!==base||replay||playing.ended){
-     retireIntro();vote=null;playing={id:q.id,at:t,since:rx};
+     retireIntro(replay?'':q.id);vote=null;playing={id:q.id,at:t,since:rx};
    }
+   // The card of this song stood through the silence. It has been presented, and is an ordinary card again.
+   const stood=[hot,...queue].filter(u=>u?.held);
+   for(const u of stood)u.held=false;
+   if(stood.length)presented=base+'/'+(playNumber||0);
    prior=base;
    playing={id:q.id,at:t,since:playing.since};
    // Active projects and open Hype ledgers can exist before Play. Keep a
@@ -363,7 +383,7 @@ function observe(s,rx){
    const target=q?.id||(!q&&s.onAir===false?s.finish?.id:null);
    const event={id:e.id,kind:e.kind,at:e.at,forSong:e.forSong===true&&!!playing&&target===playing.id,title:clean(e.title),artist:clean(e.artist,36),
      media:e.media,cover:e.cover,face:e.face,remoteBadge:e.badgeImage,host:clean(e.host,36),
-     badge:clean(e.badge,48),replay:e.replay===true,grade:e.grade,grades:e.grades,
+     badge:clean(e.badge,48),replay:e.replay===true,instead:e.instead,grade:e.grade,grades:e.grades,
      word:e.word,quote:clean(e.quote,90)};
    if(event.kind==='boost'){
      event.tier=e.tier;if(!polite(event.artist))event.artist='A fan';if(!polite(event.title))event.title=''
@@ -519,11 +539,11 @@ function project(g,{head,sign,overlay,blocked,occupied,review}){
  const t=now(),dt=t-clock;clock=t;box=null;paper=g;
  if(!on||(!hot&&!queue.length))return false;
  if(!fitting&&wall()-playClock>=15000)retireAuto();
- const manual=hot?.event.manual===true||queue.some(u=>u.event.manual===true);
+ const manual=hot?.event.manual===true&&!hot.held||queue.some(u=>u.event.manual===true),held=hot?.held===true;
  const fresh=liveAt&&wall()-liveAt<15000;
  const demo=hot?.demo||queue.some(u=>u.demo);
- if(!fitting&&!demo&&(manual?!fresh:!options.enabled||!inputAt||wall()-inputAt>=15000)){
-   if(manual||!options.enabled)disconnect();else pause();
+ if(!fitting&&!demo&&(manual?!fresh:!options.enabled&&!held||!inputAt||wall()-inputAt>=15000)){
+   if(manual||!options.enabled&&!held)disconnect();else pause();
    if(!hot?.begun)return false
  }
  // The next song's own card waits for what the last one was given.
@@ -639,7 +659,17 @@ function status(){
  return {busy,waiting:queue.length+(hot&&!busy?1:0),kind:busy&&!waits(hot)?hot.event.kind:'',
    ...(history.length?{last:history[history.length-1],receipts:history}:{})}
 }
-root.RVReviewMoments=Object.freeze({configure,observe,command,project,disconnect,lost:pause,status,presenter:()=>({auto:autoPresent,song:lastSong?{title:lastSong.title,artist:lastSong.artist}:null,fresh:!!liveAt&&wall()-liveAt<15000}),active:()=>!!box,
+// For js/host28/first-use.js, before the show: one strip of the boost card at one moment of its life, on a canvas nobody
+// sees. false = not wanted here or its pictures are still loading, null = that was all of it. Nothing is queued or played.
+const MOMENTS=[.3,.62,1.4],STRIPS=6;
+function rehearse(g,step){
+ if(!permitted('boost')||!engine||!textures.jewel||!textures.plaque)return false;
+ const age=MOMENTS[Math.floor(step/STRIPS)];if(age===undefined)return null;
+ g.clearRect(0,0,720,1280);g.beginPath();g.rect(0,520+step%STRIPS*40,720,40);g.clip();
+ engine.draw(g,age,{kind:'boost',artist:'A fan',title:'A song',tier:'boost'},{width:720,height:1280,x:338,y:640,scale:1,reduced:!!reduce?.matches,calm:lighter()});
+ return true
+}
+root.RVReviewMoments=Object.freeze({configure,observe,command,project,disconnect,rehearse,lost:pause,status,presenter:()=>({auto:autoPresent,song:lastSong?{title:lastSong.title,artist:lastSong.artist}:null,fresh:!!liveAt&&wall()-liveAt<15000}),active:()=>!!box,
  // A boost held through a pause of the feed asks for no room on the stage until the feed is back.
  pending:()=>!!hot||queue.some(u=>serial!==null||u.demo||!isBoost(u)&&!given(u)),rect:()=>box,playing:()=>!!sound&&!sound.paused&&!sound.ended&&sound.volume>0});
 })(window);

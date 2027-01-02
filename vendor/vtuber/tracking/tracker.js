@@ -68,11 +68,24 @@ async function loadServerCalib() {
     return c && typeof c === 'object' && c.data && typeof c.data === 'object' ? c : null;
   } catch (e) { return null; }
 }
+// Two or three hosts on one PC: LS_CALIB is always the person who hosts now, the others wait in LS_PEOPLE.
+// `who` on a calibration = this version made it for that person. An older LIVE Link keeps LS_CALIB without a name.
+const LS_PEOPLE = 'vt2_face_people';
+let crowd = null, unnamed = false;                // unnamed: in use, but nobody can say whose it is
+const keepCrowd = () => { try { localStorage.setItem(LS_PEOPLE, JSON.stringify(crowd)); } catch (e) { /* ignore */ } };
+function readCrowd() {
+  if (crowd) return crowd;
+  let c = null; try { c = JSON.parse(localStorage.getItem(LS_PEOPLE) || 'null'); } catch (e) { /* start again */ }
+  return crowd = { now: [1, 2, 3].includes(c?.now) ? c.now : 0, own: c?.own && typeof c.own === 'object' && !Array.isArray(c.own) ? c.own : {} };
+}
 function storeCalib(c, where = 'both') {
+  if (where === 'both' && crowd?.now && !unnamed) { c = { ...c, who: crowd.now }; crowd.own[crowd.now] = c; keepCrowd(); }
   if (where !== 'server') { try { localStorage.setItem(LS_CALIB, JSON.stringify(c)); } catch (e) { /* ignore */ } }
   if (where !== 'local') fetch(CALIB_URL, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }).catch(() => {});
 }
 function dropCalib() {
+  unnamed = false;
+  if (crowd?.now) { delete crowd.own[crowd.now]; keepCrowd(); }
   try { localStorage.removeItem(LS_CALIB); } catch (e) { /* ignore */ }
   fetch(CALIB_URL, { method: 'DELETE' }).catch(() => {});
 }
@@ -123,7 +136,7 @@ const bodyEnabled=()=>settings.body!=='off'||requestedPose;
 function hubCfg() {
   return {
     desktopCamera,
-    relayUrl: RELAY_URL, source: settings.source, faceMax: Number(settings.faceMax) || 30, bodyMax: Number(settings.bodyMax) || 30,
+    rest: resting, relayUrl: RELAY_URL, source: settings.source, faceMax: Number(settings.faceMax) || 30, bodyMax: Number(settings.bodyMax) || 30,
     bodyOn: bodyEnabled(), mirror: settings.mirror, line: settings.line, shed: settings.shed, preview: previewOn(),
     crop: settings.crop, cropManual: { l: settings.cropL, r: settings.cropR, t: settings.cropT, b: settings.cropB }, turn: Number(settings.turn) || 0, flip: settings.flip,
     v1FaceHz: clamp(Number(Q.get('v1face')) || 5, 1, 60), tap: Q.get('tap') === '1', luma: Q.get('luma') === '1',
@@ -165,6 +178,7 @@ function buildFacts() {
   return { ...f, phone, settled, asked };
 }
 function buildTick() {
+  if (resting) return;
   const f = buildFacts(), who = builds.next(f, performance.now());
   for (const w of ['F', ...BODY_WORKERS]) {
     if (!model[w] || !builds.begun(w) || (w !== who && f.settled[w])) continue;
@@ -183,6 +197,7 @@ function makeModelWorker(who, port) {
   const delegate = who !== 'F' && Q.get('bdelegate') ? Q.get('bdelegate') : settings.delegate;
   const init = { t: 'init', hold: who !== 'X' && !builds.begun(who), who, port, delegate, mp: MP_VERSION, mirror: st.control.mirror };
   if (who === 'F') {
+    personAttempt = 0;
     const c = calibCleared ? null : loadCalib() || startCalib;                  // a restarted worker gets what was saved last
     if (c && c.data) { init.calib = c.data; init.calibStub = !!c.stub; }
     if (Q.get('facesig') === 'stub') init.forceStub = true;                      // testing: the stand-in instead of face-signal.js
@@ -198,13 +213,13 @@ function startWorkers() {
   hub.onmessage = onHub;
   hub.onerror = (e) => { st.workerError.hub = 'The tracker core failed to start: ' + (e.message || 'unknown error'); };
   const ports = {}, list = [];
-  for (const who of ['F', ...BODY_WORKERS]) { const ch = new MessageChannel(); makeModelWorker(who, ch.port1); ports[who] = ch.port2; list.push(ch.port2); }
+  if (!resting) for (const who of ['F', ...BODY_WORKERS]) { const ch = new MessageChannel(); makeModelWorker(who, ch.port1); ports[who] = ch.port2; list.push(ch.port2); }
   hub.postMessage({ t: 'init', cfg: hubCfg(), ports }, list);
   buildTick();
 }
 /** A model worker hung: throw it away and start a fresh one. */
 function restartWorker(who) {
-  if (!model[who]) return;
+  if (!model[who] || resting) return;
   if (who === 'F' && st.cap.waiting) {
     onCapture({ guidedId, attempt:captureAttempt, status:{ state:'rejected', reason:'source' } });
     captureAttempt++;
@@ -215,10 +230,34 @@ function restartWorker(who) {
   makeModelWorker(who, ch.port1);
   hub.postMessage({ t: 'port', who, port: ch.port2 }, [ch.port2]);
 }
+// GROUP CAMERA (two or more people, js/vtuber.js): nobody is scanned. The readers are really gone, not only idle, so a weak PC
+// has the whole graphics card for the show. The link to the avatar and to the phone stays. Off again: fresh readers, as after a start.
+let resting = false;
+function rest(on) {
+  on = on === true;
+  if (on === resting) return resting;
+  resting = true;                                       // while it changes nothing may start a reader
+  const all = ['F', ...BODY_WORKERS];
+  if (on) {
+    if (st.cap.waiting) { onCapture({ guidedId, attempt:captureAttempt, status:{ state:'rejected', reason:'source' } }); captureAttempt++; }
+    for (const who of [...all, 'X']) { try { model[who]?.terminate(); } catch (e) { /* ignore */ } model[who] = null; delete buildSaid[who]; if (who !== 'X') { st.info[who] = null; st.workerError[who] = ''; } }
+    delete st.info.X;
+    if (st.streamKind) stopStream();
+    clearPreview();
+    hub?.postMessage({ t: 'cfg', patch: { rest: true } });
+  } else {
+    resting = false;
+    hub?.postMessage({ t: 'cfg', patch: { rest: false } });
+    if (hub) for (const who of all) { const ch = new MessageChannel(); makeModelWorker(who, ch.port1); hub.postMessage({ t: 'port', who, port: ch.port2 }, [ch.port2]); }
+    applySource(); buildTick();
+  }
+  uiTick();
+  return resting;
+}
 const pushCfg = () => { if (hub) hub.postMessage({ t: 'cfg', patch: hubCfg() }); };
 /** SMOOTH HANDS: the hub asks for (or lets go of) the worker that does nothing but hands, up to 60 times a second. */
 function setFastHands(want) {
-  if (want && !model.X) {
+  if (want && !model.X && !resting) {
     const ch = new MessageChannel();
     makeModelWorker('X', ch.port1);
     hub.postMessage({ t: 'port', who: 'X', port: ch.port2 }, [ch.port2]);
@@ -274,13 +313,16 @@ function onModel(who, m) {
     // A cancelled guided result cannot sneak in as a later automatic save.
     if (m.commit === false && m.data?.captured === true) return;
     if (m.info) st.calib.info = m.info;
+    if (!m.commit && personAttempt && m.attempt != null && m.attempt < personAttempt) return;      // learned from the person who hosted before
     if (calibCleared) return;                                                                  // "Clear" was pressed: nothing is kept until the next capture
     // An automatic save after a device fallback must not overwrite a more
     // recent deliberate capture made on the other camera.
     const stamp=Number(m.data?.capturedAtMs)||0;
     if (!m.commit && stamp < latestNeutral) return;
     latestNeutral=stamp;
-    storeCalib({ data: m.data, stub: !!m.stub, at: Date.now(), capturedAt: st.calib.capturedAt || null, origin: st.calib.origin });
+    if (m.commit) unnamed = false;                                                              // a scan they asked for is theirs
+    const whose = loadCalib()?.who;                                                            // before the desk has said who hosts, the name stays as it was
+    storeCalib({ ...(whose ? { who: whose } : null), data: m.data, stub: !!m.stub, at: Date.now(), capturedAt: st.calib.capturedAt || null, origin: st.calib.origin });
     st.calibKind = m.stub ? 'stub' : 'real';
   }
 }
@@ -361,6 +403,31 @@ function clearCapture() {
   st.cap = { state: 'idle', progress: 0, reason: null, text: 'Cleared: nothing is saved now. ' + CAP_IDLE, waiting: false };
   renderCapture();
 }
+/** Who hosts now (1 to 3). Their own calibration is loaded; someone new starts fresh instead of with the last person's face. */
+let personAttempt = 0;                            // what the face worker sent before the change still belongs to the person before
+function setPerson(n) {
+  if (![1, 2, 3].includes(n)) return false;
+  const c = readCrowd(), was = c.now, mine = loadCalib();
+  const strange = !!was && !!mine && mine.who !== was;      // made by an older LIVE Link since: it has no name, so it is filed under nobody
+  if (was === n && (!strange || unnamed)) return false;
+  if (was === n && !c.own[n]?.data) { unnamed = true; return false; }      // nothing of their own to go back to: it stays in use, as in the older one
+  if (was && was !== n && !strange) { if (mine) c.own[was] = mine; else delete c.own[was]; }
+  c.now = n; unnamed = false;
+  if (!was && mine) { c.own[n] = { ...mine, who: n }; storeCalib(c.own[n], 'local'); }      // the first look after an update: what is saved belongs to the person chosen now
+  keepCrowd();
+  if (!was) return true;
+  const next = c.own[n]?.data ? c.own[n] : null;
+  guidedId = 0; personAttempt = ++captureAttempt; calibCleared = false;
+  startCalib = next; latestNeutral = Number(next?.data.capturedAtMs) || 0;
+  if (next) storeCalib(next); else dropCalib();
+  if (model.F) model.F.postMessage(next ? { t:'cmd', op:'setCalibration', data:next.data, attempt:captureAttempt } : { t:'cmd', op:'clearCalibration', attempt:captureAttempt });
+  st.calib = next ? { from: 'saved', origin: next.origin || 'auto', savedAt: Number(next.at) || null, capturedAt: Number(next.capturedAt) || null, info: null }
+    : { from: 'none', origin: 'auto', savedAt: null, capturedAt: null, info: null };
+  st.cap = { state: 'idle', progress: 0, reason: null, text: CAP_IDLE, waiting: false };
+  renderCapture();
+  return true;
+}
+// ----
 const when = (ms) => {
   const d = new Date(ms), t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? 'today ' + t : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + t;
@@ -735,6 +802,7 @@ function computeStatus() {
   if (err) return ['bad', 'TRACKER ERROR', err];
   // never green while nothing reaches the avatar
   if (relayDown()) return ['bad', 'AVATAR NOT CONNECTED', 'Nothing reaches the avatar: this page cannot talk to the avatar server. Is its black window (start-vtuber.bat) still open? Start it again; this page reconnects by itself.'];
+  if (resting) return ['good', 'GROUP CAMERA', 'Nobody is scanned. Your camera picture goes straight to the show.'];
   // PHONE LINK: the host's phone is the source (its own models ran): nothing below about the PC's camera applies
   if (s && s.phone && s.phone.live) {
     const p = s.phone;
@@ -760,6 +828,7 @@ function computeStatus() {
 }
 function warnings() {
   const out = [];
+  if (resting) return out;
   const s = st.stats, F = st.info.F;
   const all = [F, ...BODY_WORKERS.map((w) => st.info[w])];
   for (const i of all) if (i && i.warn) out.push(i.warn);
@@ -938,6 +1007,7 @@ window.__tracker = {
     previewWanted = on;
     pushPreview();
   },
+  rest, resting: () => resting,
   requestPose(on) {
     const active=bodyEnabled();
     requestedPose=EMBED&&on===true;
@@ -950,7 +1020,7 @@ window.__tracker = {
     hub?.postMessage({ t:'cfg', patch:{ desktopCamera } });
   },
   rehearse, renewRehearsal,
-  guidedFace: startCapture, cancelGuided,
+  guidedFace: startCapture, cancelGuided, person: setPerson,
   state: () => {
     const [cls, big, detail] = computeStatus();
     return {
@@ -966,7 +1036,7 @@ window.__tracker = {
   /** start: begin collecting every sample; stop: resolves with the raw numbers of the run */
   measure: (on) => new Promise((resolve) => { if (on) { hub.postMessage({ t: 'measure', on: true }); resolve(true); } else { const id = ++measureId; measures.set(id, resolve); hub.postMessage({ t: 'measure', on: false, id }); } }),
   /** what calibration the face signal module holds right now */
-  calibration: () => new Promise((resolve) => { calibAsked.push(resolve); model.F.postMessage({ t:'cmd', op:'getCalibration', readback:true }); }),
+  calibration: () => resting ? Promise.resolve(null) : new Promise((resolve) => { calibAsked.push(resolve); model.F.postMessage({ t:'cmd', op:'getCalibration', readback:true }); }),
   /** a camera the desk opened (js/host28/camera-desk.js): the same picture the Picture window shows, turned `turn` degrees clockwise. null = let it go */
   useCamera(s, turn = 0) {
     const track = s?.getVideoTracks?.()[0];
@@ -974,7 +1044,7 @@ window.__tracker = {
       if (deskBefore && settings.source === 'cam') { Object.assign(settings, deskBefore); if (st.streamKind === 'cam') stopStream(); pushCfg(); }
       deskBefore = null; deskTrack = ''; return false;
     }
-    if (!hub) return false;                                // still starting: the desk asks again
+    if (!hub) return false;                     // still starting: the desk asks again
     const keep = st.streamKind === 'cam' && deskTrack === track.id;
     if (keep && settings.turn === turn) return true;
     if (!deskBefore) { const { source, crop, flip, turn: was } = settings; deskBefore = { source, crop, flip, turn: was }; }      // his window capture's own view: given back when the camera goes
@@ -987,7 +1057,7 @@ window.__tracker = {
   startFile, startDisplay, startCam, startAudio, applySource, stopStream, restartWorker,
   video: vid,
   /** how far the readers are (js/host28/first-ready.js) */
-  preparing: () => ({ face: !!st.info.F?.ready, body: BODY_WORKERS.every((w) => !!st.info[w]?.ready), failed: !!(st.workerError.hub || ['F', ...BODY_WORKERS].some((w) => st.workerError[w] || st.info[w]?.error)) }),
+  preparing: () => resting ? { face: false, body: false, failed: true, resting: true } : ({ face: !!st.info.F?.ready, body: BODY_WORKERS.every((w) => !!st.info[w]?.ready), failed: !!(st.workerError.hub || ['F', ...BODY_WORKERS].some((w) => st.workerError[w] || st.info[w]?.error)) }),
   /** the latest small picture as it came in (360 wide, before any dots are drawn on it); the same object until a new one */
   picture: () => pv.img,
 };

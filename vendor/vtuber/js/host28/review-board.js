@@ -306,7 +306,7 @@ window.RVGradingDesk=(function(){
 </main>
 <dialog id="modal"><div class="dialogHead"><h2 id="dialogTitle"></h2><button data-action="close" aria-label="Close">${svg('close')}</button></div><div id="dialogContent"></div></dialog>`;
     const $=id=>sh.getElementById(id), each=(s,fn)=>sh.querySelectorAll(s).forEach(fn);
-    const label=(id,s)=>{const e=$(id);if(e.textContent!==s)e.textContent=s;};
+    const label=(id,s)=>{const e=$(id);if(e.textContent===s)return;const t=e.firstChild;if(s&&t&&t.nodeType===3&&t===e.lastChild)t.data=s;else e.textContent=s;};
     let autoBanner=true;try{autoBanner=localStorage.getItem('rv-present-auto')!=='0';}catch{}
     const paintAuto=()=>{const b=$('presentAuto');b.setAttribute('aria-pressed',String(autoBanner));b.textContent='Auto song card: '+(autoBanner?'On':'Off');};
     let info=null,songs=[],current=null,focus=null,lib='queue',drafts=new Map(),peaks=null,peakKey='',lastSec=null,lastEnd=null,noteTimer=0;
@@ -1027,8 +1027,7 @@ window.RVGradingDesk=(function(){
       label('publicStatus','VIEWERS SEE THIS'+(tag?' · '+tag:''));
       stagePaint();
       if(!staged&&!focus&&current&&info?.state==='ready')paintRoute();
-      label('outgrade','');
-      if(d){const r=score(d.grades);label('outgrade',r.complete?r.grade+'  '+r.x.toFixed(2)+' / 4':Object.keys(d.grades).length+' / 6');}
+      {const r=d&&score(d.grades);label('outgrade',!d?'':r.complete?r.grade+'  '+r.x.toFixed(2)+' / 4':Object.keys(d.grades).length+' / 6');}
     }
     let litFor=null;
     function scorePaint(){
@@ -2047,7 +2046,7 @@ window.RVGradingDesk=(function(){
       const shortReview=host.dataset.mode!=='perform'&&innerWidth>=1000&&innerHeight<700;
       const height=shortReview?808:864;
       const k=Math.max(shortReview ? .60 : .62,Math.min(w/1260,h/(height+8),1.7));
-      deck.style.zoom=k;deck.style.width=Math.max(1240,Math.floor(w/k))+'px';deck.style.height=Math.max(height,Math.floor(h/k))+'px';
+      deck.style.zoom=k;deck.style.setProperty?.('--glass',k);deck.style.width=Math.max(1240,Math.floor(w/k))+'px';deck.style.height=Math.max(height,Math.floor(h/k))+'px';
       host.toggleAttribute('data-scroll',w/k<1240||h/k<height);
       host.toggleAttribute('data-narrow',w/k<1450);   // the row of show keys needs 1031 to 1089 beside the 330 of Up next
       practice?.layout();

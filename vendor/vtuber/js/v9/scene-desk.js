@@ -91,7 +91,7 @@
          const rooms=root.VTLogic.VENUES.filter(r=>r!=='echo3d');      // Echo Gorge rests
          const id=rooms[(rooms.indexOf(world)+1)%rooms.length];
          bump();
-         if(v.settings.mask)v.setMaskBg(id);else v.setBg(id)
+         const go=()=>{if(v.settings.mask)v.setMaskBg(id);else v.setBg(id)};v.byItself?v.byItself(go):go()
        }else paused='Waiting for the current effect.'
      }
    }

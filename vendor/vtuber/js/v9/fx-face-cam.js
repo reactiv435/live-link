@@ -276,7 +276,8 @@
       b.globalCompositeOperation='source-over';b.clearRect(0,0,S.bl.width,S.bl.height);
       b.filter='blur('+Math.max(2,Math.round(W/180))+'px)';
       b.drawImage(S.fxc,0,0,S.bl.width,S.bl.height);b.filter='none';
-      ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.76*opacity;
+      ctx.save();root.RVRealCamera?.spareEyes?.(ctx,{lm:A.lm,to:A.to});      // Eye color off: the light starts at his lids
+      ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.76*opacity;
       ctx.drawImage(S.bl,0,0,W,H);ctx.globalAlpha=opacity;ctx.drawImage(S.fxc,0,0);ctx.restore();
       S.n=n;return n;
     }

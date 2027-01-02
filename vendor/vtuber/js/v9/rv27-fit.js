@@ -356,7 +356,7 @@ html dialog#rvFitGuide #rvFitNext[hidden]{display:inline-block!important;visibil
       const list=$('Rows');list.textContent='';
       for(const r of rows){
         const dt=document.createElement('dt'),dd=document.createElement('dd'),small=document.createElement('small');
-        const plain=L()&&r.ok?{Face:'Your resting face is saved',Hands:'Your hand size is saved',Legs:'Both feet found'}[r.k]:'';   // the exact numbers stay one hover away
+        const plain=L()&&r.ok?{Face:api.saved?.()?'Your resting face is saved':'Measured, for this session only',Hands:api.sessionOnly()?'Measured, for this session only':'Your hand size is saved',Legs:'Both feet found'}[r.k]:'';   // the exact numbers stay one hover away
         dt.textContent=r.k;dt.dataset.ok=String(r.ok);dd.textContent=plain||r.v;small.textContent=plain?'':r.n||'';if(plain)dd.title=[r.v,r.n].filter(Boolean).join(' ');dd.appendChild(small);
         list.append(dt,dd);
       }
@@ -397,6 +397,7 @@ html dialog#rvFitGuide #rvFitNext[hidden]{display:inline-block!important;visibil
           }
         }
       }
+      if(next==='faceRetry'&&api.native?.()&&api.faceStatus().hint==='save'){title='Your scan was not saved';how='Your face was measured, but this computer could not save it. Press Retry face. If it stays, check that the disk is not full.';}
       if(next==='body'&&bodyHands)how='Stand back until the OBS camera sees your shoes. Feet flat. Hold still.';
       if(next==='done'){
         if(legsEnd)how='Face, hands and legs measured.';
@@ -415,7 +416,7 @@ html dialog#rvFitGuide #rvFitNext[hidden]{display:inline-block!important;visibil
       if(next==='done')card();else $('Card').hidden=true;
       const finish=phase==='done',paused=next.endsWith('Retry')||next==='connect'||finish;
       $('Peek').hidden=finish||next==='connect';
-      txt('Privacy',finish?(api.sessionOnly()?'Your profile could not be saved. Both measurements last for this session.':'Your resting face lasts for this session. Only hand size is saved for Host '+selected+'.'):'This guide stays on the host board. It saves no photos, video or audio.');
+      txt('Privacy',finish?(api.sessionOnly()?'Your profile could not be saved. Both measurements last for this session.':'Your resting face lasts for this session. Only hand size is saved for '+(api.name?.()||'Host '+selected)+'.'):'This guide stays on the host board. It saves no photos, video or audio.');
       if(api.native?.())txt('Privacy',finish?(api.sessionOnly()?'Face settings saved on this computer. Hand size lasts this session.':'Calibration numbers stay on this computer. No photos, video or audio saved by this guide.'):'Only measurements are saved on this computer. Your preview stays in this guide.');
       const mode=root.__vt?.resumeHands?.()||'off';
       txt('Status',finish?(mode==='off'?'Hand effects stay off':mode.toUpperCase()+' resumes in Show'):'Hand effects paused');
@@ -531,7 +532,7 @@ html dialog#rvFitGuide #rvFitNext[hidden]{display:inline-block!important;visibil
       if(el.open)return;
       const phonePreview=privateFit()&&root.RVPhoneFit?.using()&&document.getElementById('rvOwnPreview');
       if(phonePreview)$('Video').checked=phonePreview.checked;
-      selected=api.slot();txt('Slot','Host '+selected);el.showModal();
+      selected=api.slot();txt('Slot',api.name?.()||'Host '+selected);el.showModal();
       faults=[];
       safe(()=>{api.ack();start('face');update();});
       if(el.open&&!broken)timer=setInterval(()=>safe(update),65);

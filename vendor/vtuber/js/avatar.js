@@ -1085,6 +1085,7 @@
     // Ordinarily compact wins. Once the interpolation window is over
     // and an actual newer binary exposure has been displayed, follow that
     // movement instead of freezing for the full 350 ms stale timeout.
+    anim.bridge=!hero.spec.faceit;      // a missed face keeps its expression (js/face-map.js); the private hosts keep their own guard
     const compact=anim.tracked&&(!hero.spec.faceit||anim.lastPerf!==headPair.retired);
     const advancing=hero.spec.faceit&&headPair.at===anim.lastPerf&&t-headArrive>120&&
       hero.face.source==='fidelity'&&hero.face.pictureSample>headPair.at;
@@ -1163,7 +1164,12 @@
     // big reactions as the 3D hosts, on the chest / neck / head chain only (no shoulders, no hands near the head).
     if(!hero.spec.faceit&&window.RVSmooth&&hero.nodes.length>=3){
       try { const ex=anim.v5&&!manual&&!debug.params0?anim.v5.state().expr:null;
-        window.RVSmooth.classic(hero,{chest:hero.nodes[0],neck:hero.nodes[1],head:hero.nodes[hero.nodes.length-1]},ex,t,dt,anim.tracked&&!manual,anim.micSlow>.12); } catch (_) { /* the pose as it was */ }
+        const N=hero.moodNodes||(hero.moodNodes={chest:hero.nodes[0],neck:hero.nodes[1],head:hero.nodes[hero.nodes.length-1],
+          l:hero.transformNodes?.find(n=>n.name==='LeftShoulder'),r:hero.transformNodes?.find(n=>n.name==='RightShoulder'),free:1});
+        // shoulders act only while no tracked arm hangs on them: a hand at the face stays where it was seen
+        const pf=t-state.perfAt<PERF_STALE_MS?state.perf:null,arm=!!(pf?.hands?.l||pf?.hands?.r||pf?.body?.arms?.l||pf?.body?.arms?.r);
+        N.free+=((arm?0:1)-N.free)*(1-Math.exp(-dt/(arm?120:450)));
+        window.RVSmooth.classic(hero,N,ex,t,dt,anim.tracked&&!manual,anim.micSlow>.12); } catch (_) { /* the pose as it was */ }
     }
     // A planted foot already carries the measured root translation. Pull
     // out only the ornamental idle rotation and lift as the solver engages.
@@ -1537,7 +1543,9 @@
       anim.setOverFace(!!(msg.hands && msg.hands.overFace === true), now());
       let signal=msg.face&&typeof msg.face==='object'?msg.face:null;
       if(painted(state.avatar))signal=classicGrade(signal);      // GRADED STRENGTH for the classic faces (phone scores only)
-      takeFace(classicPacket?classicPhoneFace(signal):signal, Number(msg.at));   // tracker already applied mirror
+      if(classicPacket)signal=classicPhoneFace(signal);
+      if(painted(state.avatar)&&window.RVClassicFace&&window.RVSmooth?.on!==false)signal=window.RVClassicFace.fill(signal);   // scores without points: js/host28/classic-face.js
+      takeFace(signal, Number(msg.at));   // tracker already applied mirror
     } else if (msg.t === 'face') {
       if (now() - state.perfAt < PERF_STALE_MS) return;          // a v2 tracker is talking: its v1 status copy is not used
       if (!MANUAL && wantedHost(state.avatar)) {

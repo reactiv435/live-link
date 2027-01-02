@@ -32,6 +32,12 @@
   // comes down around them. Seconds, and the height of the burst.
   const LIFE={blast:.62,sky:3.4}, SKY=112;
   const SEAL=.62, UPRIGHT=.9, REST=1.2;
+  // Talking hands look like Vanish for a moment (Dec 31). They beat time, and they face each other. A meant one
+  // shows its palms, or their backs, and does not beat. It may sway to the song. STILL is how far it may shake off a straight
+  // way, in palm lengths (of a hand no smaller than SMALL, for a host far back). Up and down counts BEAT times, and more than
+  // QUICK palm lengths a second up or down is never a hold: talk beats that way.
+  // EDGE is how much of the palm the camera sees (0 its edge, .65 all of it): below it the hold takes longer, never no.
+  const STILL=.7, SMALL=40, BEAT=1.5, QUICK=2, EDGE=.44, LONGER=2.6;
   // Vanish lasts until the hands come together again. LOST is the way back
   // when no hand is seen at all, HOME is how long the crows take to rebuild.
   const LOST=30, HOME=1.7, CALL=.34;
@@ -89,16 +95,41 @@
       if(![l,r].every(h=>h.open&&!h.point&&!h.fist&&!h.pinch))return null;
       const a=dist(l.palm,l.wrist),b=dist(r.palm,r.wrist),s=(a+b)/2;
       if(!(s>=14&&s<=130)||Math.min(a,b)<.5*Math.max(a,b))return null;
+      const flat=Math.min(l.flat??1,r.flat??1);
       const gap=dist(l.wrist,r.wrist);
       if(gap>2.3*s||Math.abs(l.wrist.y-r.wrist.y)>.8*s)return null;
       if(l.wrist.y-l.palm.y<.35*s||r.wrist.y-r.palm.y<.35*s)return null;
       const c=centre(l.palm,r.palm),wide=r.tip.x-l.tip.x;
-      if(gap<=1.75*s&&wide>=gap+.3*s)return {x:c.x,y:c.y,size:s,hold:SEAL};
+      if(gap<=1.75*s&&wide>=gap+.3*s)return {x:c.x,y:c.y,size:s,flat,hold:SEAL};
       // Upright: fingers above the palm, neither hand leaning over the other,
       // both at the same height and about as large.
       const up=h=>h.palm.y-h.tip.y>=.45*s&&Math.abs(h.tip.x-h.wrist.x)<=.45*(h.wrist.y-h.tip.y);
       if(!up(l)||!up(r)||gap<.5*s||wide<gap-.35*s||Math.abs(l.palm.y-r.palm.y)>.45*s||Math.min(a,b)<.68*Math.max(a,b))return null;
-      return {x:c.x,y:c.y,size:s,hold:UPRIGHT};
+      return {x:c.x,y:c.y,size:s,flat,hold:UPRIGHT};
+    }
+    // How much of the hold is done, 0 to 1. Only the last stretch counts in which the hands did not beat: they may drift or
+    // sway along, so what is measured is how far they leave the best straight and even way through that stretch.
+    let poses=[];
+    function steady(){
+      const e=poses[poses.length-1],size=Math.max(e.size,SMALL);
+      let i=poses.length,f=i,n=0,T=0,TT=0,X=0,Y=0,TX=0,TY=0,flat=0,hold=0;
+      while(i>0){
+        const p=poses[i-1],u=p.t-e.t;
+        while(f>i&&poses[f-1].t-p.t>=.24)f--;
+        if(f<poses.length&&Math.abs(poses[f].y-p.y)>QUICK*size*(poses[f].t-p.t))break;
+        n++;T+=u;TT+=u*u;X+=p.x;Y+=p.y;TX+=u*p.x;TY+=u*p.y;
+        const k=n*TT-T*T,vx=k>1e-9?(n*TX-T*X)/k:0,vy=k>1e-9?(n*TY-T*Y)/k:0;
+        let a=1e9,b=-1e9,c=1e9,d=-1e9;
+        for(let j=i-1;j<poses.length;j++){
+          const q=poses[j],w=q.t-e.t,x=q.x-vx*w,y=q.y-vy*w;a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);d=Math.max(d,y);
+        }
+        if(Math.hypot(b-a,(d-c)*BEAT)>STILL*size)break;
+        flat+=p.flat;hold+=p.hold;i--;
+      }
+      if(i>0)poses=poses.slice(i);
+      n=poses.length;flat/=n;hold/=n;
+      const done=(e.t-poses[0].t)/(hold*(1+(LONGER-1)*clamp((EDGE-flat)/.14,0,1)));
+      return n<3?Math.min(.9,done):done;      // two readings can fill it, not finish it
     }
     function note(what,why,kind='',ms=0,samples=0,show=true){
       const t=clock();if(what==='miss'&&show)saidAt=t;
@@ -324,9 +355,12 @@
       }
       if(!parted||t<restUntil||refuse(t))return false;
       // A pass or a wave is not a held shape.
-      if(!fold||t-fold.seen>GRACE||Math.hypot(w.x-fold.x,w.y-fold.y)>22)fold={since:t,...w};
-      fold={...fold,seen:t,size:w.size,x:fold.x+(w.x-fold.x)*.3,y:fold.y+(w.y-fold.y)*.3};
-      fold.progress=clamp((t-fold.since)/w.hold,fold.progress||0,1);
+      if(!fold||t-fold.seen>GRACE||Math.hypot(w.x-fold.x,w.y-fold.y)>22){fold={...w};poses=[];}
+      poses.push({t,...w});
+      const held=steady(),shown=fold.progress||0;
+      fold={x:fold.x+(w.x-fold.x)*.3,y:fold.y+(w.y-fold.y)*.3,size:w.size,since:poses[0].t,seen:t,
+        // What was gathered drains away when the hands begin to move. It does not blink.
+        progress:held>=1?1:Math.min(.98,Math.max(held,shown-Math.max(0,t-(fold.seen??t))*2.5))};
       if(trace)dropInk('wings');
       if(fold.progress===1){conjure(t);note('cast','wings','vanish');}else wake();
       return true;

@@ -29,7 +29,7 @@ const TYPES = {
 const NO_CACHE = { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', Pragma: 'no-cache', Expires: '0' };
 // never served: the server itself, git data, dependencies, scratch, and the folders that hold the owner's test footage
 // and the review media (review/, tracking/review/, tracking/testdata/)
-const HIDDEN = /^(?:\.git|node_modules|tmp|tools|review|signs-owner|tracking[\\/](?:review|testdata|tools))(?:[\\/]|$)|^(?:server\.js|start-vtuber\.bat|\.gitignore|gifts-owner\.json|vtuber-obs\.json|tracking[\\/](?:calib-saved|mask-rest)\.json)$/i;
+const HIDDEN = /^(?:\.git|node_modules|tmp|tools|review|signs-owner|tracking[\\/](?:review|testdata|tools))(?:[\\/]|$)|^(?:server\.js|start-vtuber\.bat|\.gitignore|gifts-owner\.json|vtuber-obs\.json|tracking[\\/](?:calib-saved\.json|mask-rest[^\\/]*))$/i;
 
 // ---------------------------------------------------------------- the tracker's saved calibration
 // "Capture neutral face" and what the tracker learns about the owner's face are kept in ONE file on this PC, so the
@@ -367,6 +367,7 @@ function trackingControls(a) {
   if (a.mochiPickup === true) m.mochiPickup = true;
   if (m.mask) {
     if (a.camMode === true) m.camMode = true;
+    if (a.camMode === true && a.groupCam === true) m.groupCam = true;
     if (a.v8?.on !== false && a.v8?.hands === true) m.v8 = { hands:true };
     if (a.galaxy?.on === true) m.galaxy = { on:true };
     if (a.handFx === true || a.on && maskHasHands(a.maskStyle)) {

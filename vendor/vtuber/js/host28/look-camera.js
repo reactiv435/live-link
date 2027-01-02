@@ -3,7 +3,7 @@
 // #eyes control, so the choice is saved with the host's profile (js/vtuber.js, settings.eyeChoice) and comes back next session.
 (function(root){
   'use strict';
-  function state({cam,eyes}){return cam?{on:true,can:false,why:'Face Cam shows your own eyes. Choose a character or a mask to use this.'}:{on:!!eyes,can:true,why:''};}
+  function state({cam,eyes,group}){return cam?{on:true,can:false,why:(group?'Group camera':'Face Cam')+' shows your own eyes. Choose a character or a mask to use this.'}:{on:!!eyes,can:true,why:''};}
   if(typeof module==='object'&&module.exports){module.exports={state};return;}
   const doc=root.document;let row=null;
   function mount(){
@@ -18,7 +18,7 @@
     if(row.previousElementSibling!==stage)stage.after(row);
   }
   function paint(){
-    mount();if(!row)return;const s=root.__vt.settings,q=state({cam:!!(s.mask&&s.camMode),eyes:s.eyes}),b=row.querySelector('button');
+    mount();if(!row)return;const s=root.__vt.settings,q=state({cam:!!(s.mask&&s.camMode),eyes:s.eyes,group:s.groupCam===true}),b=row.querySelector('button');
     const set=(e,k,x)=>{if(e[k]!==x)e[k]=x;};
     if(b.getAttribute('aria-checked')!==String(q.on))b.setAttribute('aria-checked',String(q.on));
     set(b,'disabled',!q.can);if(q.why){if(b.dataset.why!==q.why)b.dataset.why=q.why;}else if('why' in b.dataset)delete b.dataset.why;

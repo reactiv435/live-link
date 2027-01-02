@@ -28,6 +28,7 @@
  function draw(c,frame,o){
    if(!frame)return;
    const {rank,mythic,progress,taps,phase,rise,wave,wavePhase,hi}=frame;
+   const ask=frame.tell?'LIVE REVIEW':'TAP TO HYPE';      // the same place and width, in turn (Jan 1): what this is, and what to do
    const {title,artist,cover}=frame;
    const palette=root.RVColours,theme=palette?.panels();
    const p=theme&&theme!=='crimson'?palette.paint(theme):null;
@@ -208,7 +209,7 @@
      const byWide=by?Math.min(c.measureText(by).width+1,room*.55):0;
      const at=label(headline,61,17,21,by?room-byWide-10:Math.max(room,233),rise>.001?lemon:'#fff4e6','left',false,17);
      if(by)label(by,71+at,18,16,byWide,'#ebd4c7','left',false,14);
-     label('TAP TO HYPE',61,39,16,101,'#fff2e1','left',false,15);
+     label(ask,61,39,16,101,'#fff2e1','left',false,15);
      track(176,32,379,14);
      c.restore();return;
    }
@@ -230,8 +231,7 @@
      const active=rank===0?'HYPE':mission;
      label(num(taps)+'    '+active,561,25,25,211,foilText(25),'right',false,20);
      label(num(hi-taps)+' TO '+goal,561,51,18.8,220,'#fff6ed','right',true,16);
-     const prompt='TAP TO HYPE';
-     label(prompt,108,82,17.8,110,'#fff2e1','left',false,15);
+     label(ask,108,82,17.8,110,'#fff2e1','left',false,15);
      track(226,73,329,18);
    }else{
      label(titleString,109,24,26.5,240,'#fff4e6','left',false,20);
@@ -241,10 +241,11 @@
      track(109,70,443,21);
    }
    if(large){
-     c.save();c.globalAlpha*=rise;
+     c.save();c.globalAlpha*=rise*(o.fade??1);
+     // Over the meter, or under it where the bar has nothing free above (Dec 31: the bar itself never moves).
      // A short lift off the meter. The idle shot never runs a particle loop.
      const lift=still?0:4*Math.sin(phase*TAU)*Math.exp(-phase*2);
-     const center=288,cy=-46+lift,wide=glow?212:193;
+     const center=288,cy=(o.below?152:-46)+lift,wide=glow?212:193;
      c.translate(0,cy);
      const wing=strip(center-wide-30,0,center+wide+30,0,[red+'00',amber,lemon,amber,lemon+'00']);
      lens(center,4,278,69,amber,.53);

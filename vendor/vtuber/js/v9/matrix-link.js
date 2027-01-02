@@ -30,7 +30,8 @@
     label: 'Matrix Link', effect: 'matrix-link',
     a: [0.05, 1.55, 0.28], b: [0.08, 1.30, 0.92], eye: [0.22, 1.75, 0.46], eyeCore: [0.90, 1.0, 0.90], gem: [0.16, 1.60, 0.50], ring: [0.08, 1.45, 0.40],
     metal: [0.60, 0.74, 0.69], speck: [0.66, 1.0, 0.76],
-    eyeX: 1.50, eyeY: 1.02, eyeTilt: 0.30,                  // (narrow slits, the outer corners raised: the stern look of his tile)
+    sculpt: { skin: [0.0011, 0.0076, 0.0062], eye: [0.05, 1.75, 0.34], inlay: [0.04, 0.24, 0.17], lip: [0.016, 0.220, 0.232], tooth: [0.58, 0.62, 0.46], tongue: [0.125, 0.070, 0.066], white: [0.060, 0.170, 0.120], flesh: [0.020, 0.130, 0.110], irisK: 0.30, glow: 0.015, smileBrow: 1.15, talkBrow: 1.35, rim: [0.42, 1.15, 1.02, 0.70], body: 3 },      // (Dec 31: the lit head and body of the shared look, in dark emerald)
+    eyeX: 1.42, eyeY: 1.24, lidTop: 0.84, eyeTilt: 0.02,                  // (round 10: calm, level eyes; raised corners in dark sockets looked sinister)
     tone: { shade: [0.0002, 0.0011, 0.0004], shade2: [0.0003, 0.0017, 0.0007], key: [0.62, 1.0, 0.74], accent: [0.55, 1.0, 0.90] },
     swatch: 'radial-gradient(circle at 50% 42%, #eafff0 0%, #2dff7a 18%, #0a5a2a 46%, #0bb89a 78%, #020805 100%)',
   };
@@ -49,7 +50,7 @@
     vec3 Nn = normalize(vN), Vv = normalize(uCam - vW), Rr = reflect(-Vv, Nn);
     float nv = clamp(dot(Nn, Vv), 0.0, 1.0), hue = vPar.x, sheath = step(1.5, hue); hue -= 2.0 * sheath;
     float c = vA.y, amber = 0.0;     // every tube is Matrix green (Dec 24 evening rule: the orange ones looked like a mistake)
-    vec3 base = mix(mix(uColA, uColB, hue), vec3(1.45, 0.74, 0.10), amber), deep = mix(base, base * base / max(max(base.r, max(base.g, base.b)), 1e-3), 0.55), hot = mix(base, vec3(0.92, 1.0, 0.94), 0.50);
+    vec3 base = mix(mix(uColA, uColB, hue), vec3(1.45, 0.74, 0.10), amber), deep = mix(base, base * base / max(max(base.r, max(base.g, base.b)), 1e-3), 0.55), hot = mix(base, vec3(0.92, 1.0, 0.94), 0.26);
     float glow = vPar.y * (0.2 + 0.8 * uCharge) * (1.0 + 0.9 * uHype.y), surge = vPar.w, pk = min(vPk, 2.0);
     // where the wire is GLASS (lit from inside): a few pieces along it; a sheathed one is glass all the way
     float gl1 = smoothstep(0.80, 0.95, sin(vS * (7.0 + 3.0 * hash1(vec3(c, 1.0, 2.0))) + c * 2.4)), glass = max(sheath * 0.30, gl1 * 0.9);
@@ -65,21 +66,22 @@
       // not; the streaks and the blips are gone while it sleeps (wakeK). Without a countdown uDim = wakeK = 1.)
       col = (vec3(0.0025, 0.0045, 0.0035) + deep * wall * (0.02 + 0.20 * glow)) * uDim;     // (an unlit wire is a dark wire)
       float sp1 = pow(max(dot(Rr, normalize(vec3(-0.45, 0.70, 0.55))), 0.0), 60.0), sp2 = pow(max(dot(Rr, normalize(vec3(0.55, 0.45, 0.70))), 0.0), 80.0);
-      col += vec3(0.86, 1.0, 0.92) * (sp1 * 0.55 + sp2 * 0.40) * (0.35 + 0.35 * glow) * wakeK();
+      col += vec3(0.86, 1.0, 0.92) * (sp1 * 0.55 + sp2 * 0.40) * (0.35 + 0.35 * glow) * mix(0.25, 1.0, smoothstep(0.03, 0.14, vS)) * wakeK();
       // the slit of light down its middle, and the bits in it
       col += hot * slit * (0.10 + 1.9 * bit + 0.7 * bit2) * (0.20 + glow) * uDim;
       // glass: the look's colour, deep, brighter in the middle, a bright wall
-      col += glass * (deep * (0.04 + 0.48 * mid) * (0.30 + glow) * (0.55 + 0.45 * bit) + deep * wall * 0.9 * (0.3 + glow) + hot * pow(nv, 40.0) * 0.9 * glow) * uDim;
+      col += glass * (deep * (0.03 + 0.24 * mid) * (0.30 + glow) * (0.55 + 0.45 * bit) + deep * wall * 0.9 * (0.3 + glow) + hot * pow(nv, 40.0) * 0.9 * glow) * uDim;
       // what travels: a kick's packet, a surge
-      col += hot * (pk * (0.4 + 1.9 * mid) + surge * (0.22 + 1.15 * mid));
+      col += hot * (pk / (1.0 + 0.45 * pk)) * (0.05 + 1.1 * mid * mid) * (0.35 + 0.65 * bit) + deep * (surge / (1.0 + 0.9 * surge)) * (0.03 + 0.38 * mid * mid);
+      float mx = max(col.r, max(col.g, col.b)); col *= 1.0 / (1.0 + 1.10 * max(mx - 0.34, 0.0));      // (bright light stays green)
       // blips: single cells that light for an instant (the highs)
-      float bl = step(0.988 - 0.02 * uHigh - 0.03 * uHype.x, hash1(vec3(floor(vS * 90.0), c, floor(uTime * 9.0))));
+      float bl = smoothstep(0.05, 0.16, vS) * step(0.988 - 0.02 * uHigh - 0.03 * uHype.x, hash1(vec3(floor(vS * 90.0), c, floor(uTime * 9.0))));
       col += vec3(0.85, 1.0, 0.90) * bl * mid * 1.6 * (0.3 + glow) * wakeK();
     } else {
       float a = pow(nv, 1.5);
       col = deep * a * a * (0.022 * glow * (0.30 + glass + 0.8 * bit) * uDim + 0.20 * pk + 0.12 * surge);
       // the edge of the glass: a thin bright line
-      col += glass * mix(base, vec3(1.0), 0.4) * (exp(-mxSq((nv - 0.42) / 0.10)) * 0.10 * (0.4 + glow)) * uDim;
+      // (round 6: no line beside the wire: it read as a second, floating wire)
     }
     o = vec4(col * uGain, 1.0);
   }`;
@@ -140,7 +142,7 @@
   void main() {
     vec2 q = vQ, px = q * uRes;
     // his body (it follows him): the bust as it is seen, a lathe from his neck down; the rain is darker round it
-    vec2 bq = (px - uNeck * uRes) / uHead.z; float dn = -bq.y, bw = 0.62 + 2.4 * smoothstep(0.9, 2.2, dn);
+    vec2 bq = (px - uNeck * uRes) / uHead.z; float dn = -bq.y, bw = 0.56 + 2.28 * smoothstep(0.75, 1.9, dn);
     float body = (1.0 - smoothstep(-0.05, 0.40, abs(bq.x) - bw)) * smoothstep(-0.3, 0.2, dn);
     if (abs(bq.x) < bw && dn > 4.45) { o = vec4(bodyLit(bq, dn, bw) * uK, 1.0); return; }        // (below the bust: his body goes on)
     if (abs(bq.x) < bw - 0.45 && dn > 0.5) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }          // (inside the bust: hidden anyway)
@@ -155,10 +157,11 @@
            + layer(gq - par * 0.032 + vec2(0.011, 0.0), 68.0, 31.0, 0.86, 14.0, 44.0, ka, 0.0) * 0.66
            + layer(gq - par * 0.065, 44.0, 1.0, 0.76, 10.0, 30.0, ka, 0.0);
     // (it is a backdrop: darker toward the middle, where he is, and round his body)
-    vec2 m = (q - vec2(uHead.x, uHead.y - 0.06)) / vec2(0.48, 0.52); c *= (0.70 + 0.30 * smoothstep(0.10, 0.9, dot(m, m))) * (1.0 - 0.88 * body);
+    vec2 m = (q - vec2(uHead.x, uHead.y - 0.06)) / vec2(0.48, 0.52); c *= (0.26 + 0.74 * smoothstep(0.08, 0.95, dot(m, m))) * (1.0 - 0.88 * body);
+    vec2 hq = (px - uHead.xy * uRes) / uHead.z; c *= mix(0.15, 1.0, smoothstep(1.5, 4.6, length(hq * vec2(1.0, 0.85))));      // (round 14: the code right behind his head is far away and dim: at phone size he has to stand in front of it)
     // a green haze behind his head that breathes with the music, a teal mist low down
     vec2 hd = (px - uHead.xy * uRes) / uHead.z;
-    c += mix(uColA, uColB, 0.30) * (0.020 + 0.040 * uBass + 0.040 * uBeat + 0.10 * uSurge) * exp(-dot(hd, hd) * 0.11) * (0.85 + 0.15 * sin(uT * 1.3));
+    c += mix(uColA, uColB, 0.30) * (0.020 + 0.040 * uBass + 0.040 * uBeat + 0.10 * uSurge) * mix(0.40, 1.0, smoothstep(0.9, 4.2, length(hd))) * exp(-dot(hd, hd) * 0.11) * (0.85 + 0.15 * sin(uT * 1.3));
     c += uColB * 0.022 * (1.0 + uBass) * (1.0 - smoothstep(0.0, 0.42, q.y)) * (1.0 - 0.7 * body);
     // data motes drifting up through it (each one blinks)
     vec2 mq = (px - par * uRes * 0.05) / (uRes.x / 22.0) - vec2(0.0, uT * 0.55), mc = floor(mq), mf = fract(mq) - 0.5;
@@ -168,67 +171,85 @@
       float sq = max(abs(dm.x), abs(dm.y)), tw = 0.5 + 0.5 * sin(uT * (1.5 + 3.0 * hm) + hm * 60.0);
       c += mix(uColB, vec3(0.8, 1.0, 0.9), step(0.95, hm)) * ((1.0 - smoothstep(0.020, 0.045, sq)) * (0.6 + 2.2 * tw) + exp(-dot(dm, dm) * 70.0) * 0.18) * (0.5 + 0.8 * uBass) * (1.0 - 0.9 * body);
     }
-    o = vec4(c * uK, 1.0);
+    o = vec4(c * uK * 0.52, 1.0);      // (Dec 31: the rain is the room, he stands in front of it)
   }`;
 
   // ---------------------------------------------------------------- his shoulders: circuit traces on the bust, light running up them into his neck
-  const BUST_VS = (HEAD) => HEAD + `
-  in vec3 aPos, aNrm; out vec3 vW, vN, vL;
-  void main() { vec4 w = uModel * vec4(aPos, 1.0); vW = w.xyz; vL = aPos; vN = mat3(uModel) * aNrm; gl_Position = uViewProj * w; }`;
+  const bendSrc = () => (root.VTMaskCables && root.VTMaskCables.SRC && root.VTMaskCables.SRC.BEND) || 'vec4 bentAt(vec3 p) { return uModel * vec4(p, 1.0); } vec3 bentN(vec3 p, vec3 n) { return mat3(uModel) * n; }';
+  const BUST_VS = (HEAD) => HEAD + bendSrc() + `
+  in vec3 aPos, aNrm; in vec2 aUv; out vec3 vW, vN, vL; out vec2 vUv;
+  void main() { vec4 w = bentAt(aPos); vW = w.xyz; vL = aPos; vUv = aUv; vN = bentN(aPos, aNrm); gl_Position = uViewProj * w; }`;
+  const src2 = () => (root.VTMaskCables && root.VTMaskCables.SRC && root.VTMaskCables.SRC.FORM) || 'float seam(vec2 p, out float id) { id = 1.0; return 9.0; }';
   const BUST_FS = (HEAD) => HEAD + `
   float mxSq(float x) { return x * x; }
-  in vec3 vW, vN, vL; out vec4 o; uniform vec4 uKickA, uKickB; uniform float uRun;
-  float on(vec2 c, float s, float k) { return step(k, hash1(vec3(c, s))); }
+  in vec3 vW, vN, vL; in vec2 vUv; out vec4 o; uniform vec4 uKickA, uKickB; uniform float uRun; uniform sampler2D uGlyph; uniform float uFlip, uHasTex; uniform vec2 uGrid;
+  ${src2(HEAD)}
+  // a bundle of circuits: n lines on each side of a middle one, side by side, that run down, bend outward at 45 degrees and run on. q = x from the middle of the body, y;
+  // b = where it starts (x, y), where it bends (y), how far out it goes; e = its end (y), the space between two lines, n, a number of its own
+  // answers: how far to the nearest line, how far to its end's pad, which line, 1 inside the bundle
+  vec4 bundle(vec2 q, vec4 b, vec4 e) {
+    float w = abs(b.w), sg = sign(b.w), t0 = b.z - q.y, k0 = floor((q.x - b.x - sg * clamp(t0, 0.0, w)) * mix(1.0, 0.7071, step(0.0, t0) * step(t0, w)) / e.y + 0.5); vec4 best = vec4(9.0, 9.0, 0.0, 0.0);
+    // (each line bends a little sooner or later than its neighbour, so the space between them stays the same round the corner)
+    for (int i = -1; i <= 1; i++) {
+      float k = k0 + float(i); if (abs(k) > e.z + 0.1) continue;
+      float h = hash1(vec3(k + 20.0, e.w, 3.0)), t = t0 + sg * 0.4142 * k * e.y, x = b.x + k * e.y + sg * clamp(t, 0.0, w), yEnd = e.x + 0.30 * h, d = abs(q.x - x) * mix(1.0, 0.7071, step(0.0, t) * step(t, w)) + 9.0 * max(step(b.y - 0.05 * mod(k + 9.0, 2.0), q.y), step(q.y, yEnd));
+      float pd = length(q - vec2(b.x + k * e.y + sg * clamp(b.z - yEnd, 0.0, w), yEnd - 0.012)); if (min(d, pd) < min(best.x, best.y)) best = vec4(d, pd, k + 40.0 * e.w, q.x > x ? 2.0 : 1.0);
+    }
+    return best;
+  }
   void main() {
-    // its own map on the bust (a lathe round x = 0, z = -0.98, from his neck at y = -1.2 down): round it and down it
-    float dn = -1.2 - vL.y, rad = length(vec2(vL.x, vL.z + 0.98)), an = atan(vL.x, vL.z + 0.98);
-    vec2 p = vec2(an * max(rad, 0.6), dn) / 0.125, c = floor(p), f = fract(p);
-    // traces: runs down columns (broken now and then), joined sideways here and there; pads where a run ends
-    float col = on(vec2(c.x, 0.0), 5.0, 0.42), run = on(vec2(c.x, floor(c.y / 3.0)), 7.0, 0.20);
-    float wv = (1.0 - smoothstep(0.04, 0.11, abs(f.x - 0.5))), wh = (1.0 - smoothstep(0.04, 0.11, abs(f.y - 0.5)));
-    float tr = col * run * wv;
-    tr = max(tr, wh * (step(0.5, f.x) * on(c, 11.0, 0.78) + step(f.x, 0.5) * on(c - vec2(1.0, 0.0), 11.0, 0.78)));
-    float rc = length(f - 0.5), pad = col * on(c, 13.0, 0.80) * ((1.0 - smoothstep(0.19, 0.27, rc)) - 0.7 * (1.0 - smoothstep(0.07, 0.13, rc)));
+    float dn = vUv.y - 0.65; vec2 q = vec2(abs(vL.x), vL.y), p = vec2(0.0, vUv.y / 0.125);
+    vec4 B = bundle(q, vec4(0.86, -3.06, -3.42, 0.26), vec4(-4.35, 0.098, 1.0, 1.0)), B2 = bundle(q, vec4(0.70, -2.46, -2.66, 0.12), vec4(-2.98, 0.082, 1.0, 2.0)), B3 = bundle(q, vec4(1.98, -2.60, -3.05, -0.16), vec4(-4.10, 0.094, 1.0, 3.0));
+    if (B2.w > 0.5 && q.y > boneY(q.x) - 0.20) B = B2; else if (q.x > 1.55) B = B3;
+    float aw = fwidth(vL.y) + 1e-5, d1 = B.w > 0.5 ? B.x : 9.0, pd = B.w > 0.5 ? B.y : 9.0, hw = 0.0150 + 0.0120 * hash1(vec3(B.z, 5.0, 2.0)) + 0.0050 * vn(q.y * 9.0 + B.z), on = step(0.42, hash1(vec3(B.z, 8.0, 3.0))), cw = hw * (0.16 + 0.14 * vn(q.y * 13.0 + B.z * 3.0)), tr = exp(-mxSq(min(d1, max(pd - 0.004, 0.0)) / max(cw, 0.55 * aw))) * min(1.0, cw / (0.55 * aw)), pad = 1.0 - smoothstep(0.012, 0.012 + 1.4 * aw, pd);
     // light running up the traces into his neck, faster with the music
-    float ph = fract(-p.y * 0.11 - uRun + hash1(vec3(c.x, 2.0, 1.0)) * 7.0), pulse = pow(ph, 14.0) + 0.6 * pow(ph, 60.0);
+    float ph = fract(-p.y * 0.11 - uRun + hash1(vec3(B.z, 2.0, 1.0)) * 7.0), pulse = pow(ph, 14.0) + 0.6 * pow(ph, 60.0);
     // a kick: a ring of light down his chest from the neck
     float kick = 0.0;
     kick += uKickA.y * exp(-mxSq((dn - uKickA.x * 5.0) / 0.30)) * exp(-uKickA.x * 1.2);
     kick += uKickB.y * exp(-mxSq((dn - uKickB.x * 5.0) / 0.30)) * exp(-uKickB.x * 1.2);
     vec3 nn = normalize(vN); float nv = min(abs(dot(nn, normalize(uCam - vW))), 1.0), rim = pow(1.0 - nv, 3.0);
     vec3 hot = vec3(0.85, 1.0, 0.88);
-    vec3 cl = uColA * tr * (0.06 + 0.16 * uBass + 0.12 * uBeat + 1.4 * kick + 0.5 * uSurge) + hot * tr * pulse * (0.9 + 1.6 * uLevel) * col * run;
-    cl += uColB * pad * (0.16 + 0.55 * uBeat + 1.6 * kick) + mix(uColA, uColB, 0.5) * rim * (0.20 + 0.30 * uBass + 0.6 * kick) * smoothstep(0.2, 1.0, dn);
-    cl *= smoothstep(-0.1, 0.5, dn) * (0.60 + 0.40 * (1.0 - smoothstep(1.2, 5.0, dn))) * smoothstep(0.55, 1.0, uForm) * (0.12 + 0.88 * uCharge);
-    o = vec4(cl * uGain, 1.0);
+    // round 6: the circuits are RECESSED into the panels: a dark channel, its far wall catching the light, a fine line of light at the bottom. Whole panels stay plain
+    float idp, sd = seam(vL.xy, idp), inP = smoothstep(0.022, 0.034, sd) * smoothstep(0.05, 0.45, nn.z) * smoothstep(0.42, 1.20, length((vL.xy - vec2(0.16, -1.72)) / 0.98));
+    // round 10: cut deep enough to be seen as cut: a dark floor, the wall that faces the lamp lit, the other in shadow, a worn edge, the glass darker beside it; the light sits at the bottom and comes and goes along the line
+    float dd = min(d1, pd - 0.014), sideL = (B.w > 1.5 ? 1.0 : -1.0) * sign(vL.x), grv = (1.0 - smoothstep(hw - 0.6 * aw, hw + 0.8 * aw, dd)) * inP, wl = smoothstep(hw * 0.42, hw * 0.80, dd) * (1.0 - smoothstep(hw - 0.4 * aw, hw + 0.9 * aw, dd)) * inP, near = exp(-max(dd - hw, 0.0) / 0.020) * inP; tr *= inP; pad *= inP * on;
+    float ebb = 0.30 + 0.70 * vn(q.y * 4.2 + B.z * 2.0 - uTime * 0.35);
+    vec3 cl = uColA * tr * on * ebb * (0.060 + 0.05 * uBass + 0.05 * uBeat + 0.8 * kick + 0.35 * uSurge) + mix(uColA, hot, 0.35 + 0.65 * pow(ph, 40.0)) * tr * on * pulse * (0.45 + 0.7 * uLevel);
+    cl += vec3(0.55, 1.0, 0.86) * wl * (sideL > 0.0 ? 0.060 : 0.007) * (0.6 + 0.6 * vn(q.y * 21.0)) + uColA * grv * on * ebb * 0.010 * (1.0 + 3.0 * pulse) + uColB * pad * (0.10 + 0.35 * uBeat + 1.6 * kick) + mix(uColA, uColB, 0.6) * rim * (0.012 + 0.03 * uBass + 0.5 * kick) * smoothstep(0.2, 1.0, dn);
+    // the seams between the panels let a breath of light out; and deep in the plain panels, the code: small signs that come and go
+    cl += uColA * exp(-sd * 120.0) * (0.004 + 0.02 * uBeat + 0.4 * kick) * step(0.5, idp) * smoothstep(0.05, 0.45, nn.z);
+    vec2 gq = vec2(vL.x * 17.0, -vL.y * 11.5), gc = floor(gq); float gi = floor(hash1(vec3(gc, floor(uTime * 0.7 + hash1(vec3(gc, 6.0)) * 9.0))) * uGrid.x * uGrid.y), rowk = fract(-gq.y * 0.055 + uTime * 0.10 + hash1(vec3(gc.x, 1.0, 8.0)) * 3.0);
+    float sg = texture(uGlyph, (vec2(mod(gi, uGrid.x), floor(gi / uGrid.x)) + vec2(mix(fract(gq.x), 1.0 - fract(gq.x), uFlip), fract(gq.y)) * 0.92 + 0.04) / uGrid).r * uHasTex * step(0.45, hash1(vec3(gc.x, 3.0, 2.0))) * smoothstep(0.05, 0.09, sd) * (idp == 4.0 ? 1.0 : 0.0) * (1.0 - smoothstep(0.0, 0.02, 0.20 - min(d1, 0.20)));
+    cl += uColA * sg * (0.010 + 0.085 * pow(1.0 - rowk, 5.0)) * smoothstep(0.35, 0.75, nn.z);
+    float k = smoothstep(-0.1, 0.5, dn) * smoothstep(0.55, 1.0, uForm); cl *= k * (0.60 + 0.40 * (1.0 - smoothstep(1.2, 5.0, dn))) * (0.12 + 0.88 * uCharge);
+    o = vec4(cl * uGain, max(0.86 * grv, 0.34 * near) * k);
   }`;
 
   // ---------------------------------------------------------------- the lines on his face (his live face mesh again, a hair in front of the obsidian)
   const FACE_VS = (HEAD) => HEAD + `
-  in vec3 aPos, aNrm; in vec2 aUv; out vec3 vW, vN; out vec2 vUv;
-  void main() { vec4 w = uModel * vec4(aPos + aNrm * 0.006, 1.0); vW = w.xyz; vN = mat3(uModel) * aNrm; vUv = aUv; gl_Position = uViewProj * w; }`;
+  in vec3 aPos, aNrm; in vec2 aUv; out vec3 vW, vN; out vec2 vUv; uniform vec2 uSmile;
+  void main() { vec4 w = uModel * vec4(aPos + aNrm * 0.006, 1.0); vW = w.xyz; vN = mat3(uModel) * aNrm; vUv = aUv; gl_Position = uViewProj * w;
+    float lift = max(0.14 * (aPos.x < 0.0 ? uSmile.x : uSmile.y) * (1.0 - smoothstep(0.55, 1.0, length((vec2(abs(aPos.x), aPos.y) - vec2(0.52, -0.82)) / vec2(0.46, 0.48)))), 0.11 * smoothstep(0.40, 0.62, abs(aPos.x)) * smoothstep(-0.30, -0.46, aPos.y) * smoothstep(-1.62, -1.45, aPos.y));      // (moved toward the camera in depth exactly as the skin is there, SOLID_VS)
+    if (lift > 0.0) { vec4 c = uViewProj * vec4(w.xyz + normalize(uCam - w.xyz) * lift * length(uModel[0].xyz), 1.0); gl_Position.z = c.z / c.w * gl_Position.w; } }`;
+  // (round 6: three thin channels on each side, cut into the glass: over the brow, along the cheek bone, down the jaw. x = from the middle of the face, y = down, in its map; in order: from, to)
+  const FACE_CUTS = [[0.150, 0.118, 0.182, 0.176], [0.182, 0.176, 0.262, 0.216], [0.262, 0.216, 0.318, 0.272], [0.372, 0.452, 0.292, 0.520], [0.292, 0.520, 0.214, 0.556], [0.292, 0.520, 0.270, 0.628], [0.270, 0.628, 0.176, 0.768], [0.176, 0.768, 0.112, 0.812]];
   const FACE_FS = (HEAD) => HEAD + `
-  in vec3 vW, vN; in vec2 vUv; out vec4 o; uniform sampler2D uFaceTex, uGlyph; uniform float uFlip; uniform vec2 uGrid; uniform float uHasTex, uScanT; uniform vec2 uKick[4];
+  in vec3 vW, vN; in vec2 vUv; out vec4 o;
+  // round 10: nothing crosses his face any more (no mesh, no code). What is left are the channels at its sides, cut INTO it: x = how far to the nearest, y = how far along, z = half its width, w = which side of it (toward the lamp or away)
+  float h1(float x) { return hash1(vec3(x, 3.0, 7.0)); } float vn(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+  void sg1(inout vec4 b, vec2 p, vec4 s, float at, float w, vec2 T) { vec2 a = p - s.xy, d = s.zw - s.xy; float l = length(d), k = clamp(dot(a, d) / (l * l), 0.0, 1.0); vec2 e = a - d * k; float r = length(e); if (r < b.x) b = vec4(r, at + k * l, w, -dot(e / max(r, 1e-5), T)); }
+  vec4 cuts(vec2 p, vec2 T) { vec4 d = vec4(9.0); ${(() => { let at = 0; return FACE_CUTS.map((c, i) => { if (i === 3) at = 1; if (i === 5) at = 1.105; const l = Math.hypot(c[2] - c[0], c[3] - c[1]), r = 'sg1(d, p, vec4(' + c.map((v) => v.toFixed(4)).join(', ') + '), ' + at.toFixed(4) + ', ' + [0.0048, 0.0070, 0.0086, 0.0104, 0.0056, 0.0088, 0.0074, 0.0052][i].toFixed(4) + ', T);'; at += l; return r; }).join(' '); })()} return d; }
   void main() {
-    vec3 m = texture(uFaceTex, vUv).rgb;                                    // r = the drawn contours, g = the wireframe, b = circuit traces
-    float nv = clamp(dot(normalize(vN), normalize(uCam - vW)), 0.0, 1.0);
-    // the scan line: it passes down his face every few seconds; behind it the wireframe shows and fades
-    float ph = fract(uScanT), sy = ph * 1.5 - 0.15, d = vUv.y - sy, scan = exp(-d * d * 900.0), wake = step(d, 0.0) * exp(d * 7.0);
-    // a kick: a ring of wireframe that spreads from between the eyes
-    float ring = 0.0, r = length((vUv - vec2(0.5, 0.42)) * vec2(1.0, 0.85));
-    for (int i = 0; i < 4; i++) { float x = (r - uKick[i].x * 1.1) / 0.06; ring += uKick[i].y * exp(-x * x) * exp(-uKick[i].x * 3.0); }
-    // light that runs along the traces
-    float run = pow(0.5 + 0.5 * sin((vUv.y * 5.0 + abs(vUv.x - 0.5) * 3.0) * 21.0 - uTime * 3.4), 10.0);
-    // signs of the code inside the scan line (the code is ON him for an instant)
-    vec2 gq = vUv * vec2(34.0, 23.0), gc = floor(gq); float gi = floor(hash1(vec3(gc, floor(uTime * 6.0))) * uGrid.x * uGrid.y);
-    float sg = texture(uGlyph, (vec2(mod(gi, uGrid.x), floor(gi / uGrid.x)) + vec2(mix(fract(gq.x), 1.0 - fract(gq.x), uFlip), fract(gq.y)) * 0.92 + 0.04) / uGrid).r * uHasTex * step(0.55, hash1(vec3(gc, 4.0)));
+    float nv = clamp(dot(normalize(vN), normalize(uCam - vW)), 0.0, 1.0), sx = vUv.x < 0.5 ? -1.0 : 1.0, aw = fwidth(vUv.y) + 1e-5; vec2 fp = vec2(abs(vUv.x - 0.5), vUv.y);
+    vec4 c = cuts(fp, normalize(vec2(-0.55 * sx, -0.75))); float hw = c.z * (0.72 + 0.56 * vn(c.y * 46.0)), pd = min(min(length(fp - vec2(0.150, 0.118)), length(fp - vec2(0.214, 0.556))), length(fp - vec2(0.112, 0.812))), dd = min(c.x, pd + hw - 0.0092);
+    float grv = 1.0 - smoothstep(hw - 0.6 * aw, hw + 0.8 * aw, dd), wl = smoothstep(hw * 0.40, hw * 0.80, dd) * (1.0 - smoothstep(hw - 0.4 * aw, hw + 0.9 * aw, dd)), near = exp(-max(dd - hw, 0.0) / 0.0075), lampK = smoothstep(-0.2, 0.8, c.w);
+    float cw = hw * (0.10 + 0.24 * vn(c.y * 31.0 + 5.0)), core2 = exp(-c.x * c.x / max(cw * cw, 0.30 * aw * aw)) * min(1.0, cw / (0.55 * aw)) * smoothstep(0.0040, 0.0075, pd), ebb = 0.04 + 0.96 * smoothstep(0.42, 0.80, vn(c.y * 17.0 - uTime * 0.30)), travel = pow(0.5 + 0.5 * sin(c.y * 15.0 - uTime * 1.9), 10.0);
     vec3 hot = vec3(0.86, 1.0, 0.90);
-    vec3 col = uColA * m.r * (0.13 + 0.22 * uBeat + 0.12 * uBass + 0.8 * uSurge + 0.8 * scan);
-    col += mix(uColA, uColB, 0.45) * m.g * (0.003 + 0.20 * wake + 0.9 * scan + 0.40 * ring + 0.30 * uSurge + 0.10 * uHype.x);
-    col += uColB * m.b * (0.025 + 0.55 * run + 0.5 * ring + 0.2 * uHigh) + hot * m.b * run * 0.25;
-    col += hot * sg * (0.9 * scan + 0.22 * wake * wake + 0.5 * uSurge);
-    col *= smoothstep(0.05, 0.40, nv) * smoothstep(0.55, 1.0, uForm) * (0.12 + 0.88 * uCharge);
-    o = vec4(col * uGain, 1.0);
+    vec3 col = mix(uColA, hot, 0.10 + 0.40 * travel) * core2 * (0.20 * ebb + 0.50 * travel + 0.14 * uBeat * ebb + 0.10 * uBass + 0.8 * uSurge) + uColA * grv * (0.010 * ebb + 0.05 * travel);
+    col += vec3(0.55, 1.0, 0.86) * wl * (0.004 + 0.110 * lampK) * (0.55 + 0.7 * vn(c.y * 90.0)) + mix(uColA, hot, 0.3) * exp(-pd * pd / (0.0028 * 0.0028 + aw * aw * 0.3)) * (0.16 + 0.25 * uBeat);      // (the ends: small round sockets with a dot of light in them)
+    float vis = smoothstep(0.05, 0.40, nv) * smoothstep(0.55, 1.0, uForm); col *= vis * (0.12 + 0.88 * uCharge);
+    o = vec4(col * uGain, max(0.90 * grv, 0.36 * near) * vis);
   }`;
 
   // ---------------------------------------------------------------- the files (fetched once per page; a test may give them)
@@ -275,15 +296,7 @@
   }
   const grid = () => (FILES.meta && FILES.meta.glyphs ? [FILES.meta.glyphs.cols, FILES.meta.glyphs.rows] : [8, 6]);
 
-  // ---------------------------------------------------------------- where he is: the bust's transform (as mask-cables.js draws it: calmed), a point as seen (0..1)
-  function calmed(model) {
-    const M4 = root.VTMaskGL && root.VTMaskGL.M4, s0 = Math.hypot(model[0], model[1], model[2]) || 1, R = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) R[r * 3 + c] = (r === c ? 0.68 : 0) + 0.32 * model[c * 4 + r] / s0;
-    let l = Math.hypot(R[0], R[3], R[6]) || 1; R[0] /= l; R[3] /= l; R[6] /= l; const d = R[0] * R[1] + R[3] * R[4] + R[6] * R[7]; R[1] -= d * R[0]; R[4] -= d * R[3]; R[7] -= d * R[6];
-    l = Math.hypot(R[1], R[4], R[7]) || 1; R[1] /= l; R[4] /= l; R[7] /= l; R[2] = R[3] * R[7] - R[6] * R[4]; R[5] = R[6] * R[1] - R[0] * R[7]; R[8] = R[0] * R[4] - R[3] * R[1];
-    const t = [model[12], model[13], model[14]];
-    return M4 ? M4.trs(R, s0, t) : new Float32Array([R[0] * s0, R[3] * s0, R[6] * s0, 0, R[1] * s0, R[4] * s0, R[7] * s0, 0, R[2] * s0, R[5] * s0, R[8] * s0, 0, t[0], t[1], t[2], 1]);
-  }
+  // ---------------------------------------------------------------- a point of his head or his body as seen (0..1). His body's pose is the shared one (mask-cables.js, bodyPose: X.pose)
   function seen(vp, m, x, y, z) {
     const wx = m[0] * x + m[4] * y + m[8] * z + m[12], wy = m[1] * x + m[5] * y + m[9] * z + m[13], wz = m[2] * x + m[6] * y + m[10] * z + m[14];
     const w = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15] || 1;
@@ -325,13 +338,15 @@
     if (s.rain === null) { try { s.rain = G.program(RAIN_VS, RAIN_FS); s.empty = G.gl.createVertexArray(); } catch (e) { s.rain = false; trouble('rain', e); } }
     return s.rain;
   }
-  /** his shoulders: the bust again from its own gear's buffers (needs the gear) */
+  /** his shoulders: the shared body's skin again, for the light in its circuits */
   function makeBust(G, src) {
-    const s = state(G), gl = G.gl;
-    if (s.bust !== null || !s.gear || !s.gear.bustR || !s.gear.bustR[1]) return s.bust;
+    const s = state(G), gl = G.gl, MC = root.VTMaskCables;
+    if (s.bust !== null || !MC || !MC.bodyMesh) return s.bust;
     try {
       const p = G.program(BUST_VS(src.HEAD), BUST_FS(src.HEAD)), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-      G.attrib(p, 'aPos', s.gear.buf, 3, { stride: 32, offset: 0 }); G.attrib(p, 'aNrm', s.gear.buf, 3, { stride: 32, offset: 12 }); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, s.gear.ebuf);
+      const m = MC.bodyMesh(), b = G.buffer(m.v), eb = gl.createBuffer();
+      G.attrib(p, 'aPos', b, 3, { stride: 32, offset: 0 }); G.attrib(p, 'aNrm', b, 3, { stride: 32, offset: 12 }); G.attrib(p, 'aUv', b, 2, { stride: 32, offset: 24 });
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.i, gl.STATIC_DRAW); s.bustN = m.i.length;
       gl.bindVertexArray(null);
       s.bust = p; s.bustVao = vao;
     } catch (e) { s.bust = false; trouble('bust', e); }
@@ -364,10 +379,10 @@
       if (!FILES.done) return false;
       const G = W.G;
       makeGear(G, W.P); makeCab(G, W.P, W.src); makeRain(G); makeBust(G, W.src);
-      for (const k of ['glyphs', 'face', 'cube']) texture(G, k);
+      for (const k of ['glyphs', 'cube']) texture(G, k);
       if (root.VTMatrixFx && root.VTMatrixFx.warm) { try { root.VTMatrixFx.warm(G); } catch (e) { trouble('hand effect', e); } }
       if (!W.set || !W.core) return false;                   // (his face set comes with the shared look's files: the face mesh then)
-      if (FILES.face) makeFace(G, W.src, W.set, W.core.mesh);
+      makeFace(G, W.src, W.set, W.core.mesh);
       return true;
     },
     /** the gear, in place of the shared one (the solid program is in use, its uniforms set; the shared gear's VAO stays bound).
@@ -395,9 +410,9 @@
       const dt = s.lastT === null ? 1 / 30 : Math.max(0, Math.min(0.1, X.t - s.lastT)); s.lastT = X.t;
       s.fall = (s.fall || 0) + dt * (0.55 + 1.5 * A.level + 0.5 * A.bass) * (1 + 0.5 * X.hype[1] + 0.4 * X.hype[3]);
       s.scan = (s.scan + dt * (0.22 + 0.25 * A.level)) % 256; s.run = (s.run + dt * (0.35 + 1.1 * A.level + 0.6 * A.bass)) % 256;      // (m-6: they only feed fract(): whole turns off are invisible. uFall feeds mod() of a span that is not whole, so it runs on: float32 holds it for days)
-      // where he is in the picture: his head, his neck (the bust is drawn calmed, as the shared look draws it), how big
-      const Mb = calmed(X.ctx.model), W = G.W, H = G.H, hc = seen(X.ctx.vp, Mb, 0, 0, 0), nk = seen(X.ctx.vp, Mb, 0, -1.2, -0.98), sd = seen(X.ctx.vp, Mb, 1, 0, 0);
-      const now = [hc[0], hc[1], Math.max(20, Math.hypot((sd[0] - hc[0]) * W, (sd[1] - hc[1]) * H)), nk[0], nk[1]];
+      // where he is in the picture: his head, the top of his body (the gap in the rain has the shape of his shoulders), how big
+      const MH = X.ctx.model, BP = X.pose || { neck: MH, chest: MH, chin: [0, 0] }, Mb = BP.chest, W = G.W, H = G.H, hc = seen(X.ctx.vp, MH, 0, 0, 0), nk = seen(X.ctx.vp, Mb, 0, -1.2, -0.98), sd = seen(X.ctx.vp, Mb, 1, 0, 0), s1 = seen(X.ctx.vp, Mb, 0, 0, 0);
+      const now = [hc[0], hc[1], Math.max(20, Math.hypot((sd[0] - s1[0]) * W, (sd[1] - s1[1]) * H)), nk[0], nk[1]];
       if (!s.hd || !now.every(Number.isFinite)) s.hd = now.every(Number.isFinite) ? now : [0.5, 0.62, W * 0.13, 0.5, 0.42];
       else { const k = Math.min(1, dt * 6); for (let i = 0; i < 5; i++) s.hd[i] += (now[i] - s.hd[i]) * k; }
       let surge = 0; for (let c = 0; c < X.rig.count; c++) surge = Math.max(surge, X.rig.surge(c, X.t)); surge = Math.min(1.2, surge);
@@ -413,24 +428,23 @@
         } catch (err) { trouble('rain draw', err); }
       }
       // ---- his shoulders: the bust again (its own gear's bust is the shared one, the same lathe), a hair in front: circuit traces
-      const bR = s.gear && s.gear.bustR, bust = bR && bR[1] ? makeBust(G, X.src) : null;
+      const bust = makeBust(G, X.src);
       if (bust) {
         try {
-          X.com(bust, Mb).u('uKickA', [k0[0], k0[1], 0, 0]).u('uKickB', [k1[0], k1[1], 0, 0]).u('uRun', s.run);
+          X.com(bust, Mb).u('uNeck', BP.neck).u('uBend', 1).u('uKickA', [k0[0], k0[1], 0, 0]).u('uKickB', [k1[0], k1[1], 0, 0]).u('uRun', s.run).ui('uGlyph', 1).u('uGrid', gr).u('uHasTex', glyph ? 1 : 0).u('uFlip', root.VTMaskPage?.flipped?.() ? 1 : 0); G.bindTex(1, glyph); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);      // (a channel takes the panel's light away before it gives its own)
           gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -4);
-          gl.bindVertexArray(s.bustVao); gl.drawElements(gl.TRIANGLES, bR[1], gl.UNSIGNED_INT, bR[0] * 4); s.drawn.bust++;
+          gl.bindVertexArray(s.bustVao); gl.drawElements(gl.TRIANGLES, s.bustN, gl.UNSIGNED_INT, 0); s.drawn.bust++;
         } catch (err) { trouble('bust draw', err); }
-        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.disable(gl.POLYGON_OFFSET_FILL); gl.blendFunc(gl.ONE, gl.ONE);
       }
       // ---- the lines on his face
-      const faceTex = texture(G, 'face'), S = X.set, M = X.core.mesh;
-      if (faceTex && S && M && makeFace(G, X.src, S, M)) {
+      const S = X.set, M = X.core.mesh;
+      if (S && M && makeFace(G, X.src, S, M)) {
         try {
-          const ku = s.ku || (s.ku = new Float32Array(8)); for (let i = 0; i < 4; i++) { const k = K[i] || [99, 0]; ku[i * 2] = k[0]; ku[i * 2 + 1] = k[1]; }
-          X.com(s.face).u('uFlip', root.VTMaskPage?.flipped?.() ? 1 : 0).ui('uFaceTex', 0).ui('uGlyph', 1).u('uGrid', gr).u('uHasTex', glyph ? 1 : 0).u('uScanT', s.scan).uv('uKick', 2, ku);
-          G.bindTex(0, faceTex); G.bindTex(1, glyph);
-          gl.bindVertexArray(s.faceVao); gl.drawElements(gl.TRIANGLES, s.faceN, gl.UNSIGNED_INT, 0); s.drawn.face++;
+          X.com(s.face).u('uSmile', X.smile || [0, 0]);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(s.faceVao); gl.drawElements(gl.TRIANGLES, s.faceN, gl.UNSIGNED_INT, 0); s.drawn.face++;
         } catch (err) { trouble('face lines draw', err); }
+        gl.blendFunc(gl.ONE, gl.ONE);
       }
     },
   };

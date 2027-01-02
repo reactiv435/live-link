@@ -296,6 +296,7 @@ function scene(t){
 const half=b=>b&&b.w>0&&b.h>0?{x:b.x*.5,y:b.y*.5,w:b.w*.5,h:b.h*.5}:null;
 // '' when Pile or Pop can start, otherwise words for the desk.
 function roomRefusal(t){
+  if(viewport.off)return 'The Mochis are off. Turn them on under Setup, What is on my show.';
   if(!viewport.shown||!viewport.stage)return 'Start the portrait first.';
   if(!people.length)return 'No Mochi on stage yet.';
   if(!art||last<0||t-last>.4)return 'The Mochis are still loading.';
@@ -575,7 +576,7 @@ function configure(next){
       for(const p of people){p.seat=M.seat(p.i,MAX,activeLayout);p.hit=null;}
     }
   }
-  viewport={shown:!!next?.shown,stage:!!next?.stage,cam:!!next?.cam,mirror:!!next?.mirror,
+  viewport={off:!!next?.off,shown:!!next?.shown,stage:!!next?.stage,cam:!!next?.cam,mirror:!!next?.mirror,
     host:['cat07','hatter15','ryo','melanie'].includes(next?.host)?next.host:'',
     pickup:next?.pickup,mode:next?.mode==='space'?'space':next?.mode==='flow'?'flow':next?.mode==='fire'?'fire':'off',sounds:next?.sounds!==false};
   // While the picture is off the transport can discard a room reset. Never

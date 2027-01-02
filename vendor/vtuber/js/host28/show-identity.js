@@ -48,7 +48,7 @@
         '</div>'+
       '</div>'+
       '<div class="id-actions"><span data-id-status role="status"></span><button type="button" data-id-do="retry" hidden>Save again</button><button type="button" data-id-do="keep" hidden>Keep current look</button><button type="button" data-id-do="perform">Open Performance</button></div>';
-    header.after(node);
+    (panel.querySelector('.mx-first')||header).after(node);      // who is hosting and the camera come first
     const q=k=>node.querySelector(k),all=k=>[...node.querySelectorAll(k)],get=id=>d.getElementById(id);
     const button=id=>q('[data-id-do="'+id+'"]'),write=(el,s)=>{if(el.textContent!==s)el.textContent=s;};
     const note=(key,t)=>write(q('[data-id-'+key+']'),t||'');

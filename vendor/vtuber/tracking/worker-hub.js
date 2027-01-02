@@ -189,7 +189,7 @@ const FAST_CAPS = [60, 30, 15];                      // hand checks a second: fu
 // DEC 9 (tracking d): while the hands come first the body worker runs the hand model alone on every picture, which is what
 // this lane was for: no second copy of the hand model is started then (no 0.3 s hitch when a hand effect goes on, and no
 // lane that steps itself down to 15 a second for the face). The steadier filter (1) works on the body worker's hands.
-const fastWanted = () => !phonePrimary && cfg.smoothHands === true && cfg.bodyOn && ctl.puppets === true && !handsFirst();
+const fastWanted = () => !cfg.rest && !phonePrimary && cfg.smoothHands === true && cfg.bodyOn && ctl.puppets === true && !handsFirst();
 const fastLive = () => fast.want && fast.ready && epoch() - fast.at < 250;      // worker X's results are fresh: it owns the hands
 const fastCap = () => (fast.idle ? Math.min(20, FAST_CAPS[fast.step]) : FAST_CAPS[fast.step]);
 /** the lane's state from the facts: wanted (the page starts / stops worker X on this), live (its results are fresh) */
@@ -339,7 +339,7 @@ function pictureChanged(sharedMirror = false) {
 // camera supplies the entire body. Never open a device or combine a phone
 // wrist with an elbow from a different view. Phone-only Full body uses
 // the phone's own video in a separate lane, never OBS screenshots.
-const desktopNeeded = () => !phonePrimary || phoneWithDesktop;
+const desktopNeeded = () => !cfg.rest && (!phonePrimary || phoneWithDesktop);
 function syncInputs(phone = phonePrimary) {
   const paired = !!(phone && cfg.desktopCamera === true && cfg.bodyOn &&
     (cfg.source === 'display' || cfg.source === 'obs') && (lowerSignal || nativeArms || fitDesktopAt));
@@ -537,6 +537,21 @@ function wirePort(who, port) {
     }
   };
   applyPolicies();
+}
+
+// GROUP CAMERA: nobody is scanned. Every reader is let go and nothing about a face, a body or a hand leaves this worker. The
+// page sends new ports when the host goes back to one person.
+function restReaders() {
+  self.VTPhoneHub?.rest?.();
+  for (const who of ['F', 'P', 'H']) {
+    if (!ports[who]) continue;
+    ports[who].onmessage = null;
+    try { ports[who].close(); } catch (e) { /* ignore */ }
+    disp.remove(who); delete ports[who]; ready[who] = false;
+  }
+  if (fast.port) wireFast(null);
+  stopSource();
+  S.faceFound = false; S.lastFaceFoundAt = 0;
 }
 
 // ---------------------------------------------------------------- relay WebSocket
@@ -957,6 +972,7 @@ function obsAsk() {
 }
 
 // ---------------------------------------------------------------- housekeeping timers (worker timers are not slowed when the page is hidden)
+const resting = () => cfg.rest === true;
 function noFaceWhy() {
   if (cfg.source === 'obs') {
     if (obsState === 'auth') return 'password';
@@ -966,6 +982,7 @@ function noFaceWhy() {
   return 'frames';
 }
 setInterval(() => {
+  if (resting()) return;                                // nobody is scanned: there is nothing to say and nothing to watch
   const now = epoch();
   // A tracker page that is open but not tracking keeps quiet while ANOTHER tracker page is tracking: its "no face"
   // messages would be mixed into the other one's on the same relay and make the avatar stutter.
@@ -991,13 +1008,13 @@ setInterval(() => {
 setInterval(() => {                                   // once a second: the load-shedding ladder
   const now = epoch();
   // judge only a settled tracker: all workers ready, and the picture flowing, for 10 s
-  if (cfg.shed === 'off' || !cfg.bodyOn || !ready.F || !bodyReady() || now - Math.max(S.startedAt, readySince.F, readySince.P, readySince.H) < 10000) return;
+  if (resting() || cfg.shed === 'off' || !cfg.bodyOn || !ready.F || !bodyReady() || now - Math.max(S.startedAt, readySince.F, readySince.P, readySince.H) < 10000) return;
   // the goals follow the caps set on the page: a body that runs at its own "Up to 15" is on target, not behind
   if (ladder.update({ inFps: R.in.get(now), bodyInFps: phoneWithDesktop ? R.desktop.get(now) : undefined,
     faceMax: cfg.faceMax, bodyMax: cfg.bodyMax, faceFps: R.face.get(now), bodyFps: R.body.get(now), bodyOn: true, handsFirst: handsFirst() })) pushShed();
 }, 1000);
 
-setInterval(() => { if (obs) obsReadView(); }, 2000);
+setInterval(() => { if (obs && !resting()) obsReadView(); }, 2000);
 
 setInterval(() => {                                   // once a second: OBS screenshots, how many requests at a time
   if (!desktopNeeded() || cfg.source !== 'obs' || obsState !== 'connected') { ob.extra = 0; ob.slow = 0; ob.fast = 0; return; }
@@ -1015,7 +1032,7 @@ function stats() {
 }
 function statsBase(now, f, b) {
   return {
-    t: 'stats', now, source: cfg.source, relay: wsOpen, inFps: R.in.get(now), faceFps: R.face.get(now), bodyFps: R.body.get(now), perfFps: R.perf.get(now),
+    t: 'stats', ...(resting() ? { rest: true } : null), now, source: cfg.source, relay: wsOpen, inFps: R.in.get(now), faceFps: R.face.get(now), bodyFps: R.body.get(now), perfFps: R.perf.get(now),
     ms: { face: W.faceMs.median, faceP95: W.faceMs.p95, sigF: W.sigF.median, pose: W.poseMs.median, hands: W.handsMs.median, sigB: W.sigB.median, prep: W.prep.median, rpc: W.rpc.median, dec: W.dec.median },
     delay: { med: W.delay.median, p95: W.delay.p95 }, bodyDelay: { med: W.bodyDelay.median, p95: W.bodyDelay.p95 }, bodyAge: W.bodyAge.median, wait: { F: W.waitF.median, B: W.waitB.median },
     drop: { F: f.dropped, B: b.dropped }, skip: { F: f.skipped, B: b.skipped }, frames: { in: S.framesIn, face: S.facesDone, body: S.bodiesDone, hand: S.bodiesHand },
@@ -1056,6 +1073,8 @@ self.onmessage = async (ev) => {
   } else if (m.t === 'cfg') {
     const was = cfg;
     cfg = { ...cfg, ...m.patch, obs: { ...cfg.obs, ...(m.patch.obs || {}) } };
+    if (resting() && was.rest !== true) restReaders();
+    if (!resting() && was.rest === true) { S.startedAt = epoch(); S.lastFaceAt = S.lastFaceFoundAt = epoch(); }
     if (was.phone !== cfg.phone) self.VTPhoneHub?.resetFaceWatch?.();
     naturalBody();
     const changedObs = cfg.obs.sourceName !== was.obs.sourceName || cfg.obs.host !== was.obs.host || cfg.obs.port !== was.obs.port;
@@ -1083,6 +1102,7 @@ self.onmessage = async (ev) => {
     // Phone results run before (and even without) a desktop detector.
     if (m.who === 'F') pushControl();
   }
+  else if (m.t === 'stream' && resting()) m.readable?.cancel?.().catch?.(() => {});
   else if (m.t === 'stream') pump(m.readable, m.kind, m.revision);
   else if (m.t === 'stop') stopSource();
   else if (m.t === 'obs-connect') { obsPw = typeof m.password === 'string' ? m.password : ''; if (cfg.source === 'obs') obsConnect(); }

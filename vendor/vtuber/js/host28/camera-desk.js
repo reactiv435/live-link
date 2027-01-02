@@ -29,6 +29,8 @@
     phone:'Your phone is the camera. This framing is for your phone.',
     phoneOver:'Your phone is connected, so it is the camera now. Disconnect it to go back to this PC’s camera.',
     itself:'This one shows OBS itself, so you may see your own show twice.',
+    groupOff:'Pick the camera that shows everybody. Your phone works too. A camera that is only inside OBS cannot be shown here.',
+    group:'Everybody in the camera picture is on the show. Nobody is scanned.',
   };
 
   /** everything but the drawing. io: {F, open, facts(), post(what,body), send(), link(), tracker()} */
@@ -43,12 +45,15 @@
       close(){stream=null;given='';try{io.tracker()?.useCamera?.(null);}catch{}},
     });
     const phone=f=>f.srv?.delivery?.phoneSelected===true||f.stats?.phone?.live===true;
+    // save: the name this framing is kept under. Group camera keeps its own, so two people and one person never share a zoom.
     function which(f=io.facts()){
-      if(phone(f))return {kind:'phone',key:'Phone: '+(f.stats?.phone?.device||'RV Tracker')};
-      return name?{kind:'pc',key:name}:null;
+      const w=phone(f)?{kind:'phone',key:'Phone: '+(f.stats?.phone?.device||'RV Tracker')}:name?{kind:'pc',key:name}:null;
+      return w&&{...w,save:(f.group?'Group: ':'')+w.key};
     }
     const book=()=>({...io.facts().srv?.deskCamera?.frames,...mine});
-    const frame=()=>F.pick(book(),which()?.key||'');
+    const frame=()=>F.pick(book(),which()?.save||'');
+    /** Group camera never looks for a face, so nothing searches: the turn set here, else the one this camera already stands at */
+    function groupTurn(){const g=F.pick(book(),'Group: '+name).turn,own=F.pick(book(),name);return g!=='auto'?g:own.turn!=='auto'?own.turn:own.up||0;}
     // Where the picture starts: the turn he set, else the one this camera was found at before. A new camera: nobody knows yet.
     function startTurn(){const f=F.pick(book(),name);turner.choose(f.turn);return f.turn==='auto'?f.up:f.turn;}
     const upNow=()=>turner.known()?turner.tick(now()/1000,null).turn:undefined;
@@ -62,10 +67,10 @@
     function flush(){if(!dirty)return;const key=dirty;dirty='';io.post('camera-frame',{name:key,frame:F.pick(mine,key)});}
     function change(patch){
       const w=which();if(!w)return;
-      mine=F.keep(mine,w.key,{...frame(),...patch});
-      if(dirty&&dirty!==w.key)flush();
-      dirty=w.key;saveAt=now()+450;
-      if('turn' in patch&&w.kind==='pc')turner.choose(F.pick(mine,w.key).turn);
+      mine=F.keep(mine,w.save,{...frame(),...patch});
+      if(dirty&&dirty!==w.save)flush();
+      dirty=w.save;saveAt=now()+450;
+      if('turn' in patch&&w.kind==='pc'&&w.save===w.key)turner.choose(F.pick(mine,w.key).turn);
       io.send();
     }
     async function use1(){                                  // the one he chose, else the last one, else the only one
@@ -106,6 +111,9 @@
       if(name){
         camera.tick();
         if(t-beatAt>=950){beatAt=t;io.post('desk-camera',use?{name,use:true}:{name});use=false;}
+        if(f.group){                                       // nobody is scanned: no search, no waiting, and the readers get no picture
+          given='';if(stream)camera.good();
+        }else{
         const s=f.stats,flowing=!!(stream&&w?.kind==='pc'&&s?.lastFrameAgo>=0&&s.lastFrameAgo<900);
         if(flowing){camera.good();flowed=true;}
         else if(stream&&w?.kind==='pc'&&s&&t-openedAt>6000&&!(s.lastFrameAgo>=0&&s.lastFrameAgo<3500))camera.again();
@@ -114,36 +122,38 @@
         if(stream&&w?.kind==='pc'&&given!==String(q.looking)){try{if(io.tracker()?.useCamera?.(stream,q.looking))given=String(q.looking);}catch{}}
         if(turner.sure()&&q.looking===q.turn)found(q.turn);
         const at=q.turn+'|'+q.looking+checking();if(at!==lastTurn){lastTurn=at;io.send();}
+        }
         // Windows or the app says no, for good: then only a new press helps, so the key he has to press has to be there.
         if(stream||camera.problem()!=='permission')shut=0;else if(!shut)shut=t;else if(t-shut>4000)return refused(SAY.hidden);
       }
-      const key=(w?.kind||'')+(w?.key||'');if(key!==lastKey){lastKey=key;if(w?.kind==='phone')given='';io.send();}
+      const key=(w?.kind||'')+(w?.save||'');if(key!==lastKey){lastKey=key;if(w?.kind==='phone')given='';io.send();}
     }
     function refused(why){if(!name)return;name='';held='';camera.want('');note=why||SAY.permission;io.post('desk-camera',{name:''});io.send();}
     const q0=f=>which(f)?.kind==='pc'&&f.ack?.shot?.live?f.ack.shot.turnBy||0:0;
     function view(){
       const f=io.facts(),w=which(f),shot=f.ack?.shot,problem=name&&!stream?camera.problem():'';
       const state=w?.kind==='phone'?'phone':asking?'opening':choosing?'choose':note&&!name?'check':!name?'off':!stream?(problem==='opening'?'opening':'check'):'on';
-      const words={phone:name?SAY.phoneOver:SAY.phone,opening:SAY.opening,choose:SAY.choose,off:chosen?'Press Use a camera to start '+plain(chosen)+'.':SAY.off,check:note||SAY[problem]||SAY.missing,
-        on:ITSELF.test(name)?SAY.itself:checking()&&now()-openedAt>900?SAY.looking:!f.camMode?'Ready. Choose Face Cam to put this camera on the show.':turner.look()!==0&&f.stats&&!f.stats.faceFound?'Looking for your face…':'Framing is saved for '+plain(name)+'.'};
+      const words={phone:name?SAY.phoneOver:SAY.phone,opening:SAY.opening,choose:SAY.choose,off:chosen?'Press Use a camera to start '+plain(chosen)+'.':f.group?SAY.groupOff:SAY.off,check:note||SAY[problem]||SAY.missing,
+        on:ITSELF.test(name)?SAY.itself:f.group?SAY.group:checking()&&now()-openedAt>900?SAY.looking:!f.camMode?'Ready. Choose Face Cam or Group camera to put it on the show.':turner.look()!==0&&f.stats&&!f.stats.faceFound?'Looking for your face…':'Framing is saved for '+plain(name)+'.'};
       const fresh=!!(shot?.live&&w&&shot.w>0),own=cameras.filter(n=>!ITSELF.test(n));
-      return {state,note:words[state],name,chosen,cameras,pick:!!name||choosing||own.length>1,frame:frame(),can:!!w,kind:w?.kind||'',roomy:!fresh||shot.roomy!==false,
-        size:fresh?[shot.w,shot.h]:null,warning:fresh?F.framing(shot)||F.advice({w:shot.w,h:shot.h,fps,ready:true}):null};
+      return {state,group:!!f.group,note:words[state],name,chosen,cameras,pick:!!name||choosing||own.length>1,frame:frame(),can:!!w,kind:w?.kind||'',roomy:!fresh||shot.roomy!==false,
+        size:fresh?[shot.w,shot.h]:null,warning:fresh?!f.group&&F.framing(shot)||F.advice({w:shot.w,h:shot.h,fps,ready:true}):null};
     }
     return {use:()=>use1(),choose:n=>name||choosing?(cameras.includes(n)?take(n):undefined):void(chosen=n,note=''),stop,change,tick,view,
-      turn(){const w=which();if(!w)return;const at=w.kind==='pc'?turner.tick(now()/1000,null).turn:frame().turn==='auto'?0:frame().turn;change({turn:(at+90)%360});tick();},
+      turn(){const w=which();if(!w)return;const at=w.kind==='pc'&&w.save!==w.key?groupTurn():w.kind==='pc'?turner.tick(now()/1000,null).turn:frame().turn==='auto'?0:frame().turn;change({turn:(at+90)%360});tick();},
       /** the picture stays the way up it is now, and nothing turns it any more; pressed again it looks for his face again */
-      upright(on){const w=which();if(w?.kind!=='pc')return;change({turn:on?'auto':turner.tick(now()/1000,null).turn});tick();},
+      upright(on){const w=which();if(w?.kind!=='pc'||w.save!==w.key)return;change({turn:on?'auto':turner.tick(now()/1000,null).turn});tick();},
       /** the first press shows the whole camera picture. Off again: his own zoom and place are back. */
       room(on){
         const w=which();if(!w)return;const {zoom,x,y}=frame();
-        if(on){before[w.key]={zoom,x,y};change({room:true,zoom:1,x:0,y:0});}else{change({room:false,zoom:1,x:0,y:0,...before[w.key]});delete before[w.key];}
+        if(on){before[w.save]={zoom,x,y};change({room:true,zoom:1,x:0,y:0});}else{change({room:false,zoom:1,x:0,y:0,...before[w.save]});delete before[w.save];}
       },
       // As it started. A phone picture is left alone, and a camera that was found on its side stays upright.
-      reset(){const w=which();if(!w)return;change(F.pick(null,w.key));tick();},names,refused,
+      reset(){const w=which();if(!w)return;change(F.pick(null,w.save));tick();},names,refused,
       holds:()=>which()?.kind==='pc',
       onAir(){
         const w=which();if(!w)return {};
+        if(w.save!==w.key){const {room,mirror,zoom,x,y}=frame(),turn=groupTurn();return {camFrame:{follow:false,room,mirror,zoom,x,y},...(w.kind==='pc'?{deskCam:{name,turn,look:turn}}:null)};}
         const {follow,room,mirror,zoom,x,y}=frame(),q=turner.tick(now()/1000,null);
         return {camFrame:{follow,room,mirror,zoom,x,y},...(w.kind==='pc'?{deskCam:{name,turn:q.turn,look:q.looking,...(checking()?{wait:true}:null)}}:null)};
       },
@@ -152,17 +162,19 @@
   }
 
   const ICON='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M4 7h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm12 4 6-3v8l-6-3"/></svg>';
+  /** FACE EFFECTS FOR TWO, a trial: what its key says. s = the Picture page's own report, null while the portrait is off */
   const FEEL={off:'Off',opening:'Opening',choose:'Choose',on:'On',check:'Check camera',phone:'Phone'};
   function mount(w,host,v){
     const d=w.document,$=id=>d.getElementById(id);
     const post=(what,body)=>w.fetch('/api/vt/'+what,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.ok?r.json():null,()=>null);
     const T=()=>$('trk')?.contentWindow?.__tracker;
     const desk=createDesk(w,{F:w.RVCameraFrame,open:w.RVCameraOpen,post,send:()=>v.sendAvatar?.(),link:()=>w.RVCameraLink,tracker:T,
-      facts:()=>({srv:v.st?.srv,stats:v.tracker?.()?.stats,ack:v.st?.ack?.mask,camMode:!!(v.settings?.mask&&v.settings.camMode),on:!!v.live?.on})});
+      facts:()=>({srv:v.st?.srv,stats:v.tracker?.()?.stats,ack:v.st?.ack?.mask,camMode:!!(v.settings?.mask&&v.settings.camMode),group:!!(v.settings?.mask&&v.settings.camMode&&v.settings.groupCam),on:!!v.live?.on})});
     const knob=(id,label,title)=>'<button type="button" id="'+id+'" aria-pressed="false" title="'+title+'">'+label+'</button>';
     const slide=(id,label,min,max)=>'<label class="rd-cam-slide"><span>'+label+'</span><input type="range" id="'+id+'" aria-label="'+label+'" min="'+min+'" max="'+max+'" step="1"><output id="'+id+'Out"></output></label>';
     host.innerHTML='<div class="rd-cam-title">'+ICON+'<label for="rdCamList">Your camera</label><span id="rdCamState"></span></div>'+
       '<div class="rd-cam-pick"><select id="rdCamList" aria-label="Your camera" aria-describedby="rdCamNote"></select><button type="button" id="rdCamUse"></button></div>'+
+      '<button type="button" id="rdCamGroup" aria-pressed="false" aria-describedby="rdCamGroupHint"><b>Group camera</b><span id="rdCamGroupHint">Two or more people. No face tracking.</span><i id="rdCamGroupState"></i></button>'+
       '<p id="rdCamNote" role="status"></p><p id="rdCamWarn" hidden><b></b><span></span></p>'+
       '<div class="rd-cam-look"><div class="rd-cam-keys">'+
         knob('rdCamFollow','Follow my face','The shot moves calmly with you')+
@@ -189,9 +201,11 @@
       const warn=$('rdCamWarn');warn.hidden=!q.warning;if(q.warning){text(warn.firstChild,q.warning.text);text(warn.lastChild,q.warning.fix);}
       host.querySelector('.rd-cam-look').dataset.ready=String(q.can);
       for(const e of host.querySelectorAll('.rd-cam-look button,.rd-cam-look input')){e.disabled=!q.can;e.dataset.why=q.can?'':'Choose your camera first.';}
-      press($('rdCamFollow'),f.follow);press($('rdCamRoom'),f.room&&q.roomy);press($('rdCamMirror'),f.mirror);
+      press($('rdCamGroup'),q.group);text($('rdCamGroupState'),q.group?'On':'Off');$('rdCamGroup').title=q.group?'Press again to go back to what you had before':'The whole camera picture with your full show on top. Nobody is scanned';
+      if(q.group)for(const id of ['rdCamFollow','rdCamAuto']){$(id).disabled=true;$(id).dataset.why='Group camera does not look for faces. Use Zoom, Left and right, or Turn picture.';}
+      press($('rdCamFollow'),f.follow&&!q.group);press($('rdCamRoom'),f.room&&q.roomy);press($('rdCamMirror'),f.mirror);
       const turn=phone?v.st?.srv?.phoneUpright:null;
-      press($('rdCamAuto'),phone?turn?.mode==='auto':f.turn==='auto');
+      press($('rdCamAuto'),!q.group&&(phone?turn?.mode==='auto':f.turn==='auto'));
       if(phone&&v.live?.on)for(const id of ['rdCamTurn','rdCamAuto']){$(id).disabled=true;$(id).dataset.why='This works only while your portrait is off. Set it before you press Start portrait.';}
       if(!q.roomy){$('rdCamRoom').disabled=true;$('rdCamRoom').dataset.why='This camera already fills the whole screen.';}
       const zoom=Math.max(100,Math.round(f.zoom*100));      // 100% is the whole picture, with and without the frame
@@ -204,6 +218,7 @@
     const act=(id,f)=>$(id).addEventListener('click',()=>{f();paint();});
     $('rdCamUse').addEventListener('click',()=>{if(desk.view().name)desk.stop();else desk.use().then(paint);paint();});
     $('rdCamList').addEventListener('change',e=>{listed='';const n=e.target.value;e.target.blur();if(n)Promise.resolve(desk.choose(n)).then(paint);paint();});
+    act('rdCamGroup',()=>v.setGroupCam?.(!desk.view().group));
     act('rdCamFollow',()=>desk.change({follow:!desk.view().frame.follow}));
     act('rdCamRoom',()=>desk.room(!desk.view().frame.room));
     act('rdCamMirror',()=>desk.change({mirror:!desk.view().frame.mirror}));

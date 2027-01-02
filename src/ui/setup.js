@@ -48,11 +48,11 @@
       add('link',s.privateReady,'Check your account','Confirm this private pairing on your host dashboard.','dashboard','Open dashboard');
       add('board',board,a.open?'Opening your controls':'Choose a camera',
         a.open?'Waiting for the private controls.':a.tone==='fix'?'The controls couldn’t open. Close any other VTuber session, then try again.':
-        'Use an existing camera in OBS or connect RV Tracker by USB. Link your portrait to OBS later in Show.',
+        'Press Use a camera there for a webcam or DroidCam. A phone with RV Tracker or a camera in OBS works too.',
         'setup',a.open?'Show camera check':'Open camera check');
       add('camera',connected,a.cameraAsk?'Choose your camera':d.phoneOnly?'Phone tracking':'Find your camera',
-        a.cameraAsk?'Select the camera that shows you.':a.obs==='password'?'The OBS connection needs attention. You can use RV Tracker instead.':
-        'Use a camera in OBS or open RV Tracker on your phone. Choose Seated at a desk. For leg tracking, show both feet in OBS.',
+        a.cameraAsk?'Select the camera that shows you.':a.obs==='password'?'OBS refused the password. In OBS: Tools, WebSocket Server Settings, press OK. Then close OBS and open it again.':
+        'Press Use a camera in the camera check, or open RV Tracker on your phone.',
         'setup','Show camera check');
       if(usePhone&&f?.stats){
         const power=powerNote(f.stats);

@@ -794,7 +794,7 @@
     /** a blob in the field: size = world diameter, goo / fire = how much, tint = 0 the goo's colour .. 1 the molten one */
     const splat = (x, y, z, size, goo, fire, tint = 0) => { if (nS >= MAXS) return; const o = nS * 7; spData[o] = x; spData[o + 1] = y; spData[o + 2] = z; spData[o + 3] = size; spData[o + 4] = goo; spData[o + 5] = fire; spData[o + 6] = tint; nS++; };
     function glInit(G) {
-      const gl = G.gl, pPts = G.program(PTS_VS, PTS_FS), pSpl = G.program(SPL_VS, SPL_FS), pComp = G.program(G.FS_TRI, COMP_FS);
+      const gl = G.gl, [pPts, pSpl, pComp] = programs(G);
       const ptBuf = G.buffer(ptData, true), spBuf = G.buffer(spData, true);
       const ptVao = gl.createVertexArray(); gl.bindVertexArray(ptVao); G.attrib(pPts, 'aPos', ptBuf, 3, { stride: 28, offset: 0 }); G.attrib(pPts, 'aCol', ptBuf, 4, { stride: 28, offset: 12 });
       const spVao = gl.createVertexArray(); gl.bindVertexArray(spVao); G.attrib(pSpl, 'aPos', spBuf, 3, { stride: 28, offset: 0 }); G.attrib(pSpl, 'aW', spBuf, 4, { stride: 28, offset: 12 });
@@ -1527,7 +1527,9 @@
     for (const o of order.slice(1)) { const dd = Math.min(Math.abs(o.i - order[0].i), 12 - Math.abs(o.i - order[0].i)); if (o.w > order[0].w * 0.08 && dd >= 2) { out.push(lin(bins[o.i])); break; } }
     return out;
   }
-  const api = { create, RANKS, MOVES, FLASH_GAP, WORDS, EAT, TIER, wordBox, eatFlashes, coverColours, coloursOf, warmColours, warmHue, hyperLens, tunnelMean, volleyPath, HY: { HOLD: HY_HOLD, END: HY_END, AFTER: HY_AFTER, CORE_R, RING_EVERY } };
+  /** what the stage draws with from its first picture; js/host28/mask-ready.js prepares them before the show */
+  const programs = (G) => [G.program(PTS_VS, PTS_FS), G.program(SPL_VS, SPL_FS), G.program(G.FS_TRI, COMP_FS)];
+  const api = { create, programs, RANKS, MOVES, FLASH_GAP, WORDS, EAT, TIER, wordBox, eatFlashes, coverColours, coloursOf, warmColours, warmHue, hyperLens, tunnelMean, volleyPath, HY: { HOLD: HY_HOLD, END: HY_END, AFTER: HY_AFTER, CORE_R, RING_EVERY } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.VTMaskV8 = api;
 })(typeof globalThis !== 'undefined' ? globalThis : self);

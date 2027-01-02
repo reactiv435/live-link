@@ -67,15 +67,31 @@
     function reset() { scan = null; kicks = []; locked = false; n = 0; origin = 0; anchor = 'guess'; conf = 0; cand = 0; candN = 0; bassAway = 0; heardFor = 0; maybe = null; flip = 0; rel = [0, 0, 0, 0, 0, 0, 0]; relN = 0; F = []; hist = new Float64Array(32); nov = []; acc = [0, 0, 0, 0, 0, 0]; accN = 0; want = -1; wantN = 0; lineConf = 0; }
 
     /** how well a beat of length p fits the kicks, and where it falls: [score 0..1, a beat time] */
+    // (Jan 1) the weight of each kick is worked out once for a whole measuring, and a beat and its half share one sine and cosine
+    let wOf = null, wAt = 0, wN = 0, wLast = 0, W = [], wSum = 0;
+    function weigh(t, ks) {
+      if (wOf === ks && wAt === t && wN === ks.length && wLast === ks[0].t) return;
+      wOf = ks; wAt = t; wN = ks.length; wLast = ks[0].t; W = new Float64Array(wN); wSum = 0;
+      for (let i = 0; i < wN; i++) { const w = ks[i].w * Math.exp(-(t - ks[i].t) / o.tau); W[i] = w; wSum += w; }
+    }
     function fit(p, t, ks) {
-      let re = 0, im = 0, sw = 0;
-      for (const k of ks || kicks) { const w = k.w * Math.exp(-(t - k.t) / o.tau), a = 2 * Math.PI * k.t / p; re += w * Math.cos(a); im += w * Math.sin(a); sw += w; }
-      if (sw <= 0) return [0, 0];
-      return [Math.hypot(re, im) / sw, Math.atan2(im, re) / (2 * Math.PI) * p];
+      ks = ks || kicks; if (!ks.length) return [0, 0];
+      weigh(t, ks); let re = 0, im = 0;
+      if (wSum <= 0) return [0, 0];
+      for (let i = 0; i < wN; i++) { const a = 2 * Math.PI * ks[i].t / p; re += W[i] * Math.cos(a); im += W[i] * Math.sin(a); }
+      return [Math.hypot(re, im) / wSum, Math.atan2(im, re) / (2 * Math.PI) * p];
+    }
+    /** how well a beat of length p fits, and its half: the sum of both, each 0..1 */
+    function both(p, t, ks) {
+      ks = ks || kicks; if (!ks.length) return 0;
+      weigh(t, ks); let re = 0, im = 0, r2 = 0, i2 = 0;
+      if (wSum <= 0) return 0;
+      for (let i = 0; i < wN; i++) { const a = 2 * Math.PI * ks[i].t / p, c = Math.cos(a), s = Math.sin(a), w = W[i]; re += w * c; im += w * s; r2 += w * (c * c - s * s); i2 += 2 * w * s * c; }
+      return (Math.hypot(re, im) + Math.hypot(r2, i2)) / wSum;
     }
     /** how good a beat of length p is: it fits the kicks, it still fits when halved (off-beat kicks fall on its half; the
      *  length of a dotted pattern does not), and it is not far from 120 a minute */
-    const score = (p, t, ks) => (0.5 * fit(p, t, ks)[0] + 0.5 * fit(p / 2, t, ks)[0]) * Math.exp(-0.5 * Math.pow(Math.log2(p / o.homeP) / o.octaves, 2));
+    const score = (p, t, ks) => 0.5 * both(p, t, ks) * Math.exp(-0.5 * Math.pow(Math.log2(p / o.homeP) / o.octaves, 2));
     function estimate(t) {
       if (kicks.length < o.minKicks) return null;
       let best = 0, bp = 0;

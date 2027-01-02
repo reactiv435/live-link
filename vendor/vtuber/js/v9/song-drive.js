@@ -109,11 +109,13 @@
     // (after every other script of the page: js/v9/stage-wave.js keeps the wave messages to itself)
     const wire = () => {
       const prev = Boot.onAny;
+      try { win.RVLightShow?.hear?.(Boot.latest?.('avatar') || Boot.initial); } catch (e) { /* the next message says it again */ }
       Boot.onAny = (m) => {
         try {
           if (m && m.t === 'rv-wave') { const r = win.RVStageWave?.readMessage?.(m, Date.now()); if (r) drive.take(r, Date.now()); }
           else if (m && m.t === 'v8-show') drive.show(m, Date.now());
           else if (m && m.t === 'mask-event') { win.RVLightShow?.event?.(m.e); }
+          else if (m && m.t === 'avatar') { win.RVLightShow?.hear?.(m); }      // BACK LIGHTS: the host's switch
         } catch (e) { /* one message lost */ }
         if (prev) return prev(m);
       };

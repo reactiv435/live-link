@@ -268,6 +268,7 @@
     R(120, 'LOOKS', '#dkFaces [data-style="scarecrow"]', '#maskStyles [data-style="scarecrow"]'),      // V9 SPECTRAL SCARECROW (Dec 4; 120: the next free row, the integrator renumbers)
     R(121, 'LOOKS', '#dkCBeat', 'fn:themeCmd'),         // DEC 9: Colour beat (the Mask's colour steps through the theme on the beat; off until clicked)
     R(122, 'LOOKS', '#dkGShift', 'fn:themeCmd'),        // DEC 9: Gradient shift (the Mask's light glides through the theme on the beat; off until clicked)
+    R(123, 'LOOKS', '#dkBackLights', 'fn:setBackLights'),      // BACK LIGHTS: the moving lamps, beams and fire behind the host (on until clicked)
   ]);
 
   /** the classic nodes the SETTINGS drawer shows while the deck is up, by tab (moved back when Classic controls opens) */
@@ -317,7 +318,7 @@
   function rollcallMinutes(text) { const m = Number(String(text === undefined || text === null ? '' : text).trim().replace(',', '.')); return Number.isFinite(m) && m > 0 ? rollcallSecs(m * 60) : null; }
   function rollcallWhy({ embedded, on, running, off } = {}) {
     if (!embedded) return 'Roll call needs LIVE Link: open VTuber from LIVE Link.';
-    if (off) return 'Roll call is switched off: SETTINGS > Gifts.';
+    if (off) return 'Names and roll call are off. Turn them on under Setup, What is on my show.';
     if (!on) return 'Turn the avatar ON first.';
     if (running) return 'A roll call is on stream now.';
     return '';

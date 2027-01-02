@@ -28,12 +28,12 @@
     return art;
   }
   // Nobody found yet (or he has left): the whole room, framed, so an off-centre host is never cut in half meanwhile.
-  function apply(){shot.set({...want,...(alone?{zoom:.5,x:0,y:0}:null),room:(want.room||alone)&&!!(art&&art.ok)});}
-  let alone=false;
-  function configure(o){
+  function apply(){const a=alone&&!group;shot.set({...want,...(a?{zoom:.5,x:0,y:0}:null),room:(want.room||a)&&!!(art&&art.ok)});}
+  let alone=false,group=false;                            // group: several people and no face. An empty seat never moves their shot.
+  function configure(o,many=false){
     const next=F.clean(o);
-    if(JSON.stringify(next)===JSON.stringify(want))return;
-    want=next;if(want.room)loadArt();apply();
+    if(JSON.stringify(next)===JSON.stringify(want)&&many===group)return;
+    want=next;group=many;if(want.room)loadArt();apply();
   }
 
   /** true = this face was measured on another picture (another shape, or the tracker is trying another way up) */
@@ -269,5 +269,5 @@
   return {configure,face,hands,stranger,paint,map,film,overlay,lay,holding,save(f){grab=f;},moving:()=>moves,reset(){shot.reset();v=null;at=-1e9;if(alone){alone=false;apply();}},
     /** the last picture, far too blurred to read: what the waiting screen glows with instead of black */
     last:()=>soft&&softAt>=0?soft.out:null,forget(){softAt=-1e9;soft=null;},
-    status(){const s=shot.status();return {live:!!map(),w:s.w,h:s.h,turn,face:s.face,turnBy:s.turnBy,room:want.room,roomy:s.roomy,close:s.close,low:s.low,high:s.high,bars:s.bars,flat:flat===true};}};
+    status(){const s=shot.status();return {live:!!map(),w:s.w,h:s.h,turn,face:s.face,turnBy:s.turnBy,room:want.room,panel:s.room>.5&&v?.panel?{...v.panel,W:v.W,H:v.H}:null,roomy:s.roomy,close:s.close,low:s.low,high:s.high,bars:s.bars,flat:flat===true};}};
 });

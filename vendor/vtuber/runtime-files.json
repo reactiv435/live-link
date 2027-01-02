@@ -27,6 +27,7 @@
     "runtime-files.json",
     "guides/HOST-GUIDE.txt",
     "guides/AI-GUIDE.txt",
+    "guides/SKYDIVE-START.txt",
     "js/**",
     "mask/**",
     "vendor/**",

@@ -8,6 +8,7 @@ const HOLD=.5;                 // s an open, still hand waits over a Mochi (the 
 const KEEP=.9;                 // s a held Mochi waits for a hand the camera lost on its way out, or beside a seat
 const LONG=2.2;                // s it waits for a hand that was still and well inside the picture (see patience)
 const NOTICE=.25;              // s an open hand stays with a busy Mochi before that one stops and looks
+const LATE=.3;                 // s a hand may lag behind a Mochi that moves by itself
 const REST=.8;                 // s a flat palm rests at a shoulder or on the head to set one down
 // Real speeds in meters a second. The hand's own size is the ruler, so they are the same close to the camera and far away.
 const SLAP=.8;                 // a hand that goes right through a group clears it from here on
@@ -53,8 +54,19 @@ function create(d){
   const hidden=p=>{const g=where(p);return d.people.some(q=>q!==p&&hit(q)&&g.h<.8*q.hit.h&&q.hit.feet>g.y+.53*g.h&&Math.hypot((g.x-q.hit.x)/.34,(g.y-q.hit.y)/.44)<q.hit.h);};
   // Which of two neighbours is meant: a pinch points with its two tips, an open hand with its fingers and palm.
   // The empty space beside an open thumb never chooses.
-  function aimAt(h,p){
-    const g=where(p);if(h.gap<.42)return far(h.pin,g);
+  // The hand is always a little late: its picture is about a tenth of a second old and a person needs a moment as well.
+  // So it is compared with the places a Mochi was in just now, not only with the one it has hopped to since.
+  const trail=new WeakMap();
+  function track(t){
+    for(const p of d.people)if(hit(p)){
+      const g=where(p),l=trail.get(p)||[];if(!l.length)trail.set(p,l);
+      if(!l.length||t-l.at(-1).t>=.03)l.push({x:g.x,y:g.y,t});
+      while(t-l[0].t>LATE)l.shift();
+    }
+  }
+  const aimAt=(h,p)=>Math.min(aimOn(h,where(p)),...(trail.get(p)||[]).map(g=>aimOn(h,g)));
+  function aimOn(h,g){
+    if(h.gap<.42)return far(h.pin,g);
     const mid={x:(h.palm.x+h.tip.x)/2,y:(h.palm.y+h.tip.y)/2};
     return Math.min(far(h.tip,g),far(mid,g)+3,far(h.palm,g)+8);
   }
@@ -246,6 +258,7 @@ function create(d){
   }
   // One tracker exposure. Returns true when this hand is busy with a Mochi, so no spell reads the same movement.
   function see(list,t){
+    track(t);
     tracks=tracks.filter(tr=>t-tr.seen<(tr.q?LONG+.1:.8));
     const ok=d.mayPick(t),q=d.carry();let busy=false,claim=null;
     for(const tr of tracks){
@@ -377,6 +390,7 @@ function create(d){
   }
   // Slaps land as the hand passes, not all in one frame.
   function tick(t){
+    if(tracks.length)track(t);
     for(const tr of tracks)if(tr.sweep||tr.jump)gone(tr,t);
     if(!queue.length)return;
     const due=queue.filter(e=>t>=e.at);queue=queue.filter(e=>t<e.at&&t-e.at<.2);

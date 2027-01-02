@@ -63,7 +63,7 @@
   function state() { return { on: S.on, pulse: S.pulse, preset: S.preset, hands: S.hands, map: JSON.parse(JSON.stringify(S.map)) }; }
   function setGesture(g, patch) { if (!FC || !FC.GESTURES.includes(g)) return false; const c = cleanMap({ [g]: patch || {} })[g]; if (!c) return false; S.map[g] = Object.assign({}, S.map[g] || {}, c); return true; }      // (a bad value is dropped; what was set stays)
   function test(fx) { if (!FC || !FC.FX_IDS.includes(fx)) return false; S.test = { fx, n: Date.now(), at: Date.now() }; return true; }
-  function status(vt) { const v = vt || S.vt; return { on: S.on, preset: S.preset, hands: S.hands, live: !!(S.on && v?.settings?.mask && v.settings.camMode) }; }
+  function status(vt) { const v = vt || S.vt; return { on: S.on, preset: S.preset, hands: S.hands, live: !!(S.on && v?.settings?.mask && v.settings.camMode && !v.settings.groupCam) }; }
 
   let returnCharacter='';
   /** the ONE CLICK: everything Face Cam needs, on (or off) */

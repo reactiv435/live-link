@@ -31,7 +31,7 @@
   };
   const SILENCE = 0.06;      // a level under this is no music at all (a calm stretch of a song reads about 0.5)
   function create() {
-    let energy = null, calm = 0, hype = 0, smile = 0, frown = 0, browSlow = null, surprise = 0, drop = 0, afterDrop = 0, drive = 0, quietFor = 0, dropHold = 0, heardFor = 0, silentFor = 9;
+    let energy = null, calm = 0, hype = 0, smile = 0, frown = 0, browSlow = null, browTop = 0, browLow = 0, browHold = 0, browReady = true, surprise = 0, drop = 0, afterDrop = 0, drive = 0, quietFor = 0, dropHold = 0, heardFor = 0, silentFor = 9;
     function step(a, bs, names, dt) {
       const k = (sec) => 1 - Math.exp(-dt / sec);
       // the song. CALM = it has been quiet for a couple of seconds. HYPE = it is loud AND driving (kicks close together),
@@ -65,8 +65,15 @@
         brow = Math.max(v('browInnerUp'), (v('browOuterUpLeft') + v('browOuterUpRight')) / 2);
       }
       smile += (sm - smile) * k(0.35); frown += (fr - frown) * k(0.5);
-      browSlow = browSlow === null ? brow : browSlow + (brow - browSlow) * k(1.2);
-      if (brow - browSlow > 0.28 && surprise < 0.3) surprise = 1;       // brows jump up: one flash, not a flicker
+      // brows jump up: ONE light for one surprise. It used to start again every 0.43 s while they were still up. A new one needs brows that came down
+      // first (to about half, for a moment), and a second in between. While no face is seen nothing is learned: a face that comes back is no surprise
+      browHold = Math.max(0, browHold - dt);
+      if (bs && names) {
+        browSlow = browSlow === null ? brow : browSlow + (brow - browSlow) * k(1.2);
+        browTop = Math.max(brow, browTop + (brow - browTop) * k(6)); browLow = brow < browTop * 0.55 ? browLow + dt : 0;
+        if (browLow > 0.12) browReady = true;
+        if (brow - browSlow > 0.28 && browReady && browHold <= 0) { surprise = 1; browReady = false; browHold = 1; browLow = 0; }
+      }
       surprise *= Math.exp(-dt / 0.35);
 
       let p = { ...PAL.home };

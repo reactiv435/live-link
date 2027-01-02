@@ -918,7 +918,7 @@
       resize(false);
       const eyes=ctx.head?.eyes;
       protect(eyes);
-      const gate=eyes ? .605 : .524;      // beside his body, under his face: over it the face guard rubs the launcher out
+      const gate=root.RVRealCamera?.status?.().group===true ? .735 : eyes ? .605 : .524;      // GROUP CAMERA: lower, under the faces. One host: beside his body, under his face: over it the face guard rubs the launcher out
       if(gate!==RIFT.y){RIFT.y=gate;layout();}
       // what happened in the logic this step
       for (const l of res.launch) { muzzleFlash(l.tier); play('launch', 0.42 + 0.06 * l.tier, 0.92 + rnd() * 0.18); S.launches++; MSL.vis.set(l.id, { born: S.t }); }

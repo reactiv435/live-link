@@ -161,7 +161,7 @@ window.RVWorldsPanel=function RVWorldsPanel({root,v,L,isCam,notify,select,conten
     if(list.length<2)return false;
     let i=st.vizOn?list.findIndex(w=>w.type==='viz'&&isOn(w,st)):-1;      // a visualizer that is on is where the turn stands
     if(i<0)i=list.findIndex(w=>isOn(w,st));
-    return apply(list[(i+1)%list.length]);
+    const next=()=>apply(list[(i+1)%list.length]);return v.byItself?v.byItself(next):next();      // no pick of the host
   }
   function tick(){
     const now=performance.now(),s=v.settings;

@@ -385,6 +385,23 @@
     return o;
   }
 
+  /** for js/host28/first-use.js, before the show: the popcorn and the smoke once, one step at a time, on a canvas nobody sees; null = that was all */
+  function rehearse(g, step) {
+    const doc = root.document || null, A = step ? art(doc) : null;
+    if (step === 0) return art(doc) ? true : null;
+    if (!A) return null;
+    g.clearRect(0, 0, g.canvas.width, g.canvas.height); g.translate(200, 200);
+    if (step < 4) { g.rotate(0.1); g.globalAlpha = 0.9; g.imageSmoothingQuality = 'high'; g.drawImage(A.buckets[step - 1], -30, -40, 60, 60 * A.H / A.W); return true; }
+    if (step === 4) { g.rotate(0.6); g.drawImage(A.kernels[0], -8, -8, 16, 16); g.beginPath(); g.arc(40, 0, 3, 0, Math.PI * 2); g.fillStyle = '#ffe9b0'; g.fill(); return true; }
+    const P = puffArt(doc); if (!P) return null;
+    if (step < 5 + P.length) { g.rotate(0.4); g.globalAlpha = 0.5; g.drawImage(P[step - 5].c, -60, -60, 120, 120); return true; }
+    if (step > 5 + P.length) return null;
+    const light = g.createRadialGradient(0, 0, 0, 0, 0, 80); light.addColorStop(0, 'rgba(255,240,236,.8)'); light.addColorStop(0.35, 'rgba(255,42,72,.5)'); light.addColorStop(1, 'rgba(120,0,16,0)');
+    g.globalCompositeOperation = 'lighter'; g.fillStyle = light; g.fillRect(-160, -160, 320, 320);
+    g.strokeStyle = '#f4eeea'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, 0); g.lineTo(20, 9); g.stroke();
+    return true;
+  }
+
   function bootStage(win) {
     const Boot = win.VTBoot, doc = win.document; if (!Boot || win.__rvWatchStage) return false;
     win.__rvWatchStage = true;
@@ -473,8 +490,11 @@
     }
     try { if (win.RVPrivateWatch && typeof win.RVPrivateWatch.onFrame === 'function') win.RVPrivateWatch.onFrame(onFrame); } catch (e) { /* no private picture link: the card shows */ }
     if (typeof win.setInterval === 'function') win.setInterval(() => { if (S.on || F.mode !== 'off') mode(); }, 250);
-    function ensure() {
-      if (css) return;
+    // The screen is put up in parts. Before a show js/host28/first-use.js puts up one part at a time (rehearse below); a film that comes sooner gets
+    // what is missing at once. (Jan 1: all of it at the first film held the picture still for up to 0.6 s: rules, fonts, layout, first paint.)
+    let built = 0;
+    const ensure = () => { while (built < PARTS.length) PARTS[built++](); };
+    const PARTS = [() => {
       css = doc.createElement('style'); css.id = 'rvWatchCss';
       const T = 'transform ' + EASE_S + 's cubic-bezier(.3,.9,.3,1),filter ' + EASE_S + 's';
       css.textContent = HOST_LAYERS.map((id) => '#' + id).join(',') + '{transform-origin:0 0;transition:' + T + '}'
@@ -524,27 +544,58 @@
         + 'body.rv-watch #rvWatchTag{opacity:1}'
         + '#rvWatchGlow::before{content:"";position:absolute;left:0;right:0;top:34.5%;height:65.5%;background:radial-gradient(ellipse 70% 55% at 50% 0%,rgba(190,205,255,.16),rgba(255,90,110,.07) 45%,rgba(0,0,0,0) 75%);animation:rvWatchFlick 2.3s infinite}'
         + 'body.rv-watch #rvWatchGlow{opacity:1}'
+        // no film: nothing of it is drawn and nothing of it moves
+        + 'body:not(.rv-watch):not(.rv-watch-out) #rvWatchFront,body:not(.rv-watch):not(.rv-watch-out) #rvWatchGlow{visibility:hidden}'
+        + 'body:not(.rv-watch) #rvWatchCard::before,body:not(.rv-watch) #rvWatchTag i,body:not(.rv-watch) #rvWatchGlow::before{animation-play-state:paused}'
+        // the look drawn once before the show, far too faint to see (under half a step of 255): the graphics card's first drawing of these frames, glows and blurs takes long
+        + ((w) => w + '#rvWatchFront,' + w + '#rvWatchGlow{visibility:visible;opacity:.0019;transition:none}' + w + '#rvWatchScreen{opacity:1;transform:none;transition:none}'
+          + 'body.rv-warm2:not(.rv-watch):not(.rv-watch-out) #rvWatchCard,body.rv-warm3:not(.rv-watch):not(.rv-watch-out) #rvWatchTag{opacity:1;transition:none}'
+          + 'body.rv-warm4:not(.rv-watch):not(.rv-watch-out) #rvWatchScreen{animation:rvWatchIn .5s linear both}'
+          + '#rvWatchWarm{position:absolute;left:4%;top:40%;width:40%;height:40%;will-change:transform;filter:drop-shadow(0 .6vh 1.6vh rgba(0,0,0,.75)) drop-shadow(0 0 .25vh rgba(224,31,61,.9))}')('body.rv-warm1:not(.rv-watch):not(.rv-watch-out) ')
         + '@keyframes rvWatchRec{50%{opacity:.25}}@keyframes rvWatchFlick{0%,100%{opacity:.85}23%{opacity:1}41%{opacity:.7}63%{opacity:.95}81%{opacity:.78}}';
       (doc.head || doc.documentElement).appendChild(css);
+    }, () => {
+      // before the host's canvas in the page: the dimmed room sits under the host and the Mochi, over the background
       const box = doc.createElement('div'); box.id = 'rvWatchBox'; box.setAttribute('aria-hidden', 'true');
       const dim = doc.createElement('div'); dim.id = 'rvWatchDim'; box.appendChild(dim);
       front = doc.createElement('div'); front.id = 'rvWatchFront'; front.setAttribute('aria-hidden', 'true');
+      const st = doc.getElementById('stage'); if (st && st.parentNode) { st.parentNode.insertBefore(box, st); st.parentNode.insertBefore(front, st); } else { doc.body.appendChild(box); doc.body.appendChild(front); }
+    }, () => {
       screen = doc.createElement('div'); screen.id = 'rvWatchScreen'; front.appendChild(screen);
       vid = doc.createElement('canvas'); vid.id = 'rvWatchVideo'; screen.appendChild(vid);
+    }, () => {
       card = doc.createElement('div'); card.id = 'rvWatchCard'; card.innerHTML = '<b>NOW WATCHING</b><i></i><span></span>'; screen.appendChild(card);
       paintCard();
+    }, () => {
       tag = doc.createElement('div'); tag.id = 'rvWatchTag'; tag.innerHTML = '<i></i><span>WATCH PARTY</span>'; front.appendChild(tag);
       try { smokeC = doc.createElement('canvas'); smokeC.id = 'rvWatchSmoke'; front.appendChild(smokeC); smoke = makeSmoke(win, smokeC); } catch (e) { smoke = null; }
-      // before the host's canvas in the page: the dimmed room sits under the host and the Mochi, over the background
-      const st = doc.getElementById('stage'); if (st && st.parentNode) { st.parentNode.insertBefore(box, st); st.parentNode.insertBefore(front, st); } else { doc.body.appendChild(box); doc.body.appendChild(front); }
+    }, () => {
       glow = doc.createElement('div'); glow.id = 'rvWatchGlow'; glow.setAttribute('aria-hidden', 'true'); doc.body.appendChild(glow);
+    }];
+    /** for first-use.js, before the show: the film's screen, a part at a time, out of sight; null = all of it is up */
+    function rehearse() {
+      if (built < PARTS.length) { PARTS[built++](); return true; }
+      if (built === PARTS.length) { built++; nowPlaying({ title: 'A song', artist: 'An artist' }); return true; }      // (the words' own check is slow the first time)
+      if (S.on || warm >= WARM) { cool(); return null; }
+      warm++; warmed();
+      if (warm <= 4) doc.body.classList.toggle('rv-warm' + warm, true);
+      else if (warm === 5) { warmC = doc.createElement('canvas'); warmC.id = 'rvWatchWarm'; warmC.width = warmC.height = 64; const g = warmC.getContext('2d'); if (g) { g.fillStyle = '#a3122a'; g.fillRect(8, 8, 48, 48); } front.appendChild(warmC); }
+      return true;
+    }
+    // the faint drawing goes away by itself, also when a show starts in the middle of it
+    const WARM = 8; let warm = 0, warmC = null, warmT = 0;
+    function warmed() { if (warmT) win.clearTimeout(warmT); warmT = win.setTimeout(cool, 1200); }
+    function cool() {
+      if (warmT) { win.clearTimeout(warmT); warmT = 0; }
+      for (let i = 1; i <= 4; i++) doc.body.classList.toggle('rv-warm' + i, false);
+      if (warmC) { try { warmC.remove(); } catch (e) { /* gone */ } warmC = null; }
     }
     function set(on, look) {
       if (look && LOOKS.includes(look)) S.look = look;
       W8.look = S.look;
       if (on === S.on) return;
       S.on = on; S.since = Date.now();
-      if (on) { ensure(); try { const L = win.RVMochiLive; if (L && L.cancel) L.cancel(); } catch (e) { /* a held Mochi stays held */ } }
+      if (on) { ensure(); cool(); try { const L = win.RVMochiLive; if (L && L.cancel) L.cancel(); } catch (e) { /* a held Mochi stays held */ } }
       W8.target = on ? 1 : 0;
       try {
         const cl = doc.body.classList;
@@ -579,7 +630,7 @@
       const t = (Date.now() - S.since) / 1000, u = S.on ? Math.min(1, Math.max(0, (t - 0.1) / 0.95)) : S.since ? 1 - Math.min(1, Math.max(0, (t - 0.16) / 0.75)) : 0;
       return u * u * (3 - 2 * u);
     };
-    api.stage = { move, status: () => ({ on: S.on, look: S.look, show: S.show, amount: W8.amount, since: S.since, screen: F.mode, frames: F.frames, size: F.w + 'x' + F.h, paused: F.paused, np, playing: plays }), set,
+    api.stage = { move, rehearse, status: () => ({ on: S.on, look: S.look, show: S.show, amount: W8.amount, since: S.since, screen: F.mode, frames: F.frames, size: F.w + 'x' + F.h, paused: F.paused, np, playing: plays }), set,
       film: () => plays ? FILM : null, slots: (a, b) => filmSlots(plays ? FILM : null, a, b),
       preview, host: (h) => S.on ? smallHead(h, win.innerWidth, win.innerHeight) : h };
     return true;
@@ -711,6 +762,6 @@
     const start = () => { bootDesk(win); };
     if (win.document.readyState === 'loading') win.document.addEventListener('DOMContentLoaded', start); else start();
   }
-  const api = { FILM, FRONT_Z, filmSlots, smallHead, core, crowd, cycle, grab, hop, grabDelay, screenMode, frameMsg, nowPlaying, FRAME_FRESH_MS, boot, bootStage, bootDesk, watching, HOST_LAYERS, LOOKS, HEARTBEAT_MS, STAGE_EXPIRE_MS, END_GRACE_S, desk: null, stage: null, _w: W8 };
+  const api = { FILM, FRONT_Z, filmSlots, smallHead, core, crowd, rehearse, cycle, grab, hop, grabDelay, screenMode, frameMsg, nowPlaying, FRAME_FRESH_MS, boot, bootStage, bootDesk, watching, HOST_LAYERS, LOOKS, HEARTBEAT_MS, STAGE_EXPIRE_MS, END_GRACE_S, desk: null, stage: null, _w: W8 };
   return api;
 });

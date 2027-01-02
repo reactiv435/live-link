@@ -24,6 +24,26 @@
     const [i,...rest]=f.straight,open=Math.max(...rest);
     return pose!=='pinch'&&pose!=='fist'&&f.gap>=.22&&i>.86&&open>=.74&&open<.93&&i-(rest[0]+rest[1]+rest[2])/3>.1;
   }
+  // One finger held up the way people do it (Ryan, December 31: "by holding up
+  // my finger so it feels natural"): the others are only loosely bent. It has
+  // to stand clearly above them, point up, and stay there for a moment. A hand
+  // that rests or talks has all its tips together, or moves on.
+  const EASY={index:.955,most:.91,lead:.08,lift:.30,up:-.55,hold:.2,roam:22,gone:.35};
+  let held=new Map();
+  function easy(f,pose){
+    if(pose!=='relaxed'&&pose!=='open'||f.gap<.3)return false;
+    const [i,...rest]=f.straight,most=Math.max(...rest),palm=f.size/2.25,P=f.P;
+    return i>EASY.index&&most<EASY.most&&i-most>EASY.lead&&f.dir[1]<EASY.up&&
+      Math.min(P[12][1],P[16][1],P[20][1])-P[8][1]>EASY.lift*palm;
+  }
+  // Has this loosely held finger been up long enough, in one place?
+  function kept(id,yes,tip,t){
+    const was=held.get(id);
+    // One shaky picture is no lowered finger.
+    if(!yes){if(was&&t>=was.last&&t-was.last<=.16)return was.on;held.delete(id);return false;}
+    if(!was||t-was.last>EASY.gone||t<was.last||Math.hypot(tip.x-was.x,tip.y-was.y)>EASY.roam&&!was.on){held.set(id,{x:tip.x,y:tip.y,from:t,last:t,on:false});return false;}
+    was.last=t;was.on=was.on||t-was.from>=EASY.hold;return was.on;
+  }
   // Two or three fingers up are a number or a V. Nobody draws like that, and
   // no drawing begins like that. A whole open hand is something else.
   const counts=f=>f.straight[0]>.9&&f.straight[1]>.9&&f.straight[3]<.8;
@@ -35,7 +55,7 @@
       return !!f&&g.poseOf(f,'relaxed',g.DEFAULTS)==='point';
     });
   }
-  function decode({h,raw,aspect,map,free,hint}){
+  function decode({h,raw,aspect,map,free,hint,t}){
     if(!h?.seen||!(h.whole||free&&h.aim)||!h.on||h.held||h.moving||h.ambiguous||
        h.inPicture===false||!(h.score>=.5&&h.score<=1)||!h.wrist)return null;
     const g=root.VTHandGestures;
@@ -47,7 +67,8 @@
        arr.held||arr.coasting||arr.moving||arr.ambiguous||arr.seen===false)return null;
     const f=g.measure(arr,aspect);
     if(!f||![...f.straight,f.gap,...f.palm].every(Number.isFinite)||!(f.size>=g.DEFAULTS.minSize))return null;
-    const pose=g.poseOf(f,'relaxed',g.DEFAULTS),cut=!h.whole,point=cut||pose==='point'||free&&loose(f,pose);
+    const pose=g.poseOf(f,'relaxed',g.DEFAULTS),cut=!h.whole,clear=cut||pose==='point'||free&&loose(f,pose),
+      up=map(arr.lm[24],arr.lm[25]),point=clear||free&&kept(h.id,easy(f,pose),{x:up[0],y:up[1]},t);
     // While nothing is running, a clear pointing finger with its thumb close
     // is still a pointing finger. A measured pinch always wins.
     const pin=!cut&&(pose==='pinch'||(pose!=='fist'&&f.gap<.32&&!(free&&point)));
@@ -56,7 +77,7 @@
     // The same exposure's five fingertips and pinch point, thumb first.
     const tips=root.RVHandSpells?.playing?.()?[4,8,12,16,20].map(i=>place(arr.lm[i*3],arr.lm[i*3+1])):null;
     if(free&&!pin&&!point&&almost(f,pose))hint.close=tip;
-    return {id:h.id,tip,palm,wrist,size:f.size,...(tips?{tips,pin:{x:(tips[0].x+tips[1].x)/2,y:(tips[0].y+tips[1].y)/2}}:null),pinch:pin,point,fist:pose==='fist',
+    return {id:h.id,tip,palm,wrist,size:f.size,flat:Math.abs(f.wind),...(tips?{tips,pin:{x:(tips[0].x+tips[1].x)/2,y:(tips[0].y+tips[1].y)/2}}:null),pinch:pin,point,fist:pose==='fist',
       open:!point&&(pose==='open'||pose==='palmup')&&f.gap>.5};
   }
   // While the line is being drawn, "the pose check belongs to starting": every
@@ -89,6 +110,11 @@
       root.RVSpellRite?.hands?.({t,list:raw.filter(r=>r?.lm?.length===63&&r.score>=.5&&r.seen!==false).map(r=>
         Array.from({length:21},(_,i)=>{const [x,y]=map(r.lm[i*3],r.lm[i*3+1]);return {x,y};}))});
     }catch{/* the spells work without it */}
+    // On Face Cam the hands are a real picture: the aura keeps clear of them (body-glow.js). Nothing here changes.
+    if(cam&&map&&Array.isArray(raw)&&age>=-5&&age<=LATE)try{
+      root.RVBodyGlow?.hands?.(raw.filter(r=>r?.lm?.length===63).map(r=>{const p=i=>map(r.lm[i*3],r.lm[i*3+1]),palm=p(9);
+        return {palm,wrist:p(0),r:Math.max(...[4,8,12,16,20,0].map(i=>{const q=p(i);return Math.hypot(q[0]-palm[0],q[1]-palm[1]);}))};}));
+    }catch{/* the aura works without it */}
     if(blocked||!Number.isFinite(sample)||sample<=0||!Number.isFinite(age)||age< -5||
        !(aspect>=.18&&aspect<=5)||!Array.isArray(raw)||raw.length>2||!Array.isArray(snap?.hands)){
       api.frame({t,sample,source,film,reset,same,blocked:true,soft:!blocked,why});return false;
@@ -104,7 +130,7 @@
     let veto=false;
     for(const h of snap.hands){
       if(!h.seen||h.held)continue;
-      const p=decode({h,raw,aspect,map,free,hint});
+      const p=decode({h,raw,aspect,map,free,hint,t});
       // One unreadable moment, or a resting second hand at the edge, must not
       // wipe a line. It only pauses it. A charged throw still needs both clear.
       if(!p){

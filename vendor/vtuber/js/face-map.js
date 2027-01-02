@@ -34,6 +34,7 @@
     ['mouthTeeth', 0, 1, 0], ['mouthTongue', 0, 1, 0],        // how much of the teeth band / tongue shows in an open mouth
     ['mouthX', -1, 1, 0],                                     // mouth pushed sideways (+ picture right)
     ['blush', 0, 1, 0],                                       // extra blush on top of the painted one
+    ['lidSlant', 0, 1, 0],                                    // upper lids slanting down to the nose (Melanie's anger: her brows are under the fringe)
   ];
   const NAMES = PARAMS.map((p) => p[0]);
   const REST = Object.freeze(Object.fromEntries(PARAMS.map((p) => [p[0], p[3]])));
@@ -157,7 +158,8 @@
     let stern = 0, browUp = 0;
     for (const S of ['L', 'R']) {
       const side = S === 'L' ? 'Left' : 'Right', h = l('brow' + S), tilt = dz(l('browTilt' + S), DEAD.tilt);
-      const up = clamp(dz(Math.max(0, h, 0.8 * (0.6 * b('browOuterUp' + side) + 0.5 * inner)), DEAD.browUp), 0, 1.2);
+      const hUp = Number.isFinite(bs.browInnerUp) ? Math.min(h, 0.12 + (0.6 * b('browOuterUp' + side) + 0.5 * inner)) : h;      // a nod stretches the brow height: believed as far as the scores agree
+      const up = clamp(dz(Math.max(0, hUp, 0.8 * (0.6 * b('browOuterUp' + side) + 0.5 * inner)), DEAD.browUp), 0, 1.2);
       // "down" needs the landmarks AND the blendshape to agree before it is strong: a lowered brow is the first thing a
       // small error fakes, and these heroes' resting brows already look stern
       const dnGeo = Math.max(0, -h), dnBs = b('browDown' + side);
@@ -233,8 +235,8 @@
     return function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
   /** Spring per parameter group: [frequency Hz, damping ratio]. Under 1 = a small overshoot and settle (the snap). */
-  const SPRING = { brow: [8, 0.42], eye: [14, 0.5], happy: [8, 0.8], gaze: [11, 0.8], mouth: [12, 0.62], corner: [9, 0.5], slow: [5, 1] };
-  const GROUP = (name) => (/^brow/.test(name) ? 'brow' : /_open$|_squint$/.test(name) ? 'eye' : /_happy$/.test(name) ? 'happy' : /^gaze|^pupil/.test(name) ? 'gaze'
+  const SPRING = { brow: [8, 0.6], eye: [14, 0.6], happy: [8, 0.8], gaze: [11, 0.8], mouth: [12, 0.66], corner: [9, 0.64], slow: [5, 1] };
+  const GROUP = (name) => (/^brow|^lidSlant/.test(name) ? 'brow' : /_open$|_squint$/.test(name) ? 'eye' : /_happy$/.test(name) ? 'happy' : /^gaze|^pupil/.test(name) ? 'gaze'
     : /^mouthCorner/.test(name) ? 'corner' : /^mouth(Teeth|Tongue)|^blush/.test(name) ? 'slow' : 'mouth');
   const LIDS = ['eyeL_open', 'eyeR_open'];
   const ANIM = Object.freeze({
@@ -245,6 +247,7 @@
     micOnTracked: 0.55,    // how much a syllable's burst opens the mouth on top of the tracked shape
     micAlone: 0.75,        // the mouth from the microphone alone (no face tracked)
     micStaleMs: 350,
+    bridgeMs: 800, backMs: 320, blinkLostMs: [160, 260], shutMs: 400,   // painted hosts (`bridge`): a face the tracker misses is kept this long; after a longer loss it is eased in over backMs
     blinkEveryMs: [2000, 6000], blinkMs: 130,
     // a hand (a cup, a wipe of the nose) over the lower face: MediaPipe keeps reporting a face there with wrong mouth,
     // brow and lid values. While perf.hands.overFace is true and for holdAfterMs after it, those parameters stay at
@@ -324,14 +327,15 @@
       for (const k of NAMES) this.target[k] = lerp(this.from[k], this.to[k], u);
       // A blink is over in five frames. A rapidly closing lid goes straight to the newest sample.
       for (const k of LIDS) if (this.to[k] < this.from[k] - 0.4) this.target[k] = this.to[k];
+      if (this.bridge) this._letGo(now, this.target);      // (in the target: the next reading starts from what was drawn)
     }
     // at is the sender's capture stamp, used only for intervals. Native
     // now is capture in page time; arrived is receipt in the same domain.
     // Legacy and manual feeds supply a single page timestamp as before.
     pushPerf(face, at, now, arrived) {
       face = this._lookDown(face, now);
-      if (this.v5) this.v5.push(face || null, now);
-      if (!face) { this.hasFace = false; return; }
+      if (this.v5 && (face || !this.bridge)) this.v5.push(face || null, now);
+      if (!face) { if (!this.bridge) this.hasFace = false; return; }      // bridge: a missed face is not a lost one yet (update() decides)
       if (arrived != null && this.hasFace && arrived - this.lastPerf <= ANIM.staleMs) this._interpolate(arrived);
       for (const k of NAMES) this.from[k] = this.target[k];
       mapFace(face, this.hero, this.to);
@@ -367,6 +371,15 @@
       t.gazeX += I.gx; t.gazeY += I.gy;
       t.browL_y += I.brow; t.browR_y += I.brow; t.browL_bend += Math.max(0, I.brow); t.browR_bend += Math.max(0, I.brow);
     }
+    /** A face lost in the middle of a blink or a syllable: the rest of it is kept, the lids open and the mouth closes (held, they
+     *  read as frozen). Eyes that had been shut for longer than a blink stay shut. */
+    _letGo(now, aim) {
+      const gap = now - this.lastPerf, W = ANIM.blinkLostMs;
+      if (gap < W[0]) { if (!(aim.eyeL_open < 0.35 && aim.eyeR_open < 0.35)) this.seenOpen = this.lastPerf; return; }
+      const u = sstep(W[0], W[1], gap);
+      aim.mouthOpen *= 1 - u;
+      if (this.lastPerf - (this.seenOpen || 0) < ANIM.shutMs) { if (aim.eyeL_open < 0.5) aim.eyeL_open = lerp(aim.eyeL_open, 1, u); if (aim.eyeR_open < 0.5) aim.eyeR_open = lerp(aim.eyeR_open, 1, u); }
+    }
     /** The parameters to draw now. dt = milliseconds since the last call. */
     update(now, dt) {
       const step = clamp(Number(dt) || 0, 0, 100);
@@ -374,7 +387,11 @@
       const micIn = now - this.micAt > ANIM.micStaleMs ? 0 : this.micTarget;
       this.mic += (micIn - this.mic) * (1 - Math.exp(-step / (micIn > this.mic ? ANIM.micAttackMs : ANIM.micReleaseMs)));
       this.micSlow += (this.mic - this.micSlow) * (1 - Math.exp(-step / ANIM.micSlowMs));
-      const tracked = this.hasFace && now - this.lastPerf <= ANIM.staleMs;
+      const tracked = this.hasFace && now - this.lastPerf <= (this.bridge ? ANIM.bridgeMs : ANIM.staleMs);
+      if (this.bridge && tracked !== this.tracked) {
+        if (tracked && this.last != null && this.lastPerf > 0 && this.gone) { this.backAt = now; this.backFrom = Object.assign(this.backFrom || {}, this.out); }
+        if (!tracked && this.tracked) { this.gone = true; if (this.v5 && this.v5.drop) this.v5.drop(); }   // really gone: the next face starts fresh
+      }
       this.tracked = tracked;
       const T = this.target;
       if (tracked) this._interpolate(now);
@@ -407,9 +424,13 @@
           if (now >= B.next) { B.until = now + ANIM.blinkMs; B.next = now + ANIM.blinkEveryMs[0] + (ANIM.blinkEveryMs[1] - ANIM.blinkEveryMs[0]) * this.rand(); }
           if (now < B.until) { aim.eyeL_open = 0; aim.eyeR_open = 0; }
         }
+        if (this.backAt != null) {      // back after a real loss: ease from what was drawn, never a snap
+          const u = sstep(0, 1, (now - this.backAt) / ANIM.backMs);
+          if (u >= 1) this.backAt = null; else for (const k of NAMES) aim[k] = lerp(this.backFrom[k], aim[k], u);
+        }
       } else {
         // tracking lost: the last face is held (staleMs), then eases into the idle face; it never snaps
-        const e = sstep(0, 1, (now - this.lastPerf - ANIM.staleMs) / ANIM.lostEaseMs);
+        const e = sstep(0, 1, (now - this.lastPerf - (this.bridge ? ANIM.bridgeMs : ANIM.staleMs)) / ANIM.lostEaseMs);
         for (const k of NAMES) aim[k] = lerp(T[k], REST[k], e);
         if (e > 0.5) this._idle(now, aim);
         const m = ANIM.micAlone * Math.pow(this.mic, 0.8);

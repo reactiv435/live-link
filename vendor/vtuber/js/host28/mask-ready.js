@@ -7,6 +7,8 @@
 //   when        before the show only, five seconds after a VTuber stands on the stage; it stops the moment the show goes on
 //   how         one line in mask/mask-gl.js program() asks VTMaskGL.create.ready. What is missing or went wrong: made the old way
 // Picked before anything is ready: Classic's programs are at least started side by side. Off: RVMaskReady.on = false
+// THE SAVED MASK AT PAGE OPEN (Dec 31): what the look he wears and the hand powers need is started and waited for with
+// Classic (needs below); it used to be made one program after the other once Classic was there, behind the emblem
 (function (root) {
   'use strict';
   const GL = root.VTMaskGL, L = root.VTMaskLive;
@@ -14,7 +16,9 @@
   const IDLE = 1500, CALM = 5000, BEAT = 100, WORK = 1, DONE = 2, GONE = 3;
   const list = [];                // [vertex text, fragment text] of every program the Masks ask for, Classic's own first
   const jobs = new WeakMap();     // graphics context -> { gl, canvas, K, made: [{ p, state }] in the order of the list }
-  let silent = null, steps = null, learned = false, classic = 0, calmAt = null, job = null, rest = 0, longest = 0, error = '';
+  const early = [], asked = new Map();      // places in the list that needs() filled ahead of learn(); style -> the places of its programs
+  let silent = null, alone = null, steps = null, learned = false, classic = 0, powers = 0, real = 0, calmAt = null, job = null, rest = 0, longest = 0, error = '';
+  const maps = new WeakMap(), chosen = () => ask(() => root.VTBoot.latest('avatar')).maskStyle || 'classic', lacks = (j) => !!root.RVMaterial && /^(classic|core)$/.test(chosen()) && maps.get(j.gl) !== chosen();      // the maps of the mask that is chosen, and of no other
   const now = () => root.performance.now(), ask = (f) => { try { return f() || {}; } catch (e) { return {}; } };
   const oops = (e) => { error = String(e && e.message ? e.message : e).slice(0, 120); };
 
@@ -46,6 +50,11 @@
     classic = list.length; yield;                      // Classic, and Face Cam, which stands on it
     const H = root.VTMaskHands && root.VTMaskHands.create(G);
     for (let i = 0; H && i < 30 && H.preparePowers() === false; i++) yield;
+    if (root.VTMaskV8 && root.VTMaskV8.programs) root.VTMaskV8.programs(G);      // the puppet stage's, in his first picture
+    powers = list.length;                              // what every Mask draws his hands with
+    if (root.RVMaterial) { for (const t of root.RVMaterial.on(G).texts()) list.push(t); }      // the programs with the real materials, right behind them (Jan 1)
+    real = list.length;
+    yield;
     // a style makes its programs first and then opens its big pictures. Here the pictures are shut: it stops right there
     const shut = new Proxy({}, { get() { throw new Error('shut'); } }), V = root.VTMaskV9 && root.VTMaskV9.create(G, { assets: shut }), hosts = (root.VTHostMasks && root.VTHostMasks.NAMES) || [];
     let oneHost = false;                               // the private hosts' Masks share theirs: one that is allowed here is enough
@@ -62,6 +71,41 @@
     if (learned) return;
     steps = steps || learn();
     try { learned = steps.next().done === true; } catch (e) { learned = true; oops(e); }      // (with what it has: the rest is made the old way)
+  }
+
+  /** where the programs of one style stand in the list. It is run by itself, because in learn() the styles share some */
+  function needs(style) {
+    if (!style || style === 'classic' || !root.VTMaskV9) return [];
+    if (asked.has(style)) return asked.get(style);
+    const at = [], got = []; asked.set(style, at);
+    try {
+      alone = { gl: nothing(), got };
+      const G = GL.create({ width: 64, height: 114, getContext: () => alone.gl }), core = root.VTMaskCore.create({ neutral: face(), bsNames: root.VTMaskWire.BS_NAMES, restR: null, boost: 1 });
+      if (root.VTMaskBrain && root.VTMaskBrain.program) root.VTMaskBrain.program(G);
+      if (root.VTMaskEyes) root.VTMaskEyes.program(G);
+      got.length = 0;                                  // (all this Classic has already)
+      const V = root.VTMaskV9.create(G, { assets: new Proxy({}, { get() { throw new Error('shut'); } }) });
+      for (const head of V.STYLES.includes(style) ? [null, core] : []) { try { if (head) V.setCore(head); V.setStyle(style); } catch (e) { /* stopped at its pictures */ } }
+      const C = root.VTMaskCables, look = C && C.LOOKS && C.LOOKS[style], warm = look && look.hooks && look.hooks.warm;
+      if (warm) try { warm({ gl: alone.gl, G, src: C.SRC, look, set: {}, core }); } catch (e) { /* what it asked for is kept */ }      // (Matrix's lines on the face come with his face set, which the shut pictures never give)
+    } catch (e) { oops(e); } finally { alone = null; }
+    for (const [vs, fs] of got) {
+      let i = list.findIndex((x, n) => n >= classic && x[1] === fs && x[0] === vs && !at.includes(n));
+      if (i < 0) { i = list.push([vs, fs]) - 1; early.push(i); }
+      at.push(i);
+    }
+    return at;
+  }
+  /** everything between a pick and the first finished picture: Classic, and for a Mask that is worn now its style's programs and the hands' */
+  function wanted() {
+    while (!classic && !learned) step();
+    const a = ask(() => root.VTBoot.latest('avatar')), out = Array.from({ length: classic }, (_, i) => i);
+    if (a.mask !== true || a.camMode) return out;      // (Face Cam stands on Classic: as before)
+    while (!powers && !learned) step();
+    for (let i = classic; i < powers; i++) out.push(i);
+    // Classic and Core wear them from the first picture on. Without this the emblem could open on the old face, and it stayed until the next cut
+    if (root.RVMaterial && root.RVMaterial.allowed() && /^(classic|core)$/.test(a.maskStyle || 'classic')) for (let i = powers; i < real; i++) out.push(i);
+    return [...new Set(out.concat(needs(a.maskStyle)))];
   }
 
   function open(canvas) {
@@ -82,12 +126,13 @@
   }
   /** one that the card says is finished: its answers are fetched now, so that nobody has to wait for them later */
   function settle(j) {
-    const gl = j.gl, m = j.made.find((x) => x.state === WORK && gl.getProgramParameter(x.p, j.K.COMPLETION_STATUS_KHR));
+    const gl = j.gl, m = j.made.find((x) => x && x.state === WORK && gl.getProgramParameter(x.p, j.K.COMPLETION_STATUS_KHR));
     if (!m) return;
     if (gl.getProgramParameter(m.p, gl.LINK_STATUS)) { gl.getUniformLocation(m.p, 'uTime'); m.state = DONE; } else { gl.deleteProgram(m.p); m.state = GONE; }
   }
   const working = (j) => j.made.filter((m) => m.state === WORK).length;
-  const finished = (j) => !!j && learned && j.made.length === list.length && !working(j);
+  const started = (j) => j.made.filter(Boolean).length;      // (a look picked early leaves gaps behind it)
+  const finished = (j) => !!j && learned && started(j) === list.length && !working(j);
 
   /** before the show, a VTuber on the stage, no Mask made or wanted, nothing big going on */
   function calm() {
@@ -103,7 +148,7 @@
     rest = 0; const from = now();
     try {
       const canvas = ask(() => root.VTMaskPage.debug).canvas;
-      if (job && job.canvas === canvas && (!job.K || finished(job))) return;      // all of it is ready: nothing left to do
+      if (job && job.canvas === canvas && (!job.K || (finished(job) && !lacks(job)))) return;      // all of it is ready: nothing left to do
       if (!calm()) { calmAt = null; rest = 4; return; }      // (during a show: one short look every half second)
       if (calmAt === null) calmAt = now();
       if (now() - calmAt < CALM) return;
@@ -111,17 +156,26 @@
       job = open(canvas);
       if (!job || !job.K) return;                      // (a card that cannot work beside the picture: the old way)
       settle(job);
+      if (powers && job.made.length > powers && lacks(job)) { if (!root.RVMaterial.on(job).prepare(chosen())) maps.set(job.gl, chosen()); return; }      // his maps go up to the card too, one every tenth of a second
       const most = Math.max(1, Math.min(3, Math.floor(((root.navigator && root.navigator.hardwareConcurrency) || 4) / 4)));
-      for (let i = job.made.length, n = working(job); i < list.length && n < most; i++, n++) begin(job, i);
+      for (let i = 0, n = working(job); i < list.length && n < most; i++) if (!job.made[i]) { begin(job, i); n++; }
     } catch (e) { oops(e); calmAt = null; } finally { longest = Math.max(longest, now() - from); }
   }
-  /** a Mask is wanted now: whatever Classic still needs is started side by side, not one after the other */
+  /** a Mask is wanted now: whatever it still needs is started side by side, not one after the other */
   function hurry(canvas) {
     if (!api.on || !canvas) return null;
-    while (!classic && !learned) step();
-    const j = open(canvas);
-    for (let i = 0; j && i < classic; i++) if (!j.made[i]) begin(j, i);
+    const all = wanted(), j = open(canvas);
+    if (root.RVMaterial) { if (chosen() === 'core') root.RVMaterial.ahead('core'); else if (chosen() === 'classic') root.RVMaterial.ahead('classic'); }      // his maps from the disk; the mask itself puts them on the card, still while the show is Off
+    if (j) for (const i of all) if (!j.made[i]) begin(j, i);
     return j;
+  }
+
+  /** Matrix asks for his own programs only when his files are there. At page open they are still on their way: a moment for them,
+   *  or needs() would list him without */
+  function files(most = 3000) {
+    const a = ask(() => root.VTBoot.latest('avatar')), M = root.VTMatrixLink;
+    if (a.mask !== true || a.camMode || a.maskStyle !== 'matrix' || !M || !M.preload || M.files.done) return null;
+    return Promise.race([M.preload(), new Promise((r) => root.setTimeout(r, most))]);
   }
 
   /** the saved look while the show is Off: nobody waits, so the desk must be idle first, then one small step at a time.
@@ -138,8 +192,8 @@
         else {
           j = j || open(canvas);
           if (!j || !j.K || j.gl.isContextLost()) break;
-          let i = 0; while (i < classic && j.made[i]) i++;
-          if (i >= classic) break;
+          const i = wanted().find((n) => !j.made[n]);
+          if (i === undefined) break;
           begin(j, i);
         }
       }
@@ -149,15 +203,20 @@
   }
 
   GL.create.ready = (gl, vs, fs) => {
-    if (gl === silent) { list.push([vs, fs]); return {}; }
-    const j = api.on && jobs.get(gl), m = j && j.made.find((x, i) => x.state < GONE && list[i][1] === fs && list[i][0] === vs);
+    if (alone && gl === alone.gl) { alone.got.push([vs, fs]); return {}; }
+    if (gl === silent) {
+      const n = early.findIndex((i) => list[i][1] === fs && list[i][0] === vs);      // (needs() was here first: the same one, not a second)
+      if (n < 0) list.push([vs, fs]); else early.splice(n, 1);
+      return {};
+    }
+    const j = api.on && jobs.get(gl), m = j && j.made.find((x, i) => x && x.state < GONE && list[i][1] === fs && list[i][0] === vs);
     if (!m) return null;
     const was = m.state; m.state = GONE;               // handed out once: two of a kind stay two programs
     return was === WORK && !gl.getProgramParameter(m.p, gl.LINK_STATUS) ? null : m.p;      // (a refused one is made again the old way, which says why)
   };
   /** still being worked on beside the picture: whoever can do without it for a moment need not wait */
   GL.create.busy = (gl, vs, fs) => {
-    const j = api.on && jobs.get(gl), m = j && j.K && j.made.find((x, i) => x.state === WORK && list[i][1] === fs && list[i][0] === vs);
+    const j = api.on && jobs.get(gl), m = j && j.K && j.made.find((x, i) => x && x.state === WORK && list[i][1] === fs && list[i][0] === vs);
     return !!m && !gl.getProgramParameter(m.p, j.K.COMPLETION_STATUS_KHR);
   };
   const make = L.create;
@@ -165,14 +224,20 @@
 
   const api = root.RVMaskReady = {
     on: true,
-    /** for js/mask-page.js make(): waits, with the picture moving, until Classic's programs are finished on this canvas */
+    /** for js/mask-page.js make(): waits, with the picture moving, until the programs of the look he wears are finished on this canvas */
     async before(canvas, most = 20000) {
       try {
-        const j = await gently(canvas), end = now() + most;
-        while (j && j.K && now() < end && !j.gl.isContextLost() && j.made.some((m, i) => i < classic && m.state === WORK)) { settle(j); await new Promise((r) => root.setTimeout(r, 16)); }
+        const f = files(); if (f) await f;
+        const j = await gently(canvas), all = new Set(j ? wanted() : []);
+        let end = now() + most, left = j ? working(j) : 0;      // `most` without one more finished: the card hangs
+        while (j && j.K && now() < end && !j.gl.isContextLost() && j.made.some((m, i) => m && all.has(i) && m.state === WORK)) {
+          settle(j);
+          if (working(j) < left) { left = working(j); end = now() + most; }
+          await new Promise((r) => root.setTimeout(r, 16));
+        }
       } catch (e) { oops(e); }
     },
-    status: () => ({ on: api.on, known: list.length, classic, started: job ? job.made.length : 0, finished: job ? job.made.length - working(job) : 0, done: finished(job) && job.canvas === ask(() => root.VTMaskPage.debug).canvas, longest: Math.round(longest), error }),
+    status: () => ({ on: api.on, known: list.length, classic, started: job ? started(job) : 0, finished: job ? started(job) - working(job) : 0, done: finished(job) && job.canvas === ask(() => root.VTMaskPage.debug).canvas, longest: Math.round(longest), error }),
   };
   root.setInterval(beat, BEAT);
 })(typeof window !== 'undefined' ? window : globalThis);
